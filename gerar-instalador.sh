@@ -2,7 +2,7 @@
 # Uso: bash gerar-instalador.sh
 set -e
 RAIZ=$(cd "$(dirname "$0")" && pwd)
-FERRAMENTAS="$RAIZ/.build-tools"
+FERRAMENTAS="$RAIZ/_temporario-SetupHub/ferramentas"
 if [ ! -f "$FERRAMENTAS/ambiente.sh" ] || [ ! -f "$FERRAMENTAS/dotnet10/dotnet.exe" ]; then
   FW=$(cygpath -w "$FERRAMENTAS")
   echo "ERRO: .NET do projeto não encontrado; nenhum instalador foi gerado."
