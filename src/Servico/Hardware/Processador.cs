@@ -43,6 +43,8 @@ sealed partial class Processador
                 UseShellExecute = false, CreateNoWindow = true,
                 StandardOutputEncoding = Encoding.UTF8,
             };
+            // A ferramenta acha o driver por esta variável, criada pelo instalador do kit; serviço aberto antes dele só a enxerga depois de reiniciar o Windows.
+            psi.Environment["AMDRMSDKPATH"] = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Ferramenta)!, "..", "..")) + Path.DirectorySeparatorChar;
             psi.ArgumentList.Add("--api");
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi) ?? throw new ErroSetupHub("A ferramenta do kit da AMD não abriu.");
