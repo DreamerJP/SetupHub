@@ -393,7 +393,19 @@ sealed partial class Motor
         try { Escrever(caminho, Json.Texto(valor, true)); } catch (Exception e) { Registro.Erro("Gravar " + Path.GetFileName(caminho), e); }
     }
 
-    void SalvarMaquina() { lock (travaMaquina) Salvar(Caminhos.EstadoMaquina, maquina); }
+    string? ultimoTextoMaquina;
+
+    // O laço das ventoinhas pede gravação a cada mudança de velocidade, mesmo quando nada guardado mudou.
+    void SalvarMaquina()
+    {
+        lock (travaMaquina)
+        {
+            var texto = Json.Texto(maquina, true);
+            if (texto == ultimoTextoMaquina) return;
+            try { Escrever(Caminhos.EstadoMaquina, texto); ultimoTextoMaquina = texto; }
+            catch (Exception e) { Registro.Erro("Gravar " + Path.GetFileName(Caminhos.EstadoMaquina), e); }
+        }
+    }
     void SalvarFaixas() => Salvar(Caminhos.Faixas, faixas);
 
     // A conta do usuário do SetupHub edita o config.json à mão; as demais contas só leem.
