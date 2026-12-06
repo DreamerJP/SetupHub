@@ -7,6 +7,7 @@ public static class Produto
     public const string ExePainel = "SetupHubPainel.exe";
     public const string ExeServico = "SetupHubServico.exe";
     public const string Comando = "setuphub";
+    public const string Repositorio = "DreamerJP/SetupHub";
     public const string TarefaRivaTuner = Nome + @"\RivaTuner";
     public const string TarefaTelaRivaTuner = Nome + @"\RivaTunerTela";
     // Vem do Version do Directory.Build.props: o mesmo número no instalador, na janela e em Aplicativos do Windows.

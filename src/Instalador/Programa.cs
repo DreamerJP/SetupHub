@@ -23,6 +23,8 @@ static class Programa
     [STAThread]
     static int Main(string[] args)
     {
+        // Aberto de dentro da pasta do programa (pela atualização da janela), herdaria ela como pasta atual e o Windows recusaria trocá-la.
+        Environment.CurrentDirectory = Path.GetTempPath();
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var janela = new Assistente(args.Contains("--automatico"));
         app.Run(janela);

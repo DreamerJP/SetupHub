@@ -58,9 +58,10 @@ sealed class App : Application
         Agente.Avisar = t => Interface(() => Janela?.Aviso(t));
         Lig.AoConfig += c => Interface(() => Aparencia(c.Aparencia));
         Lig.AoAviso += (tipo, texto) => Interface(() => Avisos(tipo, texto));
-        Lig.AoSaindo += () => Interface(() => { Notificacao.Dispose(); Bandeja.Remover(); Agente.Dispose(); Lig.Parar(); Shutdown(); });
+        Lig.AoSaindo += () => Interface(FecharJanela);
         Lig.Iniciar();
         Agente.Iniciar();
+        _ = Atualizador.AoAbrir();
         ThreadPool.RegisterWaitForSingleObject(sinal, (_, _) => Interface(Mostrar), null, -1, false);
         if (!iniciarEscondido) Mostrar();
         else Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => { Janela ??= new Painel(); });
@@ -90,6 +91,16 @@ sealed class App : Application
             case "tarefa": Bandeja.Notificar(Produto.Nome, texto); Janela?.Aviso(texto); break;
             case "atualizacoes": break;
         }
+    }
+
+    // Só a janela: o serviço continua com ventoinhas e luz.
+    public static void FecharJanela()
+    {
+        Notificacao.Dispose();
+        Bandeja.Remover();
+        Agente.Dispose();
+        Lig.Parar();
+        Atual.Shutdown();
     }
 
     public static void Mostrar()

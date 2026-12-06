@@ -169,8 +169,11 @@ static class Instalador
         try { return File.Exists(caminho) ? Json.DeTexto<T>(File.ReadAllText(caminho)) : null; } catch { return null; }
     }
 
+    // A janela vai primeiro: aberta, ela religa o serviço parado, e o serviço fechado à força volta sozinho em 1 s e segura a pasta.
     static void PararTudo()
     {
+        foreach (var nome in new[] { Path.GetFileNameWithoutExtension(Produto.ExePainel), Produto.Comando })
+            foreach (var p in Process.GetProcessesByName(nome)) { try { p.Kill(true); p.WaitForExit(5000); } catch { } }
         try
         {
             using var s = new ServiceController(ServicoWindows.Nome);
@@ -182,8 +185,6 @@ static class Instalador
             }
         }
         catch (InvalidOperationException) { }
-        foreach (var nome in new[] { Path.GetFileNameWithoutExtension(Produto.ExePainel), Produto.Comando })
-            foreach (var p in Process.GetProcessesByName(nome)) { try { p.Kill(true); p.WaitForExit(5000); } catch { } }
         PararRtss();
         EsperarProcessosDaPasta();
     }

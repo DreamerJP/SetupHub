@@ -30,7 +30,7 @@ sealed class Sistema : Tela
     TextBlock servico = null!, driver = null!, nomeProgramaLuz = null!;
     Border linhaProgramaLuz = null!;
     Chave comWindows = null!, numerosBandeja = null!, semIcone = null!;
-    Botao relatorio = null!;
+    Botao relatorio = null!, procurarVersao = null!;
 
     protected override FrameworkElement Montar()
     {
@@ -234,14 +234,25 @@ sealed class Sistema : Tela
         linhaProgramaLuz = Linha(nomeProgramaLuz, situacaoLuz);
         relatorio = Botao.Contorno("Salvar", () => _ = SalvarRelatorio());
         relatorio.Width = 96;
+        procurarVersao = Botao.Contorno("Procurar atualizações", () => _ = ProcurarAtualizacoes());
+        procurarVersao.Width = 170;
+        var versao = K.Grade("auto auto", 12, K.T(Produto.Versao, 14, P.Secundario), procurarVersao);
         return K.Cartao(K.Col(8, K.Titulo(Produto.Nome),
             Linha(Rotulo("Serviço em segundo plano", "controle de ventoinhas e luz com a janela fechada"), servico),
+            Linha(Rotulo("Versão do SetupHub", "procura sozinho uma vez por dia"), versao),
             Linha(K.T("Ventoinhas"), driver),
             linhaProgramaLuz,
             Linha(Rotulo("Abrir com o Windows", "inicia minimizado na bandeja"), comWindows),
             Linha(Rotulo("Temperaturas na barra de tarefas", "processador e placa de vídeo ao lado do relógio"), numerosBandeja),
             Linha(Rotulo("Esconder o ícone do SetupHub", "acesso pelo ícone de temperatura"), semIcone),
             Linha(Rotulo("Relatório para suporte", "registros e erros, na Área de Trabalho"), relatorio)));
+    }
+
+    async Task ProcurarAtualizacoes()
+    {
+        procurarVersao.IsEnabled = false;
+        try { await Atualizador.Procurar(true); }
+        finally { procurarVersao.IsEnabled = true; }
     }
 
     // A janela grava o arquivo: o serviço roda em outra conta e não escolhe pasta do usuário.

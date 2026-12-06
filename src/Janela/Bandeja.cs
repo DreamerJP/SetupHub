@@ -218,8 +218,10 @@ sealed class Bandeja
     }
 
     // Com o ícone principal escondido, o aviso sai pelo ícone da temperatura do processador.
-    public void Notificar(string titulo, string texto)
+    // aoClicar: o que acontece quando a pessoa clica no próprio aviso.
+    public void Notificar(string titulo, string texto, Action? aoClicar = null)
     {
+        this.aoClicar = aoClicar;
         NotifyIconData d;
         if (presente) d = dados;
         else if (numeros.TryGetValue(2, out var n)) d = n.d;
@@ -234,11 +236,14 @@ sealed class Bandeja
         if (msg != WM_ICONE) return IntPtr.Zero;
         int evento = l.ToInt32() & 0xFFFF;
         if (evento == 0x0203) { App.Mostrar(); tratado = true; }
+        else if (evento == 0x0405 && aoClicar is { } acao) { aoClicar = null; acao(); tratado = true; }
         else if (evento is 0x0202 or 0x0205 or 0x007B) { AbrirMenu(); tratado = true; }
         return IntPtr.Zero;
     }
 
     public void Refazer() { menu?.Close(); menu = null; }
+
+    Action? aoClicar;
 
     Border? aviso;
     TextBlock? avisoTexto;

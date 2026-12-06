@@ -35,6 +35,7 @@ public sealed class Interprete
         var args = argumentos.ToList();
         json = args.Remove("--json");
         if (args.Count == 0 || args[0] is "ajuda" or "--help" or "-h" or "/?") { Ajuda(); return 0; }
+        if (ProcurarAtualizacoes(args)) return await ProcurarVersaoNova();
         if (canal is null)
         {
             Erro("O SetupHub não está rodando (o serviço não respondeu). Abra o SetupHub ou reinicie o PC.");
@@ -46,6 +47,27 @@ public sealed class Interprete
         try { return await Executar(args); }
         catch (ErroSetupHub e) { Erro(e.Message); return 1; }
         catch (FormatException) { Erro("Número inválido. Veja: setuphub ajuda"); return 1; }
+    }
+
+    public static bool ProcurarAtualizacoes(IReadOnlyList<string> a) =>
+        a.Count == 2 && a[0].Equals("procurar", StringComparison.OrdinalIgnoreCase) && a[1].ToLowerInvariant() is "atualizacoes" or "atualizações";
+
+    // Não depende do serviço: a consulta vai direto ao GitHub.
+    async Task<int> ProcurarVersaoNova()
+    {
+        try
+        {
+            var v = await Lancamentos.Procurar();
+            o.WriteLine(v is null
+                ? $"O {Produto.Nome} {Produto.Versao} já é a versão mais nova."
+                : $"Versão {v.Versao} disponível, publicada em {v.Data:dd/MM/yyyy}: https://github.com/{Produto.Repositorio}/releases/latest");
+            return 0;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or ErroSetupHub or JsonException)
+        {
+            Erro("Não deu para procurar atualizações: " + e.Message);
+            return 1;
+        }
     }
 
     void Erro(string texto)

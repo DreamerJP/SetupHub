@@ -44,6 +44,8 @@ sealed class Painel : Window
     Border? aviso;
     TextBlock? avisoTexto;
     DispatcherTimer? avisoRelogio;
+    Grid? raizAtual;
+    UIElement? sobreposta;
 
     public Painel()
     {
@@ -118,6 +120,8 @@ sealed class Painel : Window
         aviso.MouseLeftButtonUp += (_, _) => aviso.Visibility = Visibility.Collapsed;
         Grid.SetRowSpan(aviso, 2); Grid.SetColumnSpan(aviso, 2);
         raiz.Children.Add(aviso);
+        raizAtual = raiz;
+        Sobrepor(sobreposta);
         Content = raiz;
         if (IsLoaded) Barra();
         Ir(atual);
@@ -261,6 +265,17 @@ sealed class Painel : Window
         foreach (var (k, x) in telas) if (k != atual) x.EstadoPendente = e;
     }
 
+    public void MostrarNovaVersao(VersaoNova v) => Sobrepor(new Telas.NovaVersao(v, () => Sobrepor(null)).Raiz);
+
+    void Sobrepor(UIElement? e)
+    {
+        if (sobreposta is FrameworkElement { Parent: Panel antigo }) antigo.Children.Remove(sobreposta);
+        sobreposta = e;
+        if (e is null || raizAtual is null) return;
+        Grid.SetRowSpan(e, 2); Grid.SetColumnSpan(e, 2);
+        raizAtual.Children.Add(e);
+    }
+
     public void Aviso(string texto, bool importante = false)
     {
         if (aviso is null || avisoTexto is null) return;
@@ -374,6 +389,13 @@ sealed class BarraComando : Grid
             e.Handled = true;
             var linha = caixa.Text.Trim();
             if (linha.StartsWith(Produto.Comando + " ", StringComparison.OrdinalIgnoreCase)) linha = linha[(Produto.Comando.Length + 1)..];
+            if (Interprete.ProcurarAtualizacoes(Interprete.Palavras(linha)))
+            {
+                caixa.Text = "";
+                resposta.IsOpen = false;
+                await Atualizador.Procurar(true);
+                return;
+            }
             texto.Text = "…";
             resposta.IsOpen = true;
             var (codigo, saida) = await App.Lig.Comando(linha);

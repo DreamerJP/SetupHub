@@ -44,6 +44,7 @@ public static class Comandos
         C("Processador e placa de vídeo", "limpar cache", "cache de sombreadores do driver da placa de vídeo"),
         C("Serviço", "cancelar", "calibração ou assistente"),
         C("Serviço", "sair", "ventoinhas na BIOS, luz no controlador"),
+        C("Serviço", "procurar atualizacoes", "versão nova do SetupHub no GitHub"),
     };
 
     public static readonly (string nome, IReadOnlyList<string> valores)[] Valores =
