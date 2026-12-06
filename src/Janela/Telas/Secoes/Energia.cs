@@ -100,7 +100,8 @@ sealed class Energia : Tela
         if (v is null || v.Length < 25) return;
         total.Inlines.Clear();
         total.Inlines.Add(new System.Windows.Documents.Run(v[24].ToString("N2", K.Br)) { FontFamily = P.Numero, FontSize = P.F(40), FontWeight = FontWeights.SemiBold });
-        total.Inlines.Add(new System.Windows.Documents.Run(" kWh, processador e placa de vídeo") { Foreground = P.Apagado, FontSize = P.F(14) });
+        var pecas = Est?.Gpu.Consumo is null ? "processador" : "processador e placa de vídeo";
+        total.Inlines.Add(new System.Windows.Documents.Run($" kWh, {pecas}") { Foreground = P.Apagado, FontSize = P.F(14) });
         double max = Math.Max(1, v.Take(24).Max());
         int agora = DateTime.Now.Hour;
         for (int i = 0; i < 24; i++)

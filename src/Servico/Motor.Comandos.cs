@@ -30,7 +30,12 @@ sealed partial class Motor
     // Aceita id, nome ou grupo ("sys1", "Fan 1", "Gabinete"); vazio vale para todas.
     List<string> Ventoinhas_(Config c, List<string> nomes)
     {
-        if (nomes.Count == 0 || nomes.Any(n => n.Equals("todas", StringComparison.OrdinalIgnoreCase))) return c.Ventoinhas.Saidas.Select(s => s.Id).Append("gpu").ToList();
+        if (nomes.Count == 0 || nomes.Any(n => n.Equals("todas", StringComparison.OrdinalIgnoreCase)))
+        {
+            var todas = c.Ventoinhas.Saidas.Select(s => s.Id).ToList();
+            if (Validacao.PlacaDeVideoSemAjustes(faixas) is null) todas.Add("gpu");
+            return todas;
+        }
         var r = new List<string>();
         foreach (var n in nomes)
         {
@@ -184,6 +189,7 @@ sealed partial class Motor
                 {
                     if (id == "gpu")
                     {
+                        if (Validacao.PlacaDeVideoSemAjustes(faixas) is string semAjustes) throw new ErroSetupHub($"Fan GPU: {semAjustes}.");
                         if (modo is "auto" or "bios") n.Ventoinhas.Gpu.Modo = "auto";
                         else if (valor is int vg) { n.Ventoinhas.Gpu.Modo = "curva"; n.Ventoinhas.Gpu.Curva = new() { new(30, vg), new(50, vg), new(65, vg), new(75, Math.Max(vg, 80)), new(Padroes.CriticaGpu, 100) }; }
                         continue;

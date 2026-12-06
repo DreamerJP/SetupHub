@@ -308,9 +308,10 @@ sealed class Sistema : Tela
         servico.Text = App.Lig.Ligada ? "ativo" : "parado";
         servico.Foreground = App.Lig.Ligada ? P.Secundario : P.Quente;
         var semControle = Est?.Avisos.FirstOrDefault(a => a.StartsWith("Ventoinhas sem controle"));
-        driver.Text = Est is null ? "–" : semControle is null ? "controladas pelo SetupHub" : "sem acesso, controle pela BIOS";
-        driver.Foreground = semControle is null ? P.Secundario : P.Morno;
-        driver.ToolTip = semControle;
+        var soLeitura = Fx?.Campos.GetValueOrDefault("ventoinhas.placa") is { Disponivel: false } placa ? placa.Motivo : null;
+        driver.Text = Est is null ? "–" : semControle is not null ? "sem acesso, controle pela BIOS" : soLeitura is not null ? "só leitura, controle pela BIOS" : "controladas pelo SetupHub";
+        driver.Foreground = semControle is null && soLeitura is null ? P.Secundario : P.Morno;
+        driver.ToolTip = semControle ?? soLeitura;
         var programaLuz = Fx?.ProgramaDeLuz;
         programaLuzInstalado ??= programaLuz is not null && Instalado(programaLuz);
         nomeProgramaLuz.Text = programaLuz ?? "";

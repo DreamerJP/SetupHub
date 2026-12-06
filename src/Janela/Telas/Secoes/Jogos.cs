@@ -170,7 +170,8 @@ sealed class Jogos : Tela
         var ops = new List<(string Valor, string Texto, string Desc)> { ("", "Sem limite", "desempenho máximo"), ("60", "60", "menor consumo e ruído") };
         if (tela > 63)
         {
-            ops.Add((abaixo.ToString(), abaixo.ToString(), "abaixo da taxa da tela, recomendado com FreeSync"));
+            var sincronia = Fx?.Pecas.PlacaDeVideo.Fabricante switch { Fabricante.Amd => "FreeSync", Fabricante.Nvidia => "G-SYNC", _ => "sincronia variável" };
+            ops.Add((abaixo.ToString(), abaixo.ToString(), $"abaixo da taxa da tela, recomendado com {sincronia}"));
             ops.Add((tela.ToString(), tela.ToString(), $"igual à taxa da tela, {tela} Hz"));
         }
         presetsLimite = ops.Select(o => o.Valor).ToList();

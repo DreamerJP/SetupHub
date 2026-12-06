@@ -21,6 +21,7 @@ sealed class Processador : Tela
     UIElement linhaModo = null!;
     TextBlock soLeitura = null!;
     UIElement rapido = null!, completo = null!;
+    Segmentado rapidoCompleto = null!;
     bool modoCompleto;
     TextBlock assistTxt = null!;
     Botao assistBotao = null!;
@@ -51,20 +52,28 @@ sealed class Processador : Tela
         var linha1 = new Fluxo();
         linha1.Children.Add(Fluxo.Item(agora, 560, 3));
         linha1.Children.Add(Fluxo.Item(modo.Cartao, 240, 1));
-        var rc = RapidoCompleto(c => { modoCompleto = c; corpo.Content = c ? completo : rapido; }, out modoCompleto);
-        rc.HorizontalAlignment = HorizontalAlignment.Left;
-        var linha2 = K.Grade("auto *", 10, rc, K.Nota("Faixas e padrões lidos do próprio processador. Valor fora da faixa não é gravado."));
+        rapidoCompleto = RapidoCompleto(c => { modoCompleto = c; MostrarCorpo(); }, out modoCompleto);
+        rapidoCompleto.HorizontalAlignment = HorizontalAlignment.Left;
+        var linha2 = K.Grade("auto *", 10, rapidoCompleto, K.Nota("Faixas e padrões lidos do próprio processador. Valor fora da faixa não é gravado."));
         ((TextBlock)linha2.Children[1]).TextAlignment = TextAlignment.Right;
         corpo = new ContentControl();
         rapido = MontarAssistente();
         completo = MontarCompleto();
-        corpo.Content = modoCompleto ? completo : rapido;
         linhaModo = linha2;
+        MostrarCorpo();
         soLeitura = K.Nota("");
         var raiz = K.Col(12, linha1, linha2, corpo, soLeitura);
         raiz.Margin = new Thickness(20, 12, 20, 20);
         MostrarAjustes();
         return raiz;
+    }
+
+    // O modo rápido é só o assistente de Curve Optimizer: sem Curve Optimizer, sobra o completo.
+    void MostrarCorpo()
+    {
+        bool co = Fx?.Campos.GetValueOrDefault("processador.coTodos") is not { Disponivel: false };
+        rapidoCompleto.Visibility = co ? Visibility.Visible : Visibility.Collapsed;
+        corpo.Content = co && !modoCompleto ? rapido : completo;
     }
 
     void MostrarAjustes()
@@ -293,6 +302,7 @@ sealed class Processador : Tela
     public override void NovasFaixas(Faixas f)
     {
         MostrarAjustes();
+        MostrarCorpo();
         MontarCo(f.Nucleos);
         modo.Pintar();
         Atualizar();

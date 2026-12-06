@@ -4,6 +4,7 @@
   "modelo": "PRIME A520M-E",
   "chip": "NCT6798D",
   "ventoinhas": [
-    { "id": "cpu", "nome": "Fan CPU", "conector": "CPU_FAN", "saida": 1 }
+    { "id": "cpu", "nome": "Fan CPU", "conector": "CPU_FAN", "saida": 1 },
+    { "id": "sys1", "nome": "Fan 1", "conector": "CHA_FAN", "saida": 0 }
   ]
 }

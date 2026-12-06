@@ -11,17 +11,15 @@ sealed class PlacaDeVideoSemAjustes : IPlacaDeVideo
     public void Ler(LeituraGpu g) { }
     public double? Fps() => null;
     public void Faixas(Faixas f) => IPlacaDeVideo.Marcar(f, Motivo);
-    public List<string> AplicarGpu(ConfigPlacaDeVideo alvo) => Falha(alvo, new ConfigPlacaDeVideo());
-    public List<string> AplicarVentoinha(VentoinhaGpu v) => Falha(v, new VentoinhaGpu());
-    public List<string> Aplicar3D(Ajustes3D alvo) => Falha(alvo, new Ajustes3D());
+    // Sem falha: perfis e padrões guardam valores de placa de vídeo para qualquer placa, e aqui eles só ficam sem efeito.
+    // Mudança pedida de propósito já é recusada antes, na conferência da configuração.
+    public List<string> AplicarGpu(ConfigPlacaDeVideo alvo) => new();
+    public List<string> AplicarVentoinha(VentoinhaGpu v) => new();
+    public List<string> Aplicar3D(Ajustes3D alvo) => new();
     // A taxa de atualização vai pelo Windows, fora daqui.
-    public List<string> AplicarTelas(ConfigTelas c) =>
-        Falha(c.Lista.Select(t => { var x = Json.Copia(t); x.Id = ""; x.Nome = ""; x.Hz = null; return x; }).ToList(), c.Lista.Select(_ => new AjusteTela()).ToList());
+    public List<string> AplicarTelas(ConfigTelas c) => new();
     public bool VoltarFabrica() => false;
     public bool LimparCache() => false;
     public List<AjusteTela> LerTelas() => new();
     public void Dispose() { }
-
-    // Pedido sem nenhum valor não é falha: nada havia para aplicar.
-    List<string> Falha<T>(T pedido, T vazio) => Json.Texto(pedido) == Json.Texto(vazio) ? new() : new() { "placa de vídeo: " + Motivo };
 }

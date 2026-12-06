@@ -154,9 +154,13 @@ sealed class AgenteSessao : IDisposable
                 try { video.Faixas(f); } finally { travaVideo.Release(); }
                 f.RivaTuner = Rtss.Instalado;
                 var telas = TelasWindows.Listar();
-                // Sem driver que liste as telas, elas vêm do Windows, só com a taxa de atualização.
-                if (f.Telas.Count == 0)
+                // Sem driver que liste as telas, elas vêm do Windows, só com a taxa de atualização. Essa já é a leitura
+                // completa do que dá para mudar nelas: sem marcar a área como lida, a troca de taxa seria recusada.
+                if (f.Telas.Count == 0 && telas.Count > 0)
+                {
                     f.Telas = telas.Select(w => new InfoTela { Id = w.dispositivo, Nome = w.monitor.Length > 0 ? w.monitor : w.dispositivo, Largura = w.w, Altura = w.h }).ToList();
+                    if (!f.AreasLidas.Contains("telas")) f.AreasLidas.Add("telas");
+                }
                 // Cada tela do Windows vai para uma só da lista: duas do mesmo modelo têm o mesmo nome.
                 var usadas = new HashSet<string>();
                 foreach (var t in f.Telas)

@@ -192,6 +192,8 @@ sealed partial class Motor
                     n.Processador.Ppt = Padroes.Ppt(faixas, n.Processador.Ppt);
                     if (n.Processador.Ppt < 0) n.Processador.Ppt = null;
                     break;
+                // Placa sem ajustes: o que o perfil guarda dela não vale aqui, e copiá-lo faria a troca de perfil ser recusada.
+                case "placaDeVideo" or "graficos" when Validacao.PlacaDeVideoSemAjustes(faixas) is not null: break;
                 case "placaDeVideo" when p.PlacaDeVideo is not null: n.PlacaDeVideo = Validacao.SemTravados(p.PlacaDeVideo, faixas, "placaDeVideo"); break;
                 case "graficos" when p.Graficos is not null: n.Jogos.Global = Validacao.SemTravados(p.Graficos, faixas, "graficos"); break;
                 case "sobreposicao" when p.Sobreposicao is not null: n.Jogos.Sobreposicao = Json.Copia(p.Sobreposicao); break;

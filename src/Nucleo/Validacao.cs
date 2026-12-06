@@ -18,6 +18,12 @@ public static partial class Validacao
                 if (f.AreasLidas.Contains(area)) return;
                 string J(object? o) => o switch { null => "", ConfigProcessador x => Json.Texto(x), ConfigPlacaDeVideo x => Json.Texto(x), Ajustes3D x => Json.Texto(x), ConfigTelas x => Json.Texto(x), _ => "" };
                 bool mudou = J(secao(c)) != J(secao(anterior));
+                // Placa sem ajustes nunca terá faixas: o que os perfis guardam dela não é aplicado, então criar, copiar ou importar perfil continua livre.
+                if (area is "placaDeVideo" or "graficos" && PlacaDeVideoSemAjustes(f) is string motivo)
+                {
+                    if (mudou) e.Add($"{nome}: {motivo}, então a mudança foi recusada.");
+                    return;
+                }
                 foreach (var p in c.Perfis)
                 {
                     var velho = anterior.Perfis.FirstOrDefault(x => x.Nome == p.Nome);
@@ -223,6 +229,9 @@ public static partial class Validacao
         if (f.Temperaturas.Count != 3 || f.Temperaturas.Any(t => t < 20 || t > 110) || f.Temperaturas[0] >= f.Temperaturas[1] || f.Temperaturas[1] >= f.Temperaturas[2])
             e.Add(pre + $"{nome}: as 3 temperaturas vão de 20 a 110 °C, cada uma acima da anterior ({string.Join(", ", f.Temperaturas)}).");
     }
+
+    public static string? PlacaDeVideoSemAjustes(Faixas f) =>
+        f.Campos.GetValueOrDefault("placaDeVideo.ajustes") is { Disponivel: false } x ? x.Motivo ?? "sem ajustes nesta placa de vídeo" : null;
 
     static bool AreaLida(Faixas f, string chave) => f.AreasLidas.Contains(chave[..Math.Max(0, chave.IndexOf('.'))]);
 

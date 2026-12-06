@@ -20,7 +20,7 @@ abstract class Tela
         get
         {
             double? limite = Cfg?.Processador.LimiteTemperatura;
-            if (limite is null && Fx?.Campos.GetValueOrDefault("processador.limiteTemperatura") is { Disponivel: true, Atual: double atual }) limite = atual;
+            if (limite is null && Fx?.Campos.GetValueOrDefault("processador.limiteTemperatura") is { Atual: double atual }) limite = atual;
             return limite is double valor && valor > 0 ? valor : null;
         }
     }
