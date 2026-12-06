@@ -8,6 +8,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using SetupHub.Janela.Kit;
 using SetupHub.Janela.Telas;
@@ -263,6 +264,98 @@ sealed class Painel : Window
         if (telas.TryGetValue(atual, out var t)) t.EstadoSeguro(e);
         PintarCabecalho();
         foreach (var (k, x) in telas) if (k != atual) x.EstadoPendente = e;
+    }
+
+    // Para o relatório de suporte: cada tela que o menu mostra, desenhada fora da vista no tamanho atual da área das telas.
+    // A tela à vista é desenhada onde está; as outras ganham um quadro provisório com as mesmas fontes e cores da janela.
+    public async Task<List<(string Id, byte[] Png)>> Imagens()
+    {
+        double largura = conteudo.ActualWidth > 0 ? conteudo.ActualWidth : Width - 84;
+        double altura = conteudo.ActualHeight > 0 ? conteudo.ActualHeight : Height - 80;
+        var ids = Secoes.Select(s => s.Id).Where(id => navegacao.TryGetValue(id, out var b) && b.Visibility == Visibility.Visible).ToList();
+        foreach (var id in ids)
+        {
+            var t = Pegar(id);
+            if (id == atual) continue;
+            if (App.Lig.Estado is { } e) t.EstadoSeguro(e);
+            t.Mostrada();
+        }
+        // Algumas telas pedem dados ao serviço quando aparecem (consumo do dia, memória); a espera deixa as respostas chegarem.
+        await Task.Delay(800);
+        var r = new List<(string, byte[])>();
+        foreach (var id in ids)
+        {
+            var t = telas[id];
+            try { r.Add((id, Desenhar(t, id == atual, largura, altura))); }
+            catch (Exception x) { RegistroJanela.Erro($"Desenhar a tela {id} para o relatório", x); }
+            if (id != atual) t.Escondida();
+        }
+        return r;
+    }
+
+    byte[] Desenhar(Tela t, bool aVista, double largura, double altura)
+    {
+        var P = K.P;
+        string sub;
+        try { sub = t.Subtitulo?.Invoke() ?? ""; } catch { sub = ""; }
+        var titulo = K.T(t.Titulo, 30, P.Texto, FontWeights.SemiBold, P.Numero);
+        var subtitulo = K.T(sub, 13, P.Apagado);
+        subtitulo.Margin = new Thickness(10, 6, 0, 0);
+        var cabecalho = new Border { Child = K.Grade("auto *", 0, titulo, subtitulo), Padding = new Thickness(20, 16, 20, 8) };
+        var cabecalhoImagem = Imagem(Provisorio(cabecalho, largura, double.PositiveInfinity, 0));
+
+        BitmapSource corpo;
+        if (aVista) corpo = Imagem(conteudo);
+        else
+        {
+            var quadro = Provisorio(t.Raiz, largura, double.PositiveInfinity, altura);
+            try { corpo = Imagem(quadro); }
+            finally { quadro.Child = null; }
+        }
+
+        var desenho = new DrawingVisual();
+        using (var d = desenho.RenderOpen())
+        {
+            d.DrawRectangle(P.Fundo, null, new Rect(0, 0, largura, cabecalhoImagem.Height + corpo.Height));
+            d.DrawImage(cabecalhoImagem, new Rect(0, 0, cabecalhoImagem.Width, cabecalhoImagem.Height));
+            d.DrawImage(corpo, new Rect(0, cabecalhoImagem.Height, corpo.Width, corpo.Height));
+        }
+        var final = new RenderTargetBitmap((int)Math.Ceiling(largura), (int)Math.Ceiling(cabecalhoImagem.Height + corpo.Height), 96, 96, PixelFormats.Pbgra32);
+        final.Render(desenho);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(final));
+        using var ms = new MemoryStream();
+        png.Save(ms);
+        return ms.ToArray();
+    }
+
+    // Altura livre: a tela inteira aparece, inclusive a parte que pede rolagem na janela.
+    Border Provisorio(UIElement filho, double largura, double alturaLivre, double alturaMinima)
+    {
+        var quadro = new Border { Width = largura, Background = K.P.Fundo, Child = filho, UseLayoutRounding = true };
+        TextElement.SetFontFamily(quadro, K.P.Corpo);
+        TextElement.SetForeground(quadro, K.P.Texto);
+        TextElement.SetFontSize(quadro, K.P.F(14));
+        TextOptions.SetTextFormattingMode(quadro, TextFormattingMode.Ideal);
+        quadro.Resources[typeof(ScrollBar)] = Estilos.BarraRolagem();
+        quadro.Measure(new Size(largura, alturaLivre));
+        double altura = Math.Clamp(quadro.DesiredSize.Height, alturaMinima, 6000);
+        quadro.Height = altura;
+        quadro.Measure(new Size(largura, altura));
+        quadro.Arrange(new Rect(0, 0, largura, altura));
+        quadro.UpdateLayout();
+        return quadro;
+    }
+
+    // Pelo pincel e não direto: desenhado direto, um elemento dentro da janela sai deslocado pela posição que ocupa nela.
+    static RenderTargetBitmap Imagem(FrameworkElement e)
+    {
+        double w = Math.Ceiling(e.ActualWidth), h = Math.Ceiling(e.ActualHeight);
+        var desenho = new DrawingVisual();
+        using (var d = desenho.RenderOpen()) d.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, w, h));
+        var b = new RenderTargetBitmap((int)w, (int)h, 96, 96, PixelFormats.Pbgra32);
+        b.Render(desenho);
+        return b;
     }
 
     public void MostrarNovaVersao(VersaoNova v) => Sobrepor(new Telas.NovaVersao(v, () => Sobrepor(null)).Raiz);

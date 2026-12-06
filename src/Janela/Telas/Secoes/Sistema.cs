@@ -266,8 +266,16 @@ sealed class Sistema : Tela
             var arquivo = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{Produto.Nome}-relatorio-{DateTime.Now:yyyyMMdd-HHmm}.zip");
             await File.WriteAllBytesAsync(arquivo, Convert.FromBase64String(conteudo));
             var errosJanela = Path.Combine(Caminhos.Usuario, "erros.txt");
-            if (File.Exists(errosJanela))
-                using (var zip = ZipFile.Open(arquivo, ZipArchiveMode.Update)) zip.CreateEntryFromFile(errosJanela, "erros-janela.txt");
+            var imagens = App.Janela is { } janela ? await janela.Imagens() : new();
+            using (var zip = ZipFile.Open(arquivo, ZipArchiveMode.Update))
+            {
+                if (File.Exists(errosJanela)) zip.CreateEntryFromFile(errosJanela, "erros-janela.txt");
+                for (int i = 0; i < imagens.Count; i++)
+                {
+                    using var destino = zip.CreateEntry($"telas/{i + 1:00}-{imagens[i].Id}.png", CompressionLevel.NoCompression).Open();
+                    destino.Write(imagens[i].Png);
+                }
+            }
             App.Janela?.Aviso($"Relatório salvo na Área de Trabalho: {Path.GetFileName(arquivo)}.");
         }
         catch (Exception e)

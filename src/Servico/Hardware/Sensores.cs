@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SetupHub.Nucleo;
 using LibreHardwareMonitor.Hardware;
 
@@ -214,6 +215,57 @@ sealed class Sensores : IDisposable
         var id = s.Identifier.ToString();
         int barra = id.LastIndexOf('/');
         return barra >= 0 && int.TryParse(id.AsSpan(barra + 1), out var n) ? n : -1;
+    }
+
+    // Para o relatório: tudo o que a biblioteca enxerga, inclusive peças e saídas que o SetupHub ainda não usa.
+    public void EscreverTudo(Utf8JsonWriter w)
+    {
+        void Numero(string nome, float? v)
+        {
+            if (v is float x && float.IsFinite(x)) w.WriteNumber(nome, Math.Round(x, 3));
+            else w.WriteNull(nome);
+        }
+        void Hardware(IHardware h)
+        {
+            w.WriteStartObject();
+            w.WriteString("nome", h.Name);
+            w.WriteString("tipo", h.HardwareType.ToString());
+            w.WriteString("id", h.Identifier.ToString());
+            try { h.Update(); }
+            catch (Exception e) { w.WriteString("erroNaLeitura", e.Message); }
+            w.WriteStartArray("sensores");
+            foreach (var s in h.Sensors)
+            {
+                w.WriteStartObject();
+                w.WriteString("nome", s.Name);
+                w.WriteString("tipo", s.SensorType.ToString());
+                w.WriteString("id", s.Identifier.ToString());
+                Numero("valor", s.Value);
+                Numero("min", s.Min);
+                Numero("max", s.Max);
+                if (s.Control is { } c)
+                {
+                    w.WriteStartObject("controle");
+                    w.WriteString("modo", c.ControlMode.ToString());
+                    Numero("valor", c.SoftwareValue);
+                    Numero("min", c.MinSoftwareValue);
+                    Numero("max", c.MaxSoftwareValue);
+                    w.WriteEndObject();
+                }
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteStartArray("partes");
+            foreach (var parte in h.SubHardware) Hardware(parte);
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        lock (Trava)
+        {
+            w.WriteStartArray();
+            foreach (var h in pc.Hardware) Hardware(h);
+            w.WriteEndArray();
+        }
     }
 
     public void Dispose()

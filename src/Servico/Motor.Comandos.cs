@@ -355,7 +355,7 @@ sealed partial class Motor
                 Registro.ErroDaJanela(S(a, "area") ?? "", S(a, "mensagem") ?? "", S(a, "detalhe") ?? "", I(a, "vezes") ?? 1);
                 return Ok();
             case "registro.relatorio":
-                return Ok(Convert.ToBase64String(Relatorio.Montar()));
+                return Ok(Convert.ToBase64String(Relatorio.Montar(sensores, faixas)));
             case "sair":
                 Registro.Info("Sair pedido pela " + (S(a, "origem") ?? "linha de comando") + ".");
                 // Sem avisar a janela, ela religaria o serviço logo depois de "Sair".
