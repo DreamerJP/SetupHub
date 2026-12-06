@@ -14,7 +14,11 @@ public sealed class VersaoNova
     public string NomeArquivo { get; init; } = "";
     public long Tamanho { get; init; }
     public string Sha256 { get; init; } = "";
+    // Versões publicadas entre a instalada e esta, da mais nova para a mais antiga: quem pulou alguma vê o que mudou nela.
+    public IReadOnlyList<NotasDeVersao> Anteriores { get; init; } = [];
 }
+
+public sealed record NotasDeVersao(string Versao, DateTime Data, string Notas);
 
 // Pelo último release publicado no GitHub: o repositório é público e a consulta não precisa de login.
 public static class Lancamentos
@@ -50,13 +54,42 @@ public static class Lancamentos
         return new VersaoNova
         {
             Versao = tag.TrimStart('v', 'V'),
-            Data = DateTime.TryParse(Texto(raiz, "published_at"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) ? d.ToLocalTime() : default,
+            Data = Data(Texto(raiz, "published_at")),
             Notas = Texto(raiz, "body").Replace("\r\n", "\n"),
             Instalador = Texto(exe, "browser_download_url"),
             NomeArquivo = Texto(exe, "name"),
             Tamanho = exe.TryGetProperty("size", out var t) && t.TryGetInt64(out var bytes) ? bytes : 0,
             Sha256 = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..].ToLowerInvariant() : "",
+            Anteriores = await Intermediarias(tag, Produto.Versao, tempo.Token),
         };
+    }
+
+    static DateTime Data(string iso) =>
+        DateTime.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) ? d.ToLocalTime() : default;
+
+    // Falha aqui não impede a atualização: sem a lista, a tela mostra só as notas da versão nova.
+    static async Task<IReadOnlyList<NotasDeVersao>> Intermediarias(string nova, string instalada, CancellationToken ct)
+    {
+        try
+        {
+            using var pedido = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Produto.Repositorio}/releases?per_page=100");
+            pedido.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var r = await http.SendAsync(pedido, ct);
+            if (!r.IsSuccessStatusCode) return [];
+            using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+            var lista = new List<(Version numero, NotasDeVersao notas)>();
+            foreach (var rel in doc.RootElement.EnumerateArray())
+            {
+                if (rel.TryGetProperty("draft", out var rascunho) && rascunho.ValueKind == JsonValueKind.True) continue;
+                if (rel.TryGetProperty("prerelease", out var teste) && teste.ValueKind == JsonValueKind.True) continue;
+                var tag = rel.TryGetProperty("tag_name", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "";
+                if (!MaisNova(tag, instalada) || !MaisNova(nova, tag.TrimStart('v', 'V'))) continue;
+                string Texto(string nome) => rel.TryGetProperty(nome, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+                lista.Add((Version.Parse(tag.TrimStart('v', 'V')), new NotasDeVersao(tag.TrimStart('v', 'V'), Data(Texto("published_at")), Texto("body").Replace("\r\n", "\n"))));
+            }
+            return lista.OrderByDescending(x => x.numero).Select(x => x.notas).ToList();
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or InvalidOperationException or TaskCanceledException) { return []; }
     }
 
     public static bool MaisNova(string tag, string instalada) =>

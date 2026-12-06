@@ -30,7 +30,7 @@ sealed class NovaVersao
         var subtitulo = K.T($"{data}instalada agora: {Produto.Versao}", 13, P.Apagado);
         var cabecalho = K.Col(2, titulo, subtitulo);
 
-        var notas = TextoFormatado.Montar(v.Notas.Trim().Length > 0 ? v.Notas : "Este release não tem notas.");
+        var notas = Notas(v);
         var rolagem = new ScrollViewer { Content = notas, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 10, 0) };
 
         situacao = K.T("", 13, P.Secundario);
@@ -66,6 +66,25 @@ sealed class NovaVersao
         };
         Raiz = new Grid { Background = new SolidColorBrush(Color.FromArgb(0xB4, 0, 0, 0)), Children = { moldura } };
         Raiz.SizeChanged += (_, e) => moldura.MaxHeight = Math.Max(300, e.NewSize.Height - 96);
+    }
+
+    static UIElement Notas(VersaoNova v)
+    {
+        static StackPanel Texto(string notas) => TextoFormatado.Montar(notas.Trim().Length > 0 ? notas : "Esta versão não tem notas.");
+        if (v.Anteriores.Count == 0) return Texto(v.Notas);
+        var P = K.P;
+        var todas = new StackPanel();
+        foreach (var n in v.Anteriores.Prepend(new NotasDeVersao(v.Versao, v.Data, v.Notas)))
+        {
+            if (todas.Children.Count > 0) todas.Children.Add(new Border { Height = 1, Background = P.BordaForte, Margin = new Thickness(0, P.E(18), 0, P.E(18)) });
+            var data = n.Data == default ? "" : $"publicada em {n.Data:dd/MM/yyyy}";
+            var cabecalho = K.Grade("auto *", 10, K.T($"Versão {n.Versao}", 20, P.Texto, FontWeights.SemiBold), K.T(data, 13, P.Apagado));
+            ((TextBlock)cabecalho.Children[1]).VerticalAlignment = VerticalAlignment.Bottom;
+            cabecalho.Margin = new Thickness(0, 0, 0, P.E(10));
+            todas.Children.Add(cabecalho);
+            todas.Children.Add(Texto(n.Notas));
+        }
+        return todas;
     }
 
     void Depois()
