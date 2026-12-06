@@ -6,7 +6,7 @@ namespace SetupHub.Servico;
 
 sealed partial class Motor
 {
-    // Áreas em paralelo: o kit da AMD leva 0,7 s por chamada e a falha de uma não segura as outras.
+    // Áreas em paralelo: cada gravação no processador espera a resposta do kit dele, e a falha de uma área não segura as outras.
     async Task<ResultadoAplicar> AplicarAreas(Config novo, Config? anterior, bool inicioServico)
     {
         var r = new ResultadoAplicar();
@@ -28,7 +28,7 @@ sealed partial class Motor
         }
         bool jogo = jogoAtual is not null && (anterior is null || Json.Texto(JogoNaConfig(novo)) != Json.Texto(JogoNaConfig(anterior)));
         if (Mudou(c => c.Ventoinhas.Saidas) || Mudou(c => c.Ventoinhas.Noite))
-            lock (r) r.Areas["ventoinhas"] = chip.Pronto ? "aplicado no próximo segundo" : "sem controle: " + chip.Motivo;
+            lock (r) r.Areas["ventoinhas"] = ventoinhas.Disponivel ? "aplicado no próximo segundo" : "sem controle: " + ventoinhas.Motivo;
         if ((Mudou(c => c.Luz) || jogo) && luz.Disponivel) Area("luz", () => Task.FromResult(luz.Aplicar(LuzEfetiva(novo))));
         if (Mudou(c => c.Processador))
         {

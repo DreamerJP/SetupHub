@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace SetupHub.Servico.Hardware;
+namespace SetupHub.Servico.Hardware.ControladoresLuz;
 
 static class Hid
 {

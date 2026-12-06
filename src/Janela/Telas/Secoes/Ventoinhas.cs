@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -11,9 +10,10 @@ namespace SetupHub.Janela.Telas.Secoes;
 sealed class Ventoinhas : Tela
 {
     protected override string Id => "ventoinhas";
-    DiagramaAr diagrama = null!;
-    Border hostDiagrama = null!;
-    TextBlock tituloSel = null!;
+    DiagramaAr? diagrama;
+    Border hostDiagrama = null!, hostMeio = null!;
+    UIElement cartaoAr = null!, direita = null!, alternarModo = null!;
+    TextBlock tituloSel = null!, soLeitura = null!;
     StackPanel corpoAjuste = null!;
     UIElement semSel = null!, rapido = null!, completo = null!;
     bool modoCompleto;
@@ -43,60 +43,85 @@ sealed class Ventoinhas : Tela
         Cabecalho("Ventoinhas", () =>
         {
             var e = Est; int n = e?.Ventoinhas.Count(v => v.Conectada) ?? 0;
-            return $"{n} ligadas, das {Padroes.Ventoinhas.Length} saídas da placa";
+            return $"{n} ligadas, das {Fx?.Placa.Ventoinhas.Count ?? 0} saídas da placa";
         });
         hostDiagrama = new Border();
         posicionar = Botao.Contorno("Posicionar", () => AlternarPosicionar());
         posicionar.Width = 120;
-        var cartaoAr = Cartao(null, K.Col(8,
+        cartaoAr = Cartao(null, K.Col(8,
             K.Grade("* auto", 10, K.Titulo("Fluxo de ar"), K.T("Clique para selecionar, Ctrl para várias", 12.5, P.Apagado)),
             hostDiagrama,
             K.Grade("* 120", 10, K.Nota("Arraste cada ventoinha para a posição correspondente no gabinete."), posicionar)), null, 8, new Thickness(16, 12, 16, 12));
-        MontarDiagrama();
 
         tituloSel = K.T("Ajuste", 15, P.Texto, FontWeights.SemiBold);
-        var rc = RapidoCompleto(c => { modoCompleto = c; Corpo(); }, out modoCompleto);
+        alternarModo = RapidoCompleto(c => { modoCompleto = c; Corpo(); }, out modoCompleto);
         corpoAjuste = new StackPanel();
         semSel = new TextBlock { Text = "Nenhuma ventoinha selecionada. Selecione no desenho ou na lista.", Foreground = P.Apagado, FontSize = P.F(14), TextWrapping = TextWrapping.Wrap };
+        soLeitura = new TextBlock { Foreground = P.Apagado, FontSize = P.F(14), TextWrapping = TextWrapping.Wrap };
         rapido = MontarRapido();
         completo = MontarCompleto();
-        var cartaoAjuste = Cartao(null, K.Col(10, K.Grade("* auto", 10, tituloSel, rc), corpoAjuste), null, 10, new Thickness(16, 12, 16, 12));
+        var cartaoAjuste = Cartao(null, K.Col(10, K.Grade("* auto", 10, tituloSel, alternarModo), corpoAjuste), null, 10, new Thickness(16, 12, 16, 12));
 
         var cartaoSaidas = MontarTabela();
-        var direita = new Grid();
-        direita.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        direita.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
-        direita.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var grade = new Grid();
+        grade.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grade.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
+        grade.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(cartaoSaidas, 2);
-        direita.Children.Add(cartaoAjuste);
-        direita.Children.Add(cartaoSaidas);
-        var meio = K.Grade("540 *", 12, cartaoAr, direita);
+        grade.Children.Add(cartaoAjuste);
+        grade.Children.Add(cartaoSaidas);
+        direita = grade;
+        hostMeio = new Border();
+        MontarMeio();
 
         var cartaoGrafico = MontarGrafico();
-        var raiz = K.Col(12, meio, cartaoGrafico);
+        var raiz = K.Col(12, hostMeio, cartaoGrafico);
         raiz.Margin = new Thickness(20, 12, 20, 20);
         Corpo();
         return raiz;
     }
 
-    string idsDiagrama = "";
+    void MontarMeio()
+    {
+        if (hostMeio.Child is Panel antiga && antiga != direita) antiga.Children.Clear();
+        hostMeio.Child = null;
+        if (Cfg?.Aparencia.FluxoDeAr is null)
+        {
+            diagrama?.Parar();
+            diagrama = null;
+            idsDiagrama = desenhoDiagrama = "";
+            hostMeio.Child = direita;
+            return;
+        }
+        MontarDiagrama();
+        hostMeio.Child = K.Grade("540 *", 12, cartaoAr, direita);
+    }
+
+    string idsDiagrama = "", desenhoDiagrama = "";
 
     void MontarDiagrama()
     {
+        if (Cfg?.Aparencia.FluxoDeAr is not { } fluxo) return;
         bool posicionando = diagrama?.Posicionando ?? false;
         diagrama?.Parar();
         var ids = VentoinhasLigadas();
         idsDiagrama = string.Join(",", ids);
-        diagrama = new DiagramaAr(ids, Cfg?.Aparencia.PosicaoFluxo) { Posicionando = posicionando };
-        foreach (var s in sel) diagrama.Selecionadas.Add(s);
-        diagrama.Pintar();
-        diagrama.MudouSelecao += () => { sel.Clear(); foreach (var s in diagrama.Selecionadas) sel.Add(s); Sincronizar(); };
-        diagrama.Moveu += (id, p) => _ = Gravar(c => c.Aparencia.PosicaoFluxo[id] = $"{p.X.ToString("0", CultureInfo.InvariantCulture)},{p.Y.ToString("0", CultureInfo.InvariantCulture)}");
-        hostDiagrama.Child = diagrama;
+        desenhoDiagrama = Json.Texto(fluxo);
+        var d = diagrama = new DiagramaAr(fluxo, ids, NomeVentoinha) { Posicionando = posicionando };
+        foreach (var s in sel) d.Selecionadas.Add(s);
+        d.Pintar();
+        d.MudouSelecao += () => { sel.Clear(); foreach (var s in d.Selecionadas) sel.Add(s); Sincronizar(); };
+        d.Moveu += (id, p) => _ = Gravar(c =>
+        {
+            if (c.Aparencia.FluxoDeAr?.Ventoinhas.GetValueOrDefault(id) is not { } v) return;
+            v.X = Math.Round(p.X); v.Y = Math.Round(p.Y);
+        });
+        hostDiagrama.Child = d;
     }
 
     void AlternarPosicionar()
     {
+        if (diagrama is null) return;
         diagrama.Posicionando = !diagrama.Posicionando;
         posicionar.TextoBotao = diagrama.Posicionando ? "Pronto" : "Posicionar";
         if (diagrama.Posicionando) App.Janela?.Aviso("Arraste as ventoinhas no desenho e clique em Pronto ao concluir.");
@@ -198,15 +223,15 @@ sealed class Ventoinhas : Tela
         var mostrar = VentoinhasLigadas();
         if (mostrar.SequenceEqual(linhas.Keys)) return;
         bool primeira = linhas.Count == 0 && sel.Count == 0;
-        if (primeira) foreach (var id in mostrar.Where(x => x.StartsWith("sys"))) sel.Add(id);
+        if (primeira) foreach (var id in mostrar.Where(x => x is not ("cpu" or "bomba"))) sel.Add(id);
         linhas.Clear(); tabela.Children.Clear();
         foreach (var id in mostrar)
         {
-            var info = Padroes.Ventoinhas.First(v => v.Id == id);
+            var conector = Fx?.Placa.Ventoinhas.FirstOrDefault(v => v.Id == id)?.Conector ?? "";
             var m = new Marcador { Marcado = sel.Contains(id) };
             var alvo = id;
             m.Mudou += on => { if (on) sel.Add(alvo); else sel.Remove(alvo); Sincronizar(); };
-            var nome = K.Col(0, K.T(Cfg?.Ventoinhas.Saidas.FirstOrDefault(s => s.Id == id)?.Nome ?? info.Nome, 14, P.Texto, FontWeights.Medium), K.T(info.Conector, 11.5, P.Apagado));
+            var nome = K.Col(0, K.T(NomeVentoinha(id), 14, P.Texto, FontWeights.Medium), K.T(conector, 11.5, P.Apagado));
             var rpm = K.T("–", 18, P.Texto, FontWeights.Normal, P.Numero);
             var pct = K.T("–"); var ctl = K.T("–"); var ini = K.T("–"); var max = K.T("–");
             var g = K.Grade("24 1.2* * * * * *", 10, m, nome, rpm, pct, ctl, ini, max);
@@ -277,9 +302,12 @@ sealed class Ventoinhas : Tela
     // Desenho e lista mostram sempre a mesma seleção.
     void Sincronizar()
     {
-        diagrama.Selecionadas.Clear();
-        foreach (var s in sel) diagrama.Selecionadas.Add(s);
-        diagrama.Pintar();
+        if (diagrama is not null)
+        {
+            diagrama.Selecionadas.Clear();
+            foreach (var s in sel) diagrama.Selecionadas.Add(s);
+            diagrama.Pintar();
+        }
         foreach (var (id, l) in linhas) l.m.Marcado = sel.Contains(id);
         Corpo();
     }
@@ -287,9 +315,16 @@ sealed class Ventoinhas : Tela
     void Corpo()
     {
         corpoAjuste.Children.Clear();
-        var c = Cfg;
-        var nomes = sel.Select(id => c?.Ventoinhas.Saidas.FirstOrDefault(s => s.Id == id)?.Nome ?? id).ToList();
-        tituloSel.Text = nomes.Count == 0 ? "Ajuste" : string.Join(", ", nomes);
+        var controle = ControleVentoinhas;
+        bool controla = controle?.Disponivel == true;
+        alternarModo.Visibility = controla ? Visibility.Visible : Visibility.Collapsed;
+        tituloSel.Text = sel.Count == 0 || !controla ? "Ajuste" : string.Join(", ", sel.Select(NomeVentoinha));
+        if (!controla)
+        {
+            soLeitura.Text = controle?.Motivo is { } motivo ? $"Só leitura: {motivo}." : "Aguardando a leitura das ventoinhas.";
+            corpoAjuste.Children.Add(soLeitura);
+            return;
+        }
         if (sel.Count == 0) { corpoAjuste.Children.Add(semSel); return; }
         corpoAjuste.Children.Add(modoCompleto ? completo : rapido);
         PreencherAjuste();
@@ -308,15 +343,17 @@ sealed class Ventoinhas : Tela
             b.Fundo(on ? P.Selecao : P.Poco); b.FundoSobre = on ? P.Selecao : P.PocoEscuro;
             tn.Foreground = on ? P.TextoSelecao : P.Texto; ts.Foreground = on ? P.SubSel : P.Apagado;
         }
-        bool cpu = saidas.Any(s => s.Id == "cpu");
-        int minimoCpu = Padroes.MinimoCpu(maquina?.Calibracao.GetValueOrDefault("cpu"));
-        fixo.Min = cpu ? minimoCpu : 0;
+        var nuncaParam = saidas.Where(s => Padroes.NuncaPara(s.Id)).ToList();
+        bool algumaNuncaPara = nuncaParam.Count > 0;
+        int minimo = nuncaParam.Select(s => Padroes.Minimo(s.Id, maquina?.Calibracao.GetValueOrDefault(s.Id))).DefaultIfEmpty(0).Max();
+        var quais = string.Join(" e ", nuncaParam.Select(s => NomeVentoinha(s.Id)));
+        fixo.Min = minimo;
         var fixos = saidas.Select(s => s.Fixo).Distinct().ToList();
         fixo.Valor = fixos[0];
         fixoTxt.Text = fixos.Count == 1 ? $"{fixos[0]}%" : "vários";
-        pararFan.IsEnabled = !cpu;
-        pararFan.ToolTip = cpu ? "A ventoinha do processador não pode parar. Remova-a da seleção para parar as demais." : "Fixa as selecionadas em 0%.";
-        fixoNota.Text = !cpu ? "Em 0% as ventoinhas param. A rotação varia 2% por segundo, então a mudança leva alguns segundos." : $"Ventoinha do processador: mínimo de {minimoCpu}%. Ventoinhas do gabinete param em 0%.";
+        pararFan.IsEnabled = !algumaNuncaPara;
+        pararFan.ToolTip = algumaNuncaPara ? $"{quais} {(nuncaParam.Count > 1 ? "não podem" : "não pode")} parar. Remova da seleção para parar as demais." : "Fixa as selecionadas em 0%.";
+        fixoNota.Text = !algumaNuncaPara ? "Em 0% as ventoinhas param. A rotação varia 2% por segundo, então a mudança leva alguns segundos." : $"{quais}: mínimo de {minimo}%. Ventoinhas do gabinete param em 0%.";
 
         var primeira = saidas[0];
         var curvaComum = saidas.All(s => Json.Texto(s.Curva) == Json.Texto(primeira.Curva));
@@ -336,7 +373,7 @@ sealed class Ventoinhas : Tela
         pararLigada.Ligada = pa.Count == 1 && pa[0] is not null;
         parar.Definir(pa.Count == 1 ? pa[0] : null);
         parar.Tag = (double?)(pa[0] ?? 40);
-        linhaParar.Visibility = cpu ? Visibility.Collapsed : Visibility.Visible;
+        linhaParar.Visibility = algumaNuncaPara ? Visibility.Collapsed : Visibility.Visible;
     }
 
     static double? Temperatura(SaidaVentoinha s, Estado? e)
@@ -353,6 +390,8 @@ sealed class Ventoinhas : Tela
 
     protected override void Config(Config c)
     {
+        if ((c.Aparencia.FluxoDeAr is null) != (diagrama is null)) MontarMeio();
+        else if (c.Aparencia.FluxoDeAr is { } fluxo && Json.Texto(fluxo) != desenhoDiagrama) MontarDiagrama();
         PreencherAjuste();
         foreach (var (id, l) in linhas)
             if (c.Ventoinhas.Saidas.FirstOrDefault(s => s.Id == id) is { } s) l.ctl.Text = AcoesVentoinhas.Controle(s);
@@ -369,15 +408,16 @@ sealed class Ventoinhas : Tela
             if (v is null) continue;
             l.rpm.Text = v.Rpm is < 60 ? "parado" : K.N(v.Rpm);
             l.pct.Text = Pct(v.Porcentagem);
-            if (m?.Ventoinhas.Saidas.FirstOrDefault(s => s.Id == id) is { } s) l.ctl.Text = v.Modo == "calibrando" ? "calibrando" : AcoesVentoinhas.Controle(s);
+            var s = m?.Ventoinhas.Saidas.FirstOrDefault(x => x.Id == id);
+            l.ctl.Text = v.Modo == "calibrando" ? "calibrando" : s is null ? "BIOS" : AcoesVentoinhas.Controle(s);
             l.max.Text = v.RpmMax is int mx ? $"{mx.ToString("N0", K.Br)} rpm" : "–";
             if (v.Defeito) l.rpm.Foreground = P.Quente; else l.rpm.Foreground = P.Texto;
         }
         _ = Calibracao(e);
         for (int i = 0; i < serieIds.Count && i < grafico.Series.Count; i++) grafico.Empurrar(i, e.Ventoinhas.FirstOrDefault(v => v.Id == serieIds[i])?.Rpm);
         grafico.Atualizar();
-        if (string.Join(",", VentoinhasLigadas()) != idsDiagrama) MontarDiagrama();
-        diagrama.Atualizar(e);
+        if (diagrama is not null && string.Join(",", VentoinhasLigadas()) != idsDiagrama) MontarDiagrama();
+        diagrama?.Atualizar(e);
         if (modoCompleto && sel.Count > 0 && Cfg?.Ventoinhas.Saidas.FirstOrDefault(s => s.Id == sel.First()) is { } p)
             curva.Mostrar(curva.Pontos, Temperatura(p, e), CorCpu(e.Cpu.TempMaisQuente));
     }
@@ -388,6 +428,11 @@ sealed class Ventoinhas : Tela
     // Do estado da máquina, lido a cada 30 s.
     async Task Calibracao(Estado e)
     {
+        int vazias = (Fx?.Placa.Ventoinhas.Count ?? 0) - e.Ventoinhas.Count(v => v.Conectada);
+        var semVentoinha = vazias > 0 ? $"Mais {vazias} saídas sem ventoinha." : "";
+        bool controla = ControleVentoinhas?.Disponivel == true;
+        calibrar.Visibility = controla ? Visibility.Visible : Visibility.Collapsed;
+        if (!controla) { rodapeTabela.Text = semVentoinha; return; }
         var t = e.Tarefa;
         if (t is { Rodando: true } && t.Nome.Contains("Calibra"))
         {
@@ -407,10 +452,14 @@ sealed class Ventoinhas : Tela
         foreach (var (id, l) in linhas)
             l.ini.Text = maquina.Calibracao.TryGetValue(id, out var cal) ? $"{cal.Inicio}%" : "–";
         var datas = maquina.Calibracao.Values.Where(c => c.Data > 0).Select(c => c.Data).ToList();
-        int vazias = Padroes.Ventoinhas.Length - e.Ventoinhas.Count(v => v.Conectada);
-        rodapeTabela.Text = (datas.Count > 0 ? $"Calibrados em {DateTimeOffset.FromUnixTimeMilliseconds(datas.Max()).ToLocalTime():dd/MM/yyyy}." : "Calibração sem data registrada.") + (vazias > 0 ? $" Mais {vazias} saídas sem ventoinha." : "");
+        rodapeTabela.Text = (datas.Count > 0 ? $"Calibrados em {DateTimeOffset.FromUnixTimeMilliseconds(datas.Max()).ToLocalTime():dd/MM/yyyy}." : "Calibração sem data registrada.") + (semVentoinha.Length > 0 ? " " + semVentoinha : "");
     }
 
-    public override void Escondida() => diagrama.Parar();
-    public override void Descartar() => diagrama.Parar();
+    public override void NovasFaixas(Faixas f)
+    {
+        Corpo();
+    }
+
+    public override void Escondida() => diagrama?.Parar();
+    public override void Descartar() => diagrama?.Parar();
 }

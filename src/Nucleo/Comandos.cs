@@ -41,7 +41,7 @@ public static class Comandos
         C("Processador e placa de vídeo", "processador assistente [opções]", "Curve Optimizer por núcleo"),
         C("Processador e placa de vídeo", "placa padrao", "valores de fábrica"),
         C("Processador e placa de vídeo", "placa assistente", "tensão da placa de vídeo"),
-        C("Processador e placa de vídeo", "limpar cache", "cache de sombreadores da AMD"),
+        C("Processador e placa de vídeo", "limpar cache", "cache de sombreadores do driver da placa de vídeo"),
         C("Serviço", "cancelar", "calibração ou assistente"),
         C("Serviço", "sair", "ventoinhas na BIOS, luz no controlador"),
     };

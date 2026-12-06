@@ -1,11 +1,14 @@
 using SetupHub.Nucleo;
+using SetupHub.Janela.Agente.PlacasDeVideo;
 
 namespace SetupHub.Janela.Agente;
 
 sealed class AgenteSessao : IDisposable
 {
     readonly Ligacao lig;
-    readonly Adlx adlx = new();
+    readonly IPlacaDeVideo video = PlacaDeVideoPorFabricante.Para(PecasPc.Identificar().PlacaDeVideo);
+    readonly IFonteAtualizacoes? atualizacoes = FonteAtualizacoesPorFabricante.Para(PecasPc.Identificar().PlacaMae);
+    public string? PaginaAtualizacoes => atualizacoes?.Pagina;
     readonly Som som = new();
     Atalhos? atalhos;
     Timer? relogio, relogioSom, relogioAtualizacoes;
@@ -14,8 +17,8 @@ sealed class AgenteSessao : IDisposable
     long proximaNotificacao;
     readonly IntPtr janela;
     public Action<string>? Avisar;
-    bool adlxPronto;
-    readonly SemaphoreSlim travaAdlx = new(1, 1);
+    bool videoPronto;
+    readonly SemaphoreSlim travaVideo = new(1, 1);
     CancellationTokenSource? assistenteGpu;
 
     public AgenteSessao(Ligacao lig, IntPtr janela)
@@ -27,7 +30,7 @@ sealed class AgenteSessao : IDisposable
     public void Iniciar()
     {
         lig.Agente = Tratar;
-        _ = Task.Run(() => { adlxPronto = adlx.Abrir(); });
+        _ = Task.Run(() => { videoPronto = video.Abrir(); });
         relogio = new Timer(_ => Ciclo(), null, 1000, 1000);
         relogioSom = new Timer(_ => CicloSom(), null, 1000, 50);
         relogioAtualizacoes = new Timer(_ => _ = AtualizacoesDoDia(), null, TimeSpan.FromMinutes(3), TimeSpan.FromHours(6));
@@ -59,9 +62,9 @@ sealed class AgenteSessao : IDisposable
         {
             if (voltas++ % 5 == 0) ConferirRivaTuner();
             var g = new LeituraGpu();
-            if (adlxPronto) adlx.Ler(g);
+            if (videoPronto) video.Ler(g);
             var (fps, ms) = Rtss.Quadros();
-            fps ??= adlxPronto ? adlx.Fps() : null;
+            fps ??= videoPronto ? video.Fps() : null;
             _ = lig.Pedir("agente.gpu", Ligacao.Args(("gpu", Json.Elemento(g)), ("fps", fps?.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("ocioso", WindowsUsuario.SegundosOcioso().ToString("0", System.Globalization.CultureInfo.InvariantCulture))), 3000);
             if (sobre.Ligada && lig.Estado is { } e && Rtss.Rodando)
             {
@@ -70,7 +73,7 @@ sealed class AgenteSessao : IDisposable
             }
             if (voltas % 5 == 0 && Rtss.Rodando) Rtss.Mostrar(sobre.Ligada);
         }
-        catch { }
+        catch (Exception e) { RegistroJanela.Erro("Leitura da placa de vídeo e sobreposição", e); }
     }
 
     // O efeito Música precisa do volume 20 vezes por segundo; só mede quando alguma saída usa o efeito.
@@ -86,9 +89,9 @@ sealed class AgenteSessao : IDisposable
     // Valor real do driver, não o guardado.
     public async Task<List<AjusteTela>> LerTelas()
     {
-        if (!adlxPronto) return new();
-        await travaAdlx.WaitAsync();
-        try { return await Task.Run(adlx.LerTelas); } finally { travaAdlx.Release(); }
+        if (!videoPronto) return new();
+        await travaVideo.WaitAsync();
+        try { return await Task.Run(video.LerTelas); } finally { travaVideo.Release(); }
     }
 
     void DefinirAtalhos(Config c)
@@ -145,18 +148,25 @@ sealed class AgenteSessao : IDisposable
         {
             case "agente.faixas":
             {
-                await EsperarAdlx();
+                await EsperarVideo();
                 var f = new Faixas();
-                await travaAdlx.WaitAsync();
-                try { adlx.Faixas(f); } finally { travaAdlx.Release(); }
+                await travaVideo.WaitAsync();
+                try { video.Faixas(f); } finally { travaVideo.Release(); }
                 f.RivaTuner = Rtss.Instalado;
                 var telas = TelasWindows.Listar();
-                for (int i = 0; i < f.Telas.Count; i++)
+                // Sem driver que liste as telas, elas vêm do Windows, só com a taxa de atualização.
+                if (f.Telas.Count == 0)
+                    f.Telas = telas.Select(w => new InfoTela { Id = w.dispositivo, Nome = w.monitor.Length > 0 ? w.monitor : w.dispositivo, Largura = w.w, Altura = w.h }).ToList();
+                // Cada tela do Windows vai para uma só da lista: duas do mesmo modelo têm o mesmo nome.
+                var usadas = new HashSet<string>();
+                foreach (var t in f.Telas)
                 {
-                    var t = f.Telas[i];
-                    var w = telas.FirstOrDefault(x => x.monitor.Contains(t.Nome, StringComparison.OrdinalIgnoreCase));
-                    if (w.dispositivo is null && i < telas.Count) w = telas[i];
+                    var livres = telas.Where(x => !usadas.Contains(x.dispositivo)).ToList();
+                    var w = livres.FirstOrDefault(x => x.dispositivo == t.Id);
+                    if (w.dispositivo is null) w = livres.FirstOrDefault(x => x.monitor.Contains(t.Nome, StringComparison.OrdinalIgnoreCase));
+                    if (w.dispositivo is null) w = livres.FirstOrDefault();
                     if (w.dispositivo is null) continue;
+                    usadas.Add(w.dispositivo);
                     t.Dispositivo = w.dispositivo;
                     t.Taxas = w.taxas;
                     t.Hz = w.hz;
@@ -172,16 +182,16 @@ sealed class AgenteSessao : IDisposable
             }
             case "agente.fabrica":
             {
-                await EsperarAdlx();
+                await EsperarVideo();
                 bool ok;
-                await travaAdlx.WaitAsync();
-                try { ok = adlx.VoltarFabrica(); } finally { travaAdlx.Release(); }
+                await travaVideo.WaitAsync();
+                try { ok = video.VoltarFabrica(); } finally { travaVideo.Release(); }
                 return new Mensagem { Ok = ok, Erro = ok ? null : "O driver não confirmou a volta aos ajustes de fábrica." };
             }
             case "agente.limparCache":
             {
-                await EsperarAdlx();
-                bool ok = adlx.LimparCache();
+                await EsperarVideo();
+                bool ok = video.LimparCache();
                 return new Mensagem { Ok = ok, Erro = ok ? null : "O driver não aceitou limpar o cache de sombreadores." };
             }
             case "agente.assistenteGpu":
@@ -193,22 +203,22 @@ sealed class AgenteSessao : IDisposable
         return new Mensagem { Ok = false, Erro = $"A janela não conhece o pedido \"{m.Comando}\"." };
     }
 
-    async Task EsperarAdlx()
+    async Task EsperarVideo()
     {
-        for (int i = 0; i < 100 && !adlxPronto && adlx.Motivo is null; i++) await Task.Delay(100);
+        for (int i = 0; i < 100 && !videoPronto && video.Motivo is null; i++) await Task.Delay(100);
     }
 
     async Task<List<string>> Aplicar(PedidoAgente p)
     {
         var f = new List<string>();
-        await EsperarAdlx();
-        await travaAdlx.WaitAsync();
+        await EsperarVideo();
+        await travaVideo.WaitAsync();
         try
         {
-            if (p.PlacaDeVideo is not null) f.AddRange(adlx.AplicarGpu(p.PlacaDeVideo));
-            if (p.Ventoinha is not null) f.AddRange(adlx.AplicarVentoinha(p.Ventoinha));
+            if (p.PlacaDeVideo is not null) f.AddRange(video.AplicarGpu(p.PlacaDeVideo));
+            if (p.Ventoinha is not null) f.AddRange(video.AplicarVentoinha(p.Ventoinha));
             var graficos = p.Graficos is null ? null : Json.Copia(p.Graficos);
-            // O limite de quadros usa o RivaTuner quando instalado e o da AMD quando não; os dois nunca ficam ligados juntos.
+            // O limite de quadros usa o RivaTuner quando instalado e o do driver da placa de vídeo quando não; os dois nunca ficam ligados juntos.
             if (p.LimiteQuadros is int lim)
             {
                 limite = Math.Max(0, lim);
@@ -225,21 +235,18 @@ sealed class AgenteSessao : IDisposable
                     if (lim > 0) graficos.FrtcFps = lim;
                 }
             }
-            if (graficos is not null) f.AddRange(adlx.Aplicar3D(graficos));
+            if (graficos is not null) f.AddRange(video.Aplicar3D(graficos));
             if (p.Telas is not null)
             {
-                f.AddRange(adlx.AplicarTelas(p.Telas));
-                var telas = TelasWindows.Listar();
+                f.AddRange(video.AplicarTelas(p.Telas));
                 foreach (var t in p.Telas.Lista.Where(t => t.Hz is not null))
                 {
-                    var faixa = lig.Faixas?.Telas.FirstOrDefault(x => x.Id == t.Id);
-                    var disp = faixa?.Dispositivo ?? telas.FirstOrDefault().dispositivo;
-                    if (disp is null) continue;
+                    if (lig.Faixas?.Telas.FirstOrDefault(x => x.Id == t.Id)?.Dispositivo is not { } disp) { f.Add($"{t.Nome}: tela não encontrada no Windows"); continue; }
                     if (TelasWindows.Taxa(disp, t.Hz!.Value) is string erro) f.Add($"{t.Nome}: {erro}");
                 }
             }
         }
-        finally { travaAdlx.Release(); }
+        finally { travaVideo.Release(); }
         if (p.Sobreposicao is not null)
         {
             sobre = p.Sobreposicao;
@@ -266,9 +273,9 @@ sealed class AgenteSessao : IDisposable
     // Um passo de folga: 60 s de teste não pegam os picos de um jogo longo.
     async Task<Mensagem> AssistenteGpu(Mensagem m)
     {
-        await EsperarAdlx();
+        await EsperarVideo();
         var f = new Faixas();
-        adlx.Faixas(f);
+        video.Faixas(f);
         if (!f.Campos.TryGetValue("placaDeVideo.tensao", out var faixa) || !faixa.Disponivel)
             return new Mensagem { Ok = false, Erro = "O driver não aceita mudar a tensão desta placa." };
         int inicio = (int)(faixa.Atual ?? 0), piso = (int)faixa.Min, passo = 10, segundos = 60;
@@ -287,8 +294,8 @@ sealed class AgenteSessao : IDisposable
             {
                 Progresso($"Testando {v} mV por {segundos} s", (double)(inicio - v) / Math.Max(passo, inicio - piso));
                 List<string> falhas;
-                await travaAdlx.WaitAsync();
-                try { falhas = adlx.AplicarGpu(new ConfigPlacaDeVideo { Tensao = v }); } finally { travaAdlx.Release(); }
+                await travaVideo.WaitAsync();
+                try { falhas = video.AplicarGpu(new ConfigPlacaDeVideo { Tensao = v }); } finally { travaVideo.Release(); }
                 if (falhas.Count > 0) break;
                 bool ok = true;
                 var relogioTeste = System.Diagnostics.Stopwatch.StartNew();
@@ -305,19 +312,20 @@ sealed class AgenteSessao : IDisposable
         finally { assistenteGpu = null; }
         if (cancelar.IsCancellationRequested)
         {
-            await travaAdlx.WaitAsync();
-            try { adlx.AplicarGpu(new ConfigPlacaDeVideo { Tensao = inicio }); } finally { travaAdlx.Release(); }
+            await travaVideo.WaitAsync();
+            try { video.AplicarGpu(new ConfigPlacaDeVideo { Tensao = inicio }); } finally { travaVideo.Release(); }
             return new Mensagem { Ok = false, Erro = "Assistente cancelado; tensão de volta a " + inicio + " mV." };
         }
         int gravar = estavel < inicio ? Math.Min(inicio, estavel + passo) : inicio;
-        await travaAdlx.WaitAsync();
-        try { adlx.AplicarGpu(new ConfigPlacaDeVideo { Tensao = gravar }); } finally { travaAdlx.Release(); }
+        await travaVideo.WaitAsync();
+        try { video.AplicarGpu(new ConfigPlacaDeVideo { Tensao = gravar }); } finally { travaVideo.Release(); }
         Progresso($"Aprovado até {estavel} mV; gravado {gravar} mV", 1);
         return new Mensagem { Ok = true, Dados = Json.Elemento(gravar) };
     }
 
     async Task AtualizacoesDoDia()
     {
+        if (atualizacoes is null) return;
         try
         {
             var m = await lig.Pedir("maquina", null, 5000);
@@ -325,15 +333,16 @@ sealed class AgenteSessao : IDisposable
             if (maq is not null && Formato.Agora - maq.AtualizacoesEm < 20 * 3600 * 1000) return;
             await App.InterfaceAsync(BuscarAtualizacoes);
         }
-        catch { }
+        catch (Exception e) { RegistroJanela.Erro("Busca diária de atualizações", e); }
     }
 
     public async Task<string> BuscarAtualizacoes()
     {
+        if (atualizacoes is null) return "A busca de atualizações ainda não tem suporte para esta placa.";
         try
         {
             var s = Json.Ler<InfoSistema>((await lig.Pedir("sistema")).Dados) ?? new InfoSistema();
-            var lista = await Atualizacoes.Buscar(janela, s.Bios, s.BiosData);
+            var lista = await atualizacoes.Buscar(janela, s.Bios, s.BiosData);
             await lig.Pedir("agente.atualizacoes", Ligacao.Args(("lista", Json.Elemento(lista))));
             var nova = lista.FirstOrDefault(a => a.Tipo == "BIOS" && a.Nova);
             return nova is null ? "Nenhuma BIOS nova." : $"BIOS nova: {nova.Versao}, de {nova.Data}.";
@@ -347,6 +356,6 @@ sealed class AgenteSessao : IDisposable
         try { Rtss.Texto(""); } catch { }
         atalhos?.Dispose();
         som.Dispose();
-        adlx.Dispose();
+        video.Dispose();
     }
 }

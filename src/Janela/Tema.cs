@@ -76,7 +76,6 @@ sealed class Paleta
 
     static SolidColorBrush Escurecer(SolidColorBrush b, double k) => Cor((byte)(b.Color.R * k), (byte)(b.Color.G * k), (byte)(b.Color.B * k));
 
-    // Vermelho a partir do alerta de temperatura configurado e amarelo 15 °C antes dele.
     public static (double morno, double quente) LimitesCpu(Config? c) { var q = Padroes.Alerta(c, "cpu.temp", Padroes.AlertaCpu); return (q - 15, q); }
     public static (double morno, double quente) LimitesGpu(Config? c) { var q = Padroes.Alerta(c, "gpu.quente", Padroes.AlertaGpu); return (q - 15, q); }
 

@@ -61,7 +61,7 @@ sealed class Painel : Window
         Refazer();
         App.Lig.AoEstado += e => App.Interface(() => Estado(e));
         App.Lig.AoConfig += c => App.Interface(() => { foreach (var t in telas.Values) t.NovaConfig(c); PintarPerfis(c); PintarCabecalho(); });
-        App.Lig.AoFaixas += f => App.Interface(() => { foreach (var t in telas.Values) t.NovasFaixas(f); });
+        App.Lig.AoFaixas += f => App.Interface(() => { foreach (var t in telas.Values) t.NovasFaixas(f); MostrarSecoes(f); });
         App.Lig.AoLigacao += on => App.Interface(() => { if (!on) Aviso("Reconectando ao serviço do SetupHub…"); });
     }
 
@@ -97,6 +97,7 @@ sealed class Painel : Window
         raiz.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
         raiz.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         raiz.Children.Add(MenuLateral());
+        MostrarSecoes(App.Lig.Faixas);
         var direita = new Grid();
         direita.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         direita.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -130,7 +131,7 @@ sealed class Painel : Window
         try { t.Preparar(); }
         catch (Exception x)
         {
-            App.Registrar(x);
+            RegistroJanela.Erro($"Montar a tela {id}", x);
             t = new Telas.TelaComErro(id, x.Message);
             t.Preparar();
         }
@@ -242,6 +243,14 @@ sealed class Painel : Window
             navegacao[id] = b;
         }
         return new Border { Background = P.Nav, BorderBrush = P.Borda, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(6, 14, 6, 14), Child = pilha };
+    }
+
+    // Placa sem controle de luz não tem o que mostrar na seção.
+    void MostrarSecoes(Faixas? f)
+    {
+        bool luz = f is null || f.Placa.Luz is not null;
+        if (navegacao.TryGetValue("luz", out var b)) b.Visibility = luz ? Visibility.Visible : Visibility.Collapsed;
+        if (!luz && atual == "luz") Ir("inicio");
     }
 
     void Estado(Estado e)

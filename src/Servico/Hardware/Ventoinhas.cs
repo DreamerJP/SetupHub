@@ -1,18 +1,19 @@
 using SetupHub.Nucleo;
+using SetupHub.Servico.Hardware.ChipsVentoinha;
 
 namespace SetupHub.Servico.Hardware;
 
 // Grava no chip só quando muda; ao soltar uma saída devolve exatamente o que a BIOS deixou.
 sealed class Ventoinhas
 {
-    readonly ChipVentoinhas chip;
+    readonly Placa placa;
+    readonly Sensores sensores;
+    readonly IChipVentoinhas? chip;
     readonly Func<EstadoMaquina> maquina;
     readonly Action salvarMaquina;
     readonly Dictionary<string, Controle> ctl = new();
     readonly HashSet<string> assumidas = new();
-    byte modoOriginal;
-    Dictionary<string, byte> manualOriginal = new();
-    Dictionary<string, byte[]> curvasOriginais = new();
+    Dictionary<string, string> bios = new();
     bool originaisLidos;
     readonly long inicio = Environment.TickCount64;
     public volatile bool Calibrando;
@@ -30,71 +31,60 @@ sealed class Ventoinhas
         public bool Vista;
     }
 
-    public Ventoinhas(ChipVentoinhas chip, Func<EstadoMaquina> maquina, Action salvarMaquina)
+    public Ventoinhas(Placa placa, Sensores sensores, IChipVentoinhas? chip, Func<EstadoMaquina> maquina, Action salvarMaquina)
     {
-        this.chip = chip; this.maquina = maquina; this.salvarMaquina = salvarMaquina;
-        foreach (var s in ChipVentoinhas.Saidas) ctl[s.Id] = new Controle();
+        this.placa = placa; this.sensores = sensores; this.chip = chip; this.maquina = maquina; this.salvarMaquina = salvarMaquina;
+        foreach (var v in placa.Ventoinhas) ctl[v.Id] = new Controle();
     }
 
-    public bool Disponivel => chip.Pronto;
-    public string? Motivo => chip.Motivo ?? Falha;
+    public bool Disponivel => chip is { Pronto: true };
+    // Sem tradutor para o chip a placa é só de leitura, o que não é falha.
+    public bool TemTradutor => chip is not null;
+    public string? Motivo => chip is null
+        ? (placa.Chip.Length > 0 ? $"o SetupHub só lê as ventoinhas do chip {placa.Chip}" : "o chip de ventoinhas desta placa não foi reconhecido")
+        : chip.Motivo ?? Falha;
 
     // Se o SetupHub caiu sem devolver e o PC não reiniciou, o chip tem os valores dele: valem os originais guardados em disco.
     void LerOriginais()
     {
-        if (originaisLidos || !chip.Pronto) return;
-        var m = maquina();
-        var (modo, manual, curvas) = chip.LerOriginais();
-        bool aindaNossos = m.Assumido && m.CurvasGravadas.Count > 0 && m.CurvasGravadas.All(kv => curvas.TryGetValue(kv.Key, out var b) && Hex(b) == kv.Value);
-        if (aindaNossos && m.CurvasBios.Count > 0 && m.ModoBios is int mb)
+        if (originaisLidos || chip is not { Pronto: true }) return;
+        var g = maquina().Ventoinhas;
+        var (valores, guardados) = chip.ValoresDaBios(g);
+        bios = valores;
+        if (!guardados)
         {
-            modoOriginal = (byte)mb;
-            manualOriginal = m.ManualBios.ToDictionary(kv => kv.Key, kv => (byte)kv.Value);
-            curvasOriginais = m.CurvasBios.ToDictionary(kv => kv.Key, kv => DeHex(kv.Value));
-            Registro.Aviso("O chip ainda tinha valores gravados pelo SetupHub (queda sem reinício); usando as curvas da BIOS guardadas em disco.");
-        }
-        else
-        {
-            // Bits de modo manual ligados sem o SetupHub ter assumido seriam de outro programa; a BIOS deixa desligado.
-            modoOriginal = m.Assumido && m.ModoBios is int mb2 ? (byte)mb2 : modo;
-            manualOriginal = manual;
-            curvasOriginais = curvas;
-            m.ModoBios = modoOriginal;
-            m.ManualBios = manualOriginal.ToDictionary(kv => kv.Key, kv => (int)kv.Value);
-            m.CurvasBios = curvasOriginais.ToDictionary(kv => kv.Key, kv => Hex(kv.Value));
-            m.CurvasGravadas.Clear();
-            m.Assumido = false;
+            g.Bios = new Dictionary<string, string>(valores);
+            g.Marca.Clear();
+            g.Assumido = false;
             salvarMaquina();
         }
         originaisLidos = true;
     }
 
-    static string Hex(byte[] b) => Convert.ToHexString(b);
-    static byte[] DeHex(string s) => Convert.FromHexString(s);
+    IEnumerable<VentoinhaPlaca> Controlaveis() => placa.Ventoinhas.Where(v => chip?.Saidas.Contains(v.Id) == true);
 
     public void Ciclo(ConfigVentoinhas cfg, Estado e, Dictionary<string, double> leituras, bool noite)
     {
         e.Ventoinhas.Clear();
         var m = maquina();
-        foreach (var s in ChipVentoinhas.Saidas)
+        foreach (var v in placa.Ventoinhas)
         {
-            var conf = cfg.Saidas.FirstOrDefault(x => x.Id == s.Id);
-            var nome = conf?.Nome ?? Padroes.Ventoinhas.First(x => x.Id == s.Id).Nome;
-            var c = ctl[s.Id];
-            var rpm = chip.Rpm(s);
+            var conf = chip?.Saidas.Contains(v.Id) == true ? cfg.Saidas.FirstOrDefault(x => x.Id == v.Id) : null;
+            var c = ctl[v.Id];
+            var rpm = sensores.Rpm(v.Saida);
             if (rpm > 0) c.Vista = true;
-            m.Calibracao.TryGetValue(s.Id, out var cal);
+            m.Calibracao.TryGetValue(v.Id, out var cal);
             e.Ventoinhas.Add(new LeituraVentoinha
             {
-                Id = s.Id, Nome = nome, Rpm = rpm, Porcentagem = chip.Aplicada(s),
-                Alvo = c.Gravado >= 0 && assumidas.Contains(s.Id) ? c.Gravado : null,
-                Modo = EmCalibracao.Contains(s.Id) ? "calibrando" : conf?.Modo ?? "bios",
+                Id = v.Id, Nome = conf?.Nome ?? v.Nome, Rpm = rpm, Porcentagem = sensores.Controle(v.Saida),
+                Alvo = c.Gravado >= 0 && assumidas.Contains(v.Id) ? c.Gravado : null,
+                Modo = EmCalibracao.Contains(v.Id) ? "calibrando" : conf?.Modo ?? "bios",
                 Conectada = c.Vista || cal is not null,
                 Defeito = c.Defeito,
                 RpmMax = cal?.RpmMax,
             });
         }
-        if (!chip.Pronto) return;
+        if (chip is not { Pronto: true }) return;
         // Os primeiros segundos servem para os sensores estabilizarem; até lá a BIOS continua mandando.
         if (Environment.TickCount64 - inicio < 3000) return;
         LerOriginais();
@@ -102,7 +92,7 @@ sealed class Ventoinhas
 
         var pedidos = new Dictionary<string, int>();
         var soltar = new List<string>();
-        foreach (var s in ChipVentoinhas.Saidas)
+        foreach (var s in Controlaveis())
         {
             var conf = cfg.Saidas.FirstOrDefault(x => x.Id == s.Id);
             var c = ctl[s.Id];
@@ -119,7 +109,7 @@ sealed class Ventoinhas
         if (soltar.Count > 0) Soltar(soltar);
         if (pedidos.Count > 0)
         {
-            if (!m.Assumido) { m.Assumido = true; salvarMaquina(); }
+            if (!m.Ventoinhas.Assumido) { m.Ventoinhas.Assumido = true; salvarMaquina(); }
             var falhas = chip.Gravar(pedidos);
             foreach (var (id, v) in pedidos)
             {
@@ -136,17 +126,15 @@ sealed class Ventoinhas
 
     void RegistrarGravadas()
     {
-        var m = maquina();
-        m.CurvasGravadas.Clear();
-        foreach (var s in ChipVentoinhas.Saidas.Where(x => !x.Manual && assumidas.Contains(x.Id)))
-            m.CurvasGravadas[s.Id] = Hex(chip.LerBloco(s.Registro));
+        if (chip is null) return;
+        maquina().Ventoinhas.Marca = chip.Marca(assumidas);
         salvarMaquina();
     }
 
-    int Calcular(ChipVentoinhas.Saida s, SaidaVentoinha conf, Controle c, Calibracao? cal, Dictionary<string, double> leituras, bool noite)
+    int Calcular(VentoinhaPlaca s, SaidaVentoinha conf, Controle c, Calibracao? cal, Dictionary<string, double> leituras, bool noite)
     {
-        bool cpu = s.Id == "cpu";
-        int minimo = cpu ? Padroes.MinimoCpu(cal) : 0;
+        bool nuncaPara = Padroes.NuncaPara(s.Id);
+        int minimo = Padroes.Minimo(s.Id, cal);
         if (conf.Modo == "fixo") return Math.Clamp(conf.Fixo, minimo, 100);
 
         // Fonte que falha leva a saída a 100%.
@@ -164,7 +152,7 @@ sealed class Ventoinhas
         double alvo = Curvas.Avaliar(conf.Curva, c.TempEfetiva.Value);
 
         // Volta da parada já na porcentagem calibrada em que gira, para não ficar parada pedindo menos que o necessário.
-        if (conf.PararAbaixo is int pa && !cpu)
+        if (conf.PararAbaixo is int pa && !nuncaPara)
         {
             if (!c.Parada && temp < pa) c.Parada = true;
             else if (c.Parada && temp >= pa + Math.Max(1, conf.Histerese)) c.Parada = false;
@@ -173,7 +161,7 @@ sealed class Ventoinhas
             alvo = Math.Max(alvo, partida);
         }
 
-        // Desce no ritmo escolhido e sobe na metade do tempo; a de gabinete ainda sobe 2% por segundo no chip.
+        // Desce no ritmo escolhido e sobe na metade do tempo; o chip ainda pode ter rampa própria.
         if (c.Suave < 0) c.Suave = alvo;
         double tau = alvo > c.Suave ? conf.Suavizacao / 2 : conf.Suavizacao;
         c.Suave = tau <= 0.05 ? alvo : c.Suave + (alvo - c.Suave) * (1 - Math.Exp(-1.0 / tau));
@@ -182,7 +170,7 @@ sealed class Ventoinhas
         // Modo noite: limita o máximo, mas nunca perto da temperatura crítica.
         if (noite && temp < Padroes.CriticaCpu - 10) v = Math.Min(v, NoiteMax);
         // Abaixo da porcentagem calibrada em que começa a girar, a ventoinha pode parar sem ninguém ter pedido.
-        if (cal is not null && v > 0.5 && v < cal.Inicio && !cpu) v = cal.Inicio;
+        if (cal is not null && v > 0.5 && v < cal.Inicio && !nuncaPara) v = cal.Inicio;
         return (int)Math.Clamp(Math.Round(v), minimo, 100);
     }
 
@@ -201,11 +189,11 @@ sealed class Ventoinhas
     };
 
     // Defeito: comando acima da porcentagem calibrada em que gira e rotação zero por 15 s.
-    void Defeito(ChipVentoinhas.Saida s, Controle c, Calibracao? cal, Estado e)
+    void Defeito(VentoinhaPlaca s, Controle c, Calibracao? cal, Estado e)
     {
         if (cal is null) { c.Defeito = false; return; }
-        var aplicada = chip.Aplicada(s);
-        var rpm = chip.Rpm(s);
+        var aplicada = sensores.Controle(s.Saida);
+        var rpm = sensores.Rpm(s.Saida);
         if (aplicada >= cal.Inicio + 8 && (rpm ?? 0) < 1)
         {
             if (c.ZeroDesde == 0) c.ZeroDesde = Environment.TickCount64;
@@ -216,8 +204,8 @@ sealed class Ventoinhas
 
     void Soltar(List<string> ids)
     {
-        if (!originaisLidos) return;
-        var falhas = chip.Devolver(ids, modoOriginal, manualOriginal, curvasOriginais);
+        if (chip is null || !originaisLidos) return;
+        var falhas = chip.Devolver(ids, bios);
         foreach (var id in ids.Except(falhas))
         {
             assumidas.Remove(id);
@@ -225,20 +213,20 @@ sealed class Ventoinhas
         }
         if (falhas.Count > 0) Registro.Erro("Saídas que não voltaram à BIOS: " + string.Join(", ", falhas));
         var m = maquina();
-        if (assumidas.Count == 0) { m.Assumido = false; m.CurvasGravadas.Clear(); salvarMaquina(); }
+        if (assumidas.Count == 0) { m.Ventoinhas.Assumido = false; m.Ventoinhas.Marca.Clear(); salvarMaquina(); }
         else RegistrarGravadas();
     }
 
     public bool DevolverTudo()
     {
-        if (!chip.Pronto || !originaisLidos) return true;
-        var ids = ChipVentoinhas.Saidas.Select(s => s.Id).ToList();
-        var falhas = chip.Devolver(ids, modoOriginal, manualOriginal, curvasOriginais);
+        if (chip is not { Pronto: true } || !originaisLidos) return true;
+        var ids = chip.Saidas.ToList();
+        var falhas = chip.Devolver(ids, bios);
         assumidas.Clear();
         foreach (var c in ctl.Values) { c.Gravado = -1; c.Suave = -1; c.TempEfetiva = null; }
         var m = maquina();
-        m.Assumido = falhas.Count > 0;
-        if (falhas.Count == 0) m.CurvasGravadas.Clear();
+        m.Ventoinhas.Assumido = falhas.Count > 0;
+        if (falhas.Count == 0) m.Ventoinhas.Marca.Clear();
         salvarMaquina();
         if (falhas.Count > 0) Registro.Erro("Devolução à BIOS não conferiu em: " + string.Join(", ", falhas));
         else Registro.Info("Ventoinhas devolvidas à BIOS e conferidas por leitura.");
@@ -254,9 +242,9 @@ sealed class Ventoinhas
     // Cada nível só é medido depois de o chip aplicar e a rotação parar de mudar.
     public async Task<Dictionary<string, Calibracao>> Calibrar(IReadOnlyList<string> ids, Func<double?> tempCpu, Action<string, double> progresso, CancellationToken ct)
     {
-        var saidas = ids.Select(ChipVentoinhas.Por).Where(s => s is not null).Cast<ChipVentoinhas.Saida>().ToList();
+        if (chip is not { Pronto: true }) throw new ErroSetupHub("Ventoinhas sem controle: " + Motivo);
+        var saidas = Controlaveis().Where(v => ids.Contains(v.Id)).ToList();
         if (saidas.Count == 0) throw new ErroSetupHub("Nenhuma ventoinha conhecida para calibrar.");
-        if (!chip.Pronto) throw new ErroSetupHub("O chip de ventoinhas não está disponível: " + chip.Motivo);
         LerOriginais();
         Calibrando = true;
         foreach (var s in saidas) EmCalibracao.Add(s.Id);
@@ -298,7 +286,7 @@ sealed class Ventoinhas
                 ConferirTemperatura(tempCpu);
                 AtualizarSensores?.Invoke();
                 foreach (var s in saidas)
-                    if (!chegou.ContainsKey(s.Id) && (chip.Rpm(s) ?? 0) >= alvoRpm[s.Id] && alvoRpm[s.Id] > 0) chegou[s.Id] = relogio.Elapsed.TotalSeconds;
+                    if (!chegou.ContainsKey(s.Id) && (sensores.Rpm(s.Saida) ?? 0) >= alvoRpm[s.Id] && alvoRpm[s.Id] > 0) chegou[s.Id] = relogio.Elapsed.TotalSeconds;
             }
             foreach (var s in saidas)
             {
@@ -316,7 +304,7 @@ sealed class Ventoinhas
         }
         finally
         {
-            var falhas = chip.Devolver(saidas.Select(s => s.Id), modoOriginal, manualOriginal, curvasOriginais);
+            var falhas = chip.Devolver(saidas.Select(s => s.Id), bios);
             if (falhas.Count > 0) Registro.Erro("Depois da calibração, não voltaram à BIOS: " + string.Join(", ", falhas));
             foreach (var s in saidas) { assumidas.Remove(s.Id); ctl[s.Id].Gravado = -1; ctl[s.Id].Suave = -1; EmCalibracao.Remove(s.Id); }
             Calibrando = false;
@@ -331,7 +319,7 @@ sealed class Ventoinhas
         if (tempCpu() > 85) throw new ErroSetupHub("Processador acima de 85 °C: calibração interrompida e ventoinhas na curva da BIOS.");
     }
 
-    async Task<Dictionary<string, int>> Estabilizar(List<ChipVentoinhas.Saida> saidas, int pedido, Func<double?> tempCpu, CancellationToken ct)
+    async Task<Dictionary<string, int>> Estabilizar(List<VentoinhaPlaca> saidas, int pedido, Func<double?> tempCpu, CancellationToken ct)
     {
         var relogio = System.Diagnostics.Stopwatch.StartNew();
         var hist = saidas.ToDictionary(s => s.Id, _ => new List<double>());
@@ -347,12 +335,12 @@ sealed class Ventoinhas
                 if (pronto.ContainsKey(s.Id)) continue;
                 if (!chegou.Contains(s.Id))
                 {
-                    if (Math.Abs((chip.Aplicada(s) ?? -100) - pedido) <= 1.5) chegou.Add(s.Id);
+                    if (Math.Abs((sensores.Controle(s.Saida) ?? -100) - pedido) <= 1.5) chegou.Add(s.Id);
                     else if (relogio.Elapsed.TotalSeconds < 90) continue;
                     else chegou.Add(s.Id);
                 }
                 var h = hist[s.Id];
-                h.Add(chip.Rpm(s) ?? 0);
+                h.Add(sensores.Rpm(s.Saida) ?? 0);
                 if (h.Count >= 10)
                 {
                     var u = h.Skip(h.Count - 10).ToList();
@@ -361,7 +349,7 @@ sealed class Ventoinhas
                 }
             }
         }
-        foreach (var s in saidas) if (!pronto.ContainsKey(s.Id)) pronto[s.Id] = (int)Math.Round(chip.Rpm(s) ?? 0);
+        foreach (var s in saidas) if (!pronto.ContainsKey(s.Id)) pronto[s.Id] = (int)Math.Round(sensores.Rpm(s.Saida) ?? 0);
         return pronto;
     }
 }

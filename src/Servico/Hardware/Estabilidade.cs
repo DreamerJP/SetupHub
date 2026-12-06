@@ -1,15 +1,16 @@
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using SetupHub.Nucleo;
+using SetupHub.Servico.Hardware.Processadores;
 
 namespace SetupHub.Servico.Hardware;
 
 // Erro de cálculo, queda do Prime95 ou erro de hardware registrado pelo Windows contam como instável.
 sealed class Estabilidade
 {
-    readonly Processador cpu;
+    readonly IProcessador cpu;
     readonly Func<Estado> estado;
-    public Estabilidade(Processador cpu, Func<Estado> estado) { this.cpu = cpu; this.estado = estado; }
+    public Estabilidade(IProcessador cpu, Func<Estado> estado) { this.cpu = cpu; this.estado = estado; }
 
     static string PastaPrime => Path.Combine(Caminhos.Dados, "prime95");
 
@@ -86,10 +87,10 @@ sealed class Estabilidade
     }
 
     // Uma etapa de folga: o Prime95 em carga total não pega a instabilidade em carga leve.
-    public async Task<List<ResultadoCo>> Assistente(IReadOnlyList<int> nucleos, int piso, int segundos, Action<string, double> progresso, CancellationToken ct)
+    // minimo: o fim da faixa que o processador aceita.
+    public async Task<List<ResultadoCo>> Assistente(IReadOnlyList<int> nucleos, int piso, int minimo, int segundos, Action<string, double> progresso, CancellationToken ct)
     {
-        var faixa = (min: -50, max: 30);
-        piso = Math.Clamp(piso, faixa.min, 0);
+        piso = Math.Clamp(piso, minimo, 0);
         var atuais = await cpu.LerCo();
         var res = new List<ResultadoCo>();
         var originais = new Dictionary<int, int>();
@@ -154,7 +155,7 @@ sealed class Estabilidade
         catch
         {
             // Qualquer falha devolve o valor de antes: o último testado pode ser instável.
-            foreach (var (n, v) in originais) { try { await cpu.CoNucleo(n, v); } catch { } }
+            foreach (var (n, v) in originais) { try { await cpu.CoNucleo(n, v); } catch (Exception e) { Registro.Erro($"Devolver o Curve Optimizer do núcleo {n}", e); } }
             throw;
         }
         return res;

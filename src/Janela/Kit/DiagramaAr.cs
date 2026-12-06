@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -42,12 +41,6 @@ sealed class DiagramaAr : Viewbox
     public bool Posicionando;
     readonly Paleta P;
 
-    static readonly Dictionary<string, (double x, double y, double r)> Padrao = new()
-    {
-        ["cpu"] = (262, 112, 30), ["sys1"] = (47, 104, 30), ["sys2"] = (47, 214, 30), ["sys3"] = (435, 96, 27),
-        ["sys4"] = (47, 290, 24), ["bomba"] = (262, 182, 22), ["ez"] = (435, 150, 22),
-    };
-
     // Contorno tirado do desenho de referência, raio 100 e centro na origem: as 6 pás numa peça só, o anel vazio e o miolo (preenchimento par-ímpar).
     static readonly Geometry Desenho = Congelar(Geometry.Parse(
         "M-7.7,-99.7 7.7,-99.7 15,-98.8 28.1,-95.9 33.4,-94.1 34.3,-93.3 34,-91.5 28.1,-86.9 21.4,-80.1 16.8,-74.6 11.8,-67.6 9.2,-63.2 4.8,-54.2 0.7,-42.2 1,-40.8 6.6,-40.5 11.5,-48.4 18.8,-55.9 24.1,-60 30.5,-64.1 42.1,-69.6 50,-72 54.4,-72.6 59.9,-72.3 64,-71.4 70.7,-68.5 74.5,-65.9 78.6,-61.8 82.7,-56.2 87.3,-48.6 91.1,-41.1 93.8,-34.6 96.4,-26.5 98.1,-18.9 98.1,-17.4 97.3,-16.6 95.8,-16.6 89.1,-19.2 79.2,-21.8 65.8,-23.6 55.6,-23.6 49.4,-23 39.8,-21.2 35.7,-19.8 38.3,-14.5 44.8,-14.5 49.4,-13.9 56.4,-12.2 63.1,-9.6 73.1,-4.3 81.2,1.5 87.6,7.6 90.6,11.7 92.6,15.8 93.8,19.3 94.6,24.6 94.3,31.3 92.6,37.7 87.9,47.6 84.1,54 79.2,61 71.3,70.1 64.6,76.2 63.4,76.2 62.6,75.6 61.4,68.6 59.3,60.4 56.1,51.4 51.8,42.4 43.6,30.1 37.8,23.4 35.1,21.1 31.6,26 34.3,30.1 36,33.9 38.9,43.5 40.1,52.9 40.1,64.2 39.2,71.5 37.8,77.9 36,82.6 33.7,86.7 29,91.9 24.6,95.1 19.7,97.5 15.6,98.7 5.7,99.8 -5.7,99.8 -16.2,98.7 -26.7,96.3 -33.1,94.3 -34,93.7 -34.3,92.2 -22.6,81.4 -17.1,75 -11.5,67.1 -4.8,54.3 -1.3,44.4 -0.7,42.1 -1,40.9 -6.6,40.3 -8,43.2 -13.6,50.8 -20,56.9 -28.7,63.1 -37.5,67.7 -42.4,69.8 -49.2,71.8 -52.7,72.4 -59.1,72.4 -64.6,71.2 -71,68.3 -73.9,66.3 -77.7,62.8 -82.4,56.6 -86.8,49.6 -90.3,42.9 -93.5,35.4 -96.1,27.5 -98.2,18.7 -98.2,17.6 -97,16.4 -82.4,21.1 -68.1,23.4 -58.5,23.7 -50.3,23.1 -41.6,21.6 -35.7,19.9 -38.4,14.4 -46.2,14.4 -52.9,13.2 -60.8,10.6 -69.9,6.2 -79.2,0.1 -88.2,-8.4 -90.9,-12.2 -93.2,-17.4 -94.4,-22.4 -94.7,-28.2 -93.2,-36.1 -87.4,-48.6 -81.2,-58.3 -75.7,-65.3 -65.2,-75.8 -63.7,-76.4 -63.2,-76.1 -62.3,-75.2 -61.7,-70.2 -59.4,-60.6 -55.6,-50.1 -52.7,-44 -49.4,-38.4 -44.2,-30.9 -39.8,-25.6 -35.2,-20.9 -31.7,-25.9 -35.4,-32.6 -38.1,-39.9 -39.2,-45.1 -40.1,-53.3 -39.8,-67 -38.7,-74.3 -36.6,-81.3 -34.9,-84.8 -31.9,-88.9 -28.4,-92.4 -25.2,-94.7 -21.4,-96.8 -17.4,-98.2 -13.3,-99.1 -8,-99.4Z"
@@ -59,7 +52,7 @@ sealed class DiagramaAr : Viewbox
     public static Geometry Pas(double R) =>
         Congelar(new GeometryGroup { FillRule = FillRule.EvenOdd, Children = { Desenho }, Transform = new ScaleTransform(R / 100, R / 100) });
 
-    public DiagramaAr(IEnumerable<string> ids, Dictionary<string, string>? posicoes)
+    public DiagramaAr(FluxoDeAr fluxo, IEnumerable<string> ids, Func<string, string> nome)
     {
         P = K.P;
         Stretch = Stretch.Uniform;
@@ -71,7 +64,6 @@ sealed class DiagramaAr : Viewbox
             Canvas.SetLeft(r, x); Canvas.SetTop(r, y); tela.Children.Add(r); return r;
         }
         var fundoPeca = P.Claro ? P.PocoEscuro : Hx("#0E1318");
-        // A fonte fica no fundo, do lado de trás, com o comprimento de uma fonte comum perto do gabinete.
         R(6, 6, 468, 368, 14, P.Poco, P.BordaForte, 1.5);
         R(168, 24, 236, 270, 3, P.Claro ? P.Poco : Hx("#0E141B"), P.Borda);
         R(318, 314, 148, 52, 6, fundoPeca, P.Trilho);
@@ -82,23 +74,18 @@ sealed class DiagramaAr : Viewbox
         tela.Children.Add(aletas);
         gpu = (Rectangle)R(104, 222, 300, 42, 5, P.Poco, P.SubSel);
         // Cada linha anda com o fan da frente que a empurra ou o de trás que a puxa.
-        foreach (var (d, quem) in new[]
+        foreach (var l in fluxo.Linhas)
         {
-            ("M84 96C150 92 200 96 248 104S380 100 420 92", new[] { "sys1", "sys3" }),
-            ("M84 116C160 120 210 128 262 128S390 112 420 104", new[] { "sys1", "sys3" }),
-            ("M84 206C150 202 230 196 300 188S400 142 424 110", new[] { "sys2", "sys3" }),
-            ("M84 226C140 238 170 280 240 288S360 288 420 284", new[] { "sys2" }),
-        })
-        {
+            if (Caminho(l.Caminho) is not { } caminho) continue;
             var linha = new Path
             {
-                Data = Geometry.Parse(d),
+                Data = caminho,
                 Stroke = P.Tenue, StrokeThickness = 1.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeDashCap = PenLineCap.Round,
             };
             double esp = linha.StrokeThickness;
             linha.StrokeDashArray = new DoubleCollection { 3 / esp, 9 / esp };
             tela.Children.Add(linha);
-            ares.Add(new Ar { Linha = linha, Fans = quem });
+            ares.Add(new Ar { Linha = linha, Fans = l.Ventoinhas.ToArray() });
         }
         foreach (var x in new[] { 180.0, 254, 328 })
         {
@@ -113,7 +100,7 @@ sealed class DiagramaAr : Viewbox
             girosGpu.Add(giro);
             tela.Children.Add(g);
         }
-        foreach (var id in ids) CriarFan(id, posicoes);
+        foreach (var id in ids) if (fluxo.Ventoinhas.TryGetValue(id, out var p)) CriarFan(id, nome(id), p);
         (rotCpu, cpuTemp, _) = Rotulo(321, 34, "processador", "centro", false);
         (rotGpu, gpuTemp, gpuNota) = Rotulo(254, 272, "placa de vídeo", "centro", false);
         MouseMove += Arrastando;
@@ -141,16 +128,16 @@ sealed class DiagramaAr : Viewbox
         return (t, nome, v);
     }
 
-    void CriarFan(string id, Dictionary<string, string>? posicoes)
+    // O desenho é escrito à mão na configuração: caminho inválido fica de fora em vez de derrubar a janela.
+    static Geometry? Caminho(string texto)
     {
-        if (!Padrao.TryGetValue(id, out var p)) return;
-        double x = p.x, y = p.y;
-        if (posicoes is not null && posicoes.TryGetValue(id, out var s))
-        {
-            var xy = s.Split(',');
-            if (xy.Length == 2 && double.TryParse(xy[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var px) && double.TryParse(xy[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var py)) { x = Math.Clamp(px, 30, 450); y = Math.Clamp(py, 30, 300); }
-        }
-        double r = p.r;
+        try { return Geometry.Parse(texto); }
+        catch (FormatException) { return null; }
+    }
+
+    void CriarFan(string id, string nomeFan, PosicaoVentoinha p)
+    {
+        double x = Math.Clamp(p.X, 30, 450), y = Math.Clamp(p.Y, 30, 300), r = Math.Clamp(p.Raio, 10, 40);
         var g = new Canvas { Cursor = Cursors.Hand, Background = Brushes.Transparent };
         var moldura = new Rectangle { Width = 2 * r, Height = 2 * r, RadiusX = 6, RadiusY = 6, Fill = P.Claro ? P.PocoEscuro : Paleta.Cor("#0E1318"), Stroke = P.BordaForte, StrokeThickness = 1 };
         Canvas.SetLeft(moldura, -r); Canvas.SetTop(moldura, -r); g.Children.Add(moldura);
@@ -182,12 +169,11 @@ sealed class DiagramaAr : Viewbox
         var lado = Lado(x);
         var (rx, ry) = PosRotulo(lado, x, y, r);
         var (t, nome, valor) = Rotulo(rx, ry, "", lado, true);
-        nome.Text = Padroes.Ventoinhas.First(v => v.Id == id).Nome;
+        nome.Text = nomeFan;
         f.Rotulo = t; f.Valor = valor; f.Lado = lado;
         fans[id] = f;
     }
 
-    // Fan na parede da frente tem o rótulo à direita, na de trás à esquerda, no meio embaixo.
     static string Lado(double x) => x < 150 ? "direita" : x > 330 ? "esquerda" : "baixo";
 
     static (double, double) PosRotulo(string lado, double x, double y, double r) => lado switch

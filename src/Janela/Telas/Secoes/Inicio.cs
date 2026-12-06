@@ -12,6 +12,7 @@ sealed class Inicio : Tela
 {
     protected override string Id => "inicio";
     Medidor mCpu = null!, mGpu = null!;
+    TextBlock notaGpu = null!;
     Run tCpu = null!, tGpu = null!, cpuW = null!, cpuUso = null!, cpuPico = null!, gpuW = null!, vram = null!, gpuTemp = null!;
     TextBlock cpuLimite = null!, cpuWDe = null!, gpuWDe = null!, vramDe = null!, gpuClock = null!, gpuFanNota = null!, cpuNome = null!, gpuNome = null!, cpuPicoDe = null!;
     Barra bCpuW = null!, bCpuUso = null!, bGpuW = null!, bVram = null!;
@@ -57,26 +58,28 @@ sealed class Inicio : Tela
         bool comFluxo = false;
         foreach (var q in lista)
         {
-            if (!q.Visivel) continue;
-            if (q.Tipo == "fluxoDeAr")
+            if (!q.Visivel || !QuadroExiste(q.Tipo)) continue;
+            if (q.Tipo == "fluxoDeAr" && Cfg?.Aparencia.FluxoDeAr is { } fluxo)
             {
                 comFluxo = true;
                 var ids = VentoinhasLigadas();
-                if (diagrama is null || string.Join(",", ids) != idsDiagrama)
+                var desenho = Json.Texto(fluxo);
+                if (diagrama is null || string.Join(",", ids) != idsDiagrama || desenho != desenhoDiagrama)
                 {
                     diagrama?.Parar();
-                    diagrama = new DiagramaAr(ids, Cfg?.Aparencia.PosicaoFluxo) { Height = 330, Width = 330 * DiagramaAr.Largura / DiagramaAr.Altura };
+                    diagrama = new DiagramaAr(fluxo, ids, NomeVentoinha) { Height = 330, Width = 330 * DiagramaAr.Largura / DiagramaAr.Altura };
                     idsDiagrama = string.Join(",", ids);
+                    desenhoDiagrama = desenho;
                     // Largura do desenho mais a margem e a borda do cartão.
                     porTipo["fluxoDeAr"] = Fluxo.Item(Cartao("Fluxo de ar", diagrama), diagrama.Width + 34, 0);
                 }
             }
             if (porTipo.TryGetValue(q.Tipo, out var e)) { if (e.Parent is Panel pai) pai.Children.Remove(e); quadros.Children.Add(e); }
         }
-        if (!comFluxo && diagrama is not null) { diagrama.Parar(); diagrama = null; idsDiagrama = ""; porTipo.Remove("fluxoDeAr"); }
+        if (!comFluxo && diagrama is not null) { diagrama.Parar(); diagrama = null; idsDiagrama = desenhoDiagrama = ""; porTipo.Remove("fluxoDeAr"); }
     }
 
-    string idsDiagrama = "";
+    string idsDiagrama = "", desenhoDiagrama = "";
 
     UIElement Medidor(out Medidor m, out Run valor, out TextBlock nota, Brush cor, string notaTxt)
     {
@@ -151,7 +154,7 @@ sealed class Inicio : Tela
         var link = Link("Placa de vídeo", "placaDeVideo");
         gpuNome = K.T("", 12.5, P.Apagado);
         var cab = K.Grade("* auto", 10, link, gpuNome);
-        var med = Medidor(out mGpu, out tGpu, out _, P.Gpu, "ponto quente");
+        var med = Medidor(out mGpu, out tGpu, out notaGpu, P.Gpu, "");
         bGpuW = new Barra(P.Gpu); bVram = new Barra(P.Gpu);
         gpuWDe = Valor(out gpuW, out _, "W");
         vramDe = Valor(out vram, out _, "GB");
@@ -184,6 +187,7 @@ sealed class Inicio : Tela
     {
         niveis = new Segmentado(new[] { ("silencioso", "Silencioso"), ("equilibrado", "Equilibrado"), ("forte", "Forte"), ("maximo", "Máximo") }, 34, 96);
         niveis.Escolheu += n => _ = Fazer("ventoinhas.nivel", Ligacao.Args(("nivel", n)));
+        niveis.Visibility = NiveisVentoinhas ? Visibility.Visible : Visibility.Collapsed;
         AoConfig(() => niveis.Selecionar(Cfg?.Ventoinhas.Nivel));
         var cab = K.Grade("* auto", 10, Link("Ventoinhas", "ventoinhas"), niveis);
         gradeFans = new Grid();
@@ -280,7 +284,12 @@ sealed class Inicio : Tela
         if (quadros is not null) Ordenar();
     }
 
-    public override void NovasFaixas(Faixas f) => modo.Pintar();
+    public override void NovasFaixas(Faixas f)
+    {
+        modo.Pintar();
+        niveis.Visibility = NiveisVentoinhas ? Visibility.Visible : Visibility.Collapsed;
+        Ordenar();
+    }
 
     public override void Mostrada()
     {
@@ -314,7 +323,7 @@ sealed class Inicio : Tela
     public override void Estado(Estado e)
     {
         var lim = LimiteTemperaturaCpu;
-        cpuNome.Text = Simplificar(e.Cpu.Nome);
+        cpuNome.Text = NomeCurto(e.Cpu.Nome);
         var corC = CorCpu(e.Cpu.TempMaisQuente);
         tCpu.Text = K.N(e.Cpu.TempMaisQuente); tCpu.Foreground = corC;
         mCpu.Valor(Proporcao(e.Cpu.TempMaisQuente, lim), corC);
@@ -337,9 +346,10 @@ sealed class Inicio : Tela
             nucleos[i].barra.Height = Proporcao(c, fmax) is double proporcao ? Math.Clamp(proporcao, 0, 1) * h : 0;
         }
 
-        gpuNome.Text = Simplificar(e.Gpu.Nome);
+        gpuNome.Text = NomeCurto(e.Gpu.Nome);
         var corG = CorGpu(e.Gpu.TempMaisQuente);
         tGpu.Text = K.N(e.Gpu.TempMaisQuente); tGpu.Foreground = corG;
+        notaGpu.Text = NotaGpu(e.Gpu);
         mGpu.Valor(null, corG);
         var tbp = ConsumoMaximoGpu;
         var gw = e.Gpu.ConsumoTotal ?? e.Gpu.Consumo;
@@ -372,7 +382,6 @@ sealed class Inicio : Tela
         diagrama?.Atualizar(e);
     }
 
-    public static string Simplificar(string nome) => System.Text.RegularExpressions.Regex.Replace(nome.Replace("AMD ", ""), @"\s+\d+-Core Processor", "").Trim();
 
     public override void Descartar() { animacaoLuz?.Stop(); diagrama?.Parar(); }
 }

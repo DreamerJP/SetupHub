@@ -2,38 +2,21 @@ namespace SetupHub.Nucleo;
 
 public static class Padroes
 {
-    // Saídas de ventoinha do chip NCT6687D-R desta placa, com o índice do chip e o nome do conector.
-    public static readonly (string Id, string Nome, string Conector)[] Ventoinhas =
-    {
-        ("cpu", "Fan CPU", "CPU_FAN1"),
-        ("bomba", "Bomba", "PUMP_SYS_FAN1"),
-        ("sys1", "Fan 1", "SYS_FAN1"),
-        ("sys2", "Fan 2", "SYS_FAN2"),
-        ("sys3", "Fan 3", "SYS_FAN3"),
-        ("sys4", "Fan 4", "SYS_FAN4"),
-        ("ez", "EZ Conn", "EZ_CONN"),
-    };
-
     // A bomba fica na BIOS: a curva de ventoinha baixaria demais a rotação dela.
-    static readonly string[] SaidasDoNivel = Ventoinhas.Where(v => v.Id != "bomba").Select(v => v.Id).Append("gpu").ToArray();
+    static IEnumerable<string> SaidasDoNivel(ConfigVentoinhas v) => v.Saidas.Where(s => s.Id != "bomba").Select(s => s.Id).Append("gpu");
 
     // A ordem é a das colunas do arquivo de histórico.
-    public static readonly string[] SensoresHistorico =
+    public static List<string> CanaisHistorico(Placa p)
     {
-        "cpu.temp", "cpu.consumo", "cpu.clock", "cpu.uso", "gpu.temp", "gpu.quente", "gpu.memoria", "gpu.consumo",
-        "gpu.clock", "gpu.uso", "placa.sistema", "placa.vrm", "placa.chipset", "ssd.temp", "memoria.uso", "fps",
-        "fan.cpu", "fan.bomba", "fan.sys1", "fan.sys2", "fan.sys3", "fan.sys4", "fan.ez", "fan.gpu",
-        "pct.cpu", "pct.sys1", "pct.sys2", "pct.sys3", "pct.gpu", "cpu.tensao", "gpu.vram", "gpu.tensao",
-    };
-
-    public static readonly (string Id, string Nome, int Area, int LedsPadrao)[] SaidasLuz =
-    {
-        ("jrgb1", "JRGB 1", 9, 1),
-        ("jargb1", "JARGB 1", 0, 30),
-        ("jargb2", "JARGB 2", 1, 30),
-        ("jargb3", "JARGB 3", 2, 30),
-        ("ezconn", "EZ Conn", 3, 30),
-    };
+        var canais = new List<string>
+        {
+            "cpu.temp", "cpu.consumo", "cpu.clock", "cpu.uso", "cpu.tensao",
+            "gpu.temp", "gpu.quente", "gpu.memoria", "gpu.consumo", "gpu.clock", "gpu.uso", "gpu.vram", "gpu.tensao",
+            "placa.sistema", "placa.vrm", "placa.chipset", "ssd.temp", "memoria.uso", "fps",
+        };
+        foreach (var id in p.Ventoinhas.Select(v => v.Id).Append("gpu")) { canais.Add("fan." + id); canais.Add("pct." + id); }
+        return canais;
+    }
 
     public static readonly string[] Niveis = { "silencioso", "equilibrado", "forte", "maximo" };
 
@@ -153,16 +136,17 @@ public static class Padroes
         new() { Nome = "Desligada", Pronto = true, Efeito = Efeito("desligado", new[] { "#000000" }, 0) },
     };
 
-    public static Config Config()
+    public static Config Config(IEnumerable<VentoinhaPlaca> ventoinhas, IEnumerable<SaidaLuzPlaca> luz)
     {
         var c = new Config();
-        foreach (var (id, nome, _) in Ventoinhas)
-            c.Ventoinhas.Saidas.Add(new SaidaVentoinha { Id = id, Nome = nome, Modo = "bios" });
-        AplicarNivel(c.Ventoinhas, "equilibrado", SaidasDoNivel);
+        foreach (var v in ventoinhas)
+            c.Ventoinhas.Saidas.Add(new SaidaVentoinha { Id = v.Id, Nome = v.Nome, Modo = "bios" });
+        AplicarNivel(c.Ventoinhas, "equilibrado", SaidasDoNivel(c.Ventoinhas));
         c.Ventoinhas.Nivel = "equilibrado";
-        c.Ventoinhas.Grupos.Add(new Grupo { Nome = "Gabinete", Tipo = "ventoinhas", Itens = new() { "sys1", "sys2", "sys3" } });
-        foreach (var (id, nome, _, leds) in SaidasLuz)
-            c.Luz.Saidas.Add(new SaidaLuz { Id = id, Nome = nome, Leds = leds, Ativa = true });
+        var gabinete = c.Ventoinhas.Saidas.Select(s => s.Id).Where(id => id is not ("cpu" or "bomba")).ToList();
+        if (gabinete.Count > 0) c.Ventoinhas.Grupos.Add(new Grupo { Nome = "Gabinete", Tipo = "ventoinhas", Itens = gabinete });
+        foreach (var s in luz)
+            c.Luz.Saidas.Add(new SaidaLuz { Id = s.Id, Nome = s.Nome, Leds = s.Leds, Ativa = true });
         c.Luz.Planos = PlanosProntos();
         c.Luz.Plano = "Temperatura";
         c.Alertas.Add(new Alerta { Tipo = "temperatura", Sensor = "cpu.temp", Acima = AlertaCpu });
@@ -180,11 +164,11 @@ public static class Padroes
     public static List<Perfil> PerfisProntos(Config baseConfig)
     {
         var lista = new List<Perfil>();
-        // ppt: nulo deixa o padrão de fábrica; PptMaximo e PptEco viram watts quando a faixa do kit da AMD é lida (AjustarAoHardware).
+        // ppt: nulo deixa o padrão de fábrica; PptMaximo e PptEco viram watts quando a faixa do processador é lida (AjustarAoHardware).
         Perfil Montar(string nome, string nivel, string luz, string? energia, int? gpuEnergia, int? ppt, bool antiLag, string atalho)
         {
             var v = Json.Copia(baseConfig.Ventoinhas);
-            AplicarNivel(v, nivel, SaidasDoNivel);
+            AplicarNivel(v, nivel, SaidasDoNivel(v));
             v.Nivel = nivel;
             v.Grupos = new();
             // O perfil guarda só o plano de luz; saídas e biblioteca de planos são da máquina.
@@ -205,16 +189,21 @@ public static class Padroes
             }
             return p;
         }
-        lista.Add(Montar("Econômico", "silencioso", "Respiração", "economia", null, PptEco, false, "Ctrl+Alt+1"));
-        lista.Add(Montar("Equilibrado", "equilibrado", "Temperatura", "equilibrado", null, null, false, "Ctrl+Alt+2"));
-        lista.Add(Montar("Desempenho", "forte", "Foco", "desempenho", 10, PptMaximo, true, "Ctrl+Alt+3"));
+        lista.Add(Montar(NomesProntos[0], "silencioso", "Respiração", "economia", null, PptEco, false, "Ctrl+Alt+1"));
+        lista.Add(Montar(NomesProntos[1], "equilibrado", "Temperatura", "equilibrado", null, null, false, "Ctrl+Alt+2"));
+        lista.Add(Montar(NomesProntos[2], "forte", "Foco", "desempenho", 10, PptMaximo, true, "Ctrl+Alt+3"));
         return lista;
     }
 
-    // Só o perfil pronto que mantém o nome de fábrica tem para onde voltar.
-    public static Perfil? Fabrica(Perfil p) => p.Pronto ? PerfisProntos(Config()).FirstOrDefault(x => x.Nome == p.Nome) : null;
+    static readonly string[] NomesProntos = { "Econômico", "Equilibrado", "Desempenho" };
 
-    // Só ajusta campo lido e aceito: travado ou não lido fica como está, para não se perder numa partida em que o kit da AMD falhou.
+    // Só o perfil pronto que mantém o nome de fábrica tem para onde voltar.
+    public static bool TemFabrica(Perfil p) => p.Pronto && NomesProntos.Contains(p.Nome);
+
+    public static Perfil? Fabrica(Perfil p, IEnumerable<VentoinhaPlaca> ventoinhas) =>
+        TemFabrica(p) ? PerfisProntos(Config(ventoinhas, Enumerable.Empty<SaidaLuzPlaca>())).First(x => x.Nome == p.Nome) : null;
+
+    // Só ajusta campo lido e aceito: travado ou não lido fica como está, para não se perder numa partida em que a leitura do processador falhou.
     public static void AjustarAoHardware(Config c, Faixas f)
     {
         foreach (var p in c.Perfis)
@@ -298,37 +287,42 @@ public static class Padroes
     // Marcas do perfil pronto que só viram watts com a faixa do processador lida.
     public const int PptMaximo = -1, PptEco = -2;
 
+    // Sem modo Eco informado pelo processador, o Eco fica nos limites de fábrica.
     public static int? Ppt(Faixas f, int? v)
     {
         if (v is null || !f.Campos.TryGetValue("processador.ppt", out var x) || !x.Disponivel) return v;
-        return v switch { PptMaximo => (int)x.Max, PptEco => Eco(x), _ => (int)Math.Clamp(v.Value, x.Min, x.Max) };
+        return v switch { PptMaximo => (int)x.Max, PptEco => Eco(f), _ => (int)Math.Clamp(v.Value, x.Min, x.Max) };
     }
 
-    // Modo Eco da AMD no AM5: 65 W de TDP, 88 W de PPT; quem já sai de fábrica nesse limite desce para 45 W, 61 W de PPT.
-    public static int Eco(Faixa ppt) => (int)Math.Clamp(ppt.Padrao is double p && p <= 88 ? 61 : 88, ppt.Min, ppt.Max);
+    // O limite do modo Eco depende do fabricante e da geração do processador: quem informa é o processador.
+    public static int? Eco(Faixas? f) => f?.Campos.GetValueOrDefault("processador.pptEco") is { Disponivel: true, Atual: double w } ? (int)w : null;
 
     // eco, padrao, maximo ou nulo para um limite escolhido à mão.
-    public static string? ModoPpt(int? ppt, Faixa? f)
+    public static string? ModoPpt(int? ppt, Faixas? f)
     {
         if (ppt is null) return "padrao";
         if (ppt == PptMaximo) return "maximo";
         if (ppt == PptEco) return "eco";
-        if (f is not { Disponivel: true }) return null;
-        return ppt == (int)f.Max ? "maximo" : ppt == Eco(f) ? "eco" : null;
+        if (f?.Campos.GetValueOrDefault("processador.ppt") is not { Disponivel: true } x) return null;
+        return ppt == (int)x.Max ? "maximo" : ppt == Eco(f) ? "eco" : null;
     }
 
-    // A do processador nunca para: mínimo é a porcentagem calibrada em que começa a girar, com folga.
-    public static int MinimoCpu(Calibracao? c) => c is null || c.Inicio <= 0 ? 30 : Math.Min(60, c.Inicio + 6);
+    // Sem a ventoinha do processador ou sem a bomba do water cooler, o processador fica sem refrigeração.
+    public static bool NuncaPara(string id) => id is "cpu" or "bomba";
 
-    // Curvas e valor fixo da ventoinha do processador sobem até o mínimo dela, em todo lugar que guarda ventoinhas.
-    public static void AjustarMinimoCpu(Config c, int minimo)
+    // Mínimo das que nunca param: a porcentagem calibrada em que começa a girar, com folga.
+    public static int Minimo(string id, Calibracao? c) => !NuncaPara(id) ? 0 : c is null || c.Inicio <= 0 ? 30 : Math.Min(60, c.Inicio + 6);
+
+    // Curvas e valor fixo das que nunca param sobem até o mínimo delas, em todo lugar que guarda ventoinhas.
+    public static void AjustarMinimos(Config c, Func<string, int> minimo)
     {
         void Subir(IEnumerable<SaidaVentoinha> saidas)
         {
-            foreach (var s in saidas.Where(s => s.Id == "cpu"))
+            foreach (var s in saidas.Where(s => NuncaPara(s.Id)))
             {
-                if (s.Fixo < minimo) s.Fixo = minimo;
-                foreach (var p in s.Curva) if (p.P < minimo) p.P = minimo;
+                int m = minimo(s.Id);
+                if (s.Fixo < m) s.Fixo = m;
+                foreach (var p in s.Curva) if (p.P < m) p.P = m;
             }
         }
         Subir(c.Ventoinhas.Saidas);

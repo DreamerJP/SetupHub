@@ -34,6 +34,7 @@ sealed class Jogos : Tela
     TextBlock nitidezTxt = null!;
     Escolha vsync = null!, texturas = null!, suavizacao = null!, tesselacao = null!;
     Botao limpar = null!;
+    Border cartaoAmd = null!;
     Chave sobreLigada = null!;
     readonly Dictionary<string, Chave> sobreItens = new();
     Grid previa = null!;
@@ -203,7 +204,6 @@ sealed class Jogos : Tela
 
     UIElement MontarMeio()
     {
-        // A sobreposição é alta: o Windows para jogos ocupa o espaço que sobra embaixo dos ajustes da AMD.
         var g = K.Grade("1.5* 1*", 12, K.Col(12, MontarAmd(), MontarWindows()), MontarSobreposicao());
         foreach (UIElement x in g.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
         return g;
@@ -243,7 +243,7 @@ sealed class Jogos : Tela
         dir.Children.Add(Linha(Centro(K.Grade("* 120", 10, Rotulo("Cache de sombreadores"), limpar))));
         var colunas = K.Grade("* *", 24, esq, dir);
         foreach (UIElement x in colunas.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
-        return K.Cartao(K.Col(6, K.Titulo("Ajustes gráficos da AMD"), colunas), new Thickness(16, 14, 16, 6));
+        return cartaoAmd = K.Cartao(K.Col(6, K.Titulo("Ajustes gráficos da AMD"), colunas), new Thickness(16, 14, 16, 6));
     }
 
     static Grid Centro(Grid g) { g.VerticalAlignment = VerticalAlignment.Center; return g; }
@@ -395,7 +395,6 @@ sealed class Jogos : Tela
         tituloAbrir.Text = j is null ? "Em qualquer jogo sem perfil próprio" : "Ao abrir " + j.Nome;
         bool todos = j is null;
         tirar.Visibility = gradeAbrir.Visibility = todos ? Visibility.Collapsed : Visibility.Visible;
-        linhaTodos.Visibility = todos ? Visibility.Visible : Visibility.Collapsed;
         var vaga = todos ? vagaCab : vagaGrade;
         if (vaga.Child != blocoLimite) { vagaCab.Child = null; vagaGrade.Child = null; vaga.Child = blocoLimite; }
         if (j is not null)
@@ -408,8 +407,16 @@ sealed class Jogos : Tela
             limite.Definir(j.LimiteQuadros ?? c.Jogos.LimiteQuadros);
         }
         var tela = Fx?.Telas.FirstOrDefault();
-        var aplica = Fx?.RivaTuner == true ? "Limite aplicado pelo RivaTuner." : "Limite aplicado pelo driver da AMD (RivaTuner não instalado).";
-        if (todos)
+        bool comLimite = Fx is null || Fx.RivaTuner || Fx.AjustesDeVideo;
+        linhaTodos.Visibility = todos && comLimite ? Visibility.Visible : Visibility.Collapsed;
+        colLimite.Visibility = comLimite ? Visibility.Visible : Visibility.Collapsed;
+        colVentoinhas.Visibility = Fx is null || NiveisVentoinhas ? Visibility.Visible : Visibility.Collapsed;
+        colLuz.Visibility = QuadroExiste("luz") ? Visibility.Visible : Visibility.Collapsed;
+        cartaoAmd.Visibility = Fx is null || Fx.AjustesDeVideo && Fx.Pecas.PlacaDeVideo.Fabricante == Fabricante.Amd ? Visibility.Visible : Visibility.Collapsed;
+        var aplica = !comLimite ? "Limite de quadros indisponível: RivaTuner não instalado."
+            : Fx?.RivaTuner == true ? "Limite aplicado pelo RivaTuner." : "Limite aplicado pelo driver da placa de vídeo (RivaTuner não instalado).";
+        if (!comLimite) notaLimite.Text = aplica;
+        else if (todos)
         {
             MontarAtalhos(tela?.Hz ?? 0);
             var atual = c.Jogos.LimiteQuadros?.ToString() ?? "";

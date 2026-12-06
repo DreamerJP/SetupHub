@@ -7,23 +7,23 @@ namespace SetupHub.Janela.Kit;
 static class PreviaLuz
 {
     // Cores: 0 sem escolha de cor, -1 de 1 a 4 cores, n fixo com os rótulos dados.
-    public sealed record Tipo(string Id, string Nome, string Descricao, int Cores, string[] Rotulos, bool ArcoIris, bool Velocidade, bool Direcao, bool Fonte, bool DoMsi);
+    public sealed record Tipo(string Id, string Nome, string Descricao, int Cores, string[] Rotulos, bool ArcoIris, bool Velocidade, bool Direcao, bool Fonte);
 
     public static readonly Tipo[] Tipos =
     {
-        new("desligado", "Desligado", "Saída apagada.", 0, [], false, false, false, false, true),
-        new("fixo", "Fixo", "Cor fixa.", 1, ["Cor"], false, false, false, false, true),
-        new("respiracao", "Respiração", "A cor acende e apaga gradualmente.", 1, ["Cor"], true, true, false, false, true),
-        new("onda", "Onda", "As cores percorrem a fita.", -1, [], true, true, true, false, true),
-        new("chama", "Chama", "Alterna entre duas cores, imitando chama.", 2, ["Cor 1", "Cor 2"], true, true, false, false, true),
-        new("temperatura", "Temperatura", "Muda de cor conforme a temperatura, em três faixas.", 3, ["Até", "Em", "A partir de"], false, false, false, true, true),
-        new("anel", "Anel de cor", "As cores giram em círculo.", -1, [], true, true, true, false, true),
-        new("musica", "Música", "Intensidade conforme o volume do áudio do PC.", 1, ["Cor"], true, true, false, false, true),
-        new("meteoro", "Rastro de luz", "Ponto de luz em movimento, com rastro.", -1, [], true, true, true, false, true),
-        new("carga", "Carga", "Cor conforme o uso do processador ou da placa de vídeo.", 2, ["Uso baixo", "Uso alto"], false, false, false, true, false),
-        new("jogo", "Jogo", "Uma cor fora de jogo e outra com jogo aberto.", 2, ["Sem jogo", "Com jogo aberto"], false, false, false, false, false),
-        new("horario", "Cores do dia", "As cores mudam ao longo do dia.", -1, [], false, false, false, false, false),
-        new("alerta", "Alerta", "Cor fixa que pulsa em vermelho durante um alerta.", 1, ["Cor"], false, false, false, false, false),
+        new("desligado", "Desligado", "Saída apagada.", 0, [], false, false, false, false),
+        new("fixo", "Fixo", "Cor fixa.", 1, ["Cor"], false, false, false, false),
+        new("respiracao", "Respiração", "A cor acende e apaga gradualmente.", 1, ["Cor"], true, true, false, false),
+        new("onda", "Onda", "As cores percorrem a fita.", -1, [], true, true, true, false),
+        new("chama", "Chama", "Alterna entre duas cores, imitando chama.", 2, ["Cor 1", "Cor 2"], true, true, false, false),
+        new("temperatura", "Temperatura", "Muda de cor conforme a temperatura, em três faixas.", 3, ["Até", "Em", "A partir de"], false, false, false, true),
+        new("anel", "Anel de cor", "As cores giram em círculo.", -1, [], true, true, true, false),
+        new("musica", "Música", "Intensidade conforme o volume do áudio do PC.", 1, ["Cor"], true, true, false, false),
+        new("meteoro", "Rastro de luz", "Ponto de luz em movimento, com rastro.", -1, [], true, true, true, false),
+        new("carga", "Carga", "Cor conforme o uso do processador ou da placa de vídeo.", 2, ["Uso baixo", "Uso alto"], false, false, false, true),
+        new("jogo", "Jogo", "Uma cor fora de jogo e outra com jogo aberto.", 2, ["Sem jogo", "Com jogo aberto"], false, false, false, false),
+        new("horario", "Cores do dia", "As cores mudam ao longo do dia.", -1, [], false, false, false, false),
+        new("alerta", "Alerta", "Cor fixa que pulsa em vermelho durante um alerta.", 1, ["Cor"], false, false, false, false),
     };
 
     public static Tipo DoTipo(string id) => Tipos.FirstOrDefault(t => t.Id == id) ?? Tipos.First(t => t.Id == "fixo");

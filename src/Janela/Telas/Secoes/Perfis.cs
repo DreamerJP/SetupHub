@@ -15,7 +15,7 @@ sealed class Perfis : Tela
     string? sel;
     StackPanel lista = null!;
     TextBlock tituloAreas = null!;
-    readonly Dictionary<string, (TextBlock valor, TextBlock conf, Chave c)> areas = new();
+    readonly Dictionary<string, (TextBlock valor, TextBlock conf, Chave c, Border linha)> areas = new();
     CampoAtalho atalho = null!;
     Escolha programa = null!;
     CampoTexto inicio = null!, fim = null!;
@@ -111,10 +111,11 @@ sealed class Perfis : Tela
             var c = new Chave();
             var a = id;
             c.Mudou += on => _ = Area(a, on);
-            areas[id] = (v, cf, c);
             var g = K.Grade("150 * 110 40", 12, K.T(nome, 14, P.Texto, FontWeights.Medium), v, cf, c);
             g.VerticalAlignment = VerticalAlignment.Center;
-            corpo.Children.Add(new Border { MinHeight = P.E(42), BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Child = g });
+            var linha = new Border { MinHeight = P.E(42), BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Child = g };
+            areas[id] = (v, cf, c, linha);
+            corpo.Children.Add(linha);
         }
         return K.Cartao(K.Col(0, cab, corpo), new Thickness(16, 12, 16, 6));
     }
@@ -144,12 +145,12 @@ sealed class Perfis : Tela
         "silencioso" => "Silencioso", "equilibrado" => "Equilibrado", "forte" => "Forte", "maximo" => "Máximo", _ => "Personalizado",
     };
 
-    internal static string Descrever(Perfil p, string area, Faixa? ppt) => area switch
+    internal static string Descrever(Perfil p, string area, Faixas? f) => area switch
     {
         "ventoinhas" when p.Ventoinhas is { } v => Nivel(v.Nivel) + (v.Saidas.FirstOrDefault(s => s.Id == "cpu") is { } cpu
             ? cpu.Modo == "fixo" ? $", processador fixo em {cpu.Fixo:0}%" : cpu.Modo == "curva" ? $", {Curvas.Avaliar(cpu.Curva, 75):0}% com o processador a 75 °C" : ", processador pela BIOS" : ""),
         "processador" when p.Processador is { } c => (c.Eco == true ? "Eco" : c.CoTodos is int co0 && co0 != 0 ? "Manual"
-            : Padroes.ModoPpt(c.Ppt, ppt) switch { "eco" => "Eco", "maximo" => "Máximo", "padrao" => "Padrão", _ => "Manual" })
+            : Padroes.ModoPpt(c.Ppt, f) switch { "eco" => "Eco", "maximo" => "Máximo", "padrao" => "Padrão", _ => "Manual" })
             + (c.Ppt is int w && w > 0 ? $", {w} W" : "") + (c.CoTodos is int co && co != 0 ? $", curva {co:+0;-0}" : ""),
         "placaDeVideo" when p.PlacaDeVideo is { } g => Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo()) ? "Automático"
             : "Manual" + (g.LimiteEnergia is int le && le != 0 ? $", energia {le:+0;-0}%" : "") + (g.Tensao is int t && t != 0 ? $", tensão {t:+0;-0} mV" : ""),
@@ -281,6 +282,18 @@ sealed class Perfis : Tela
 
     protected override void Config(Config c) => Atualizar();
 
+    public override void NovasFaixas(Faixas f) => Atualizar();
+
+    bool AreaExiste(string area) => area switch
+    {
+        "ventoinhas" => Fx is null || NiveisVentoinhas,
+        "processador" or "placaDeVideo" => Fx?.Campos.GetValueOrDefault(area + ".ajustes") is not { Disponivel: false },
+        "luz" => QuadroExiste("luz"),
+        "graficos" => Fx is null || Fx.AjustesDeVideo,
+        "sobreposicao" => Fx is null || Fx.RivaTuner,
+        _ => true,
+    };
+
     void Atualizar()
     {
         var c = Cfg;
@@ -293,10 +306,11 @@ sealed class Perfis : Tela
         bool ativo = p.Nome == c.PerfilAtivo;
         foreach (var (id, _) in Areas)
         {
-            var (v, cf, ch) = areas[id];
+            var (v, cf, ch, linha) = areas[id];
+            linha.Visibility = AreaExiste(id) ? Visibility.Visible : Visibility.Collapsed;
             bool on = p.Areas.Contains(id);
             ch.Ligada = on;
-            v.Text = on ? Descrever(p, id, Fx?.Campos.GetValueOrDefault("processador.ppt")) : "não mexe";
+            v.Text = on ? Descrever(p, id, Fx) : "não mexe";
             v.Foreground = on ? P.Texto : P.Tenue;
             bool dif = DiferencaPerfil.Area(p, c, id);
             cf.Text = ativo && on ? dif ? "mudou depois" : "conferido" : "";
@@ -314,7 +328,7 @@ sealed class Perfis : Tela
         excluir.ToolTip = ativo ? "O perfil ativo não pode ser excluído. Aplique outro perfil antes." : null;
         restaurarPedido = default;
         restaurar.TextoBotao = "Restaurar padrão";
-        restaurar.IsEnabled = Padroes.Fabrica(p) is not null;
+        restaurar.IsEnabled = Padroes.TemFabrica(p);
         restaurar.ToolTip = restaurar.IsEnabled ? null : "Perfil personalizado: sem valores de fábrica.";
         ultima.Text = Est?.UltimaTroca ?? "Nenhuma troca de perfil desde o início do SetupHub.";
     }

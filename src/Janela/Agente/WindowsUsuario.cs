@@ -67,20 +67,20 @@ static class WindowsUsuario
             w.OtimizacaoJanela = s.Contains("SwapEffectUpgradeEnable=") ? s.Contains("SwapEffectUpgradeEnable=1") : Environment.OSVersion.Version.Build >= 26100;
             w.VrrJanela = s.Contains("VRROptimizeEnable=1");
         }
-        catch { }
+        catch (Exception e) { RegistroJanela.Erro("Windows: leitura da otimização de jogos em janela", e); }
         try
         {
             var v = new int[3];
             var h = GCHandle.Alloc(v, GCHandleType.Pinned);
             try { if (SystemParametersInfoW(0x0003, 0, h.AddrOfPinnedObject(), 0)) w.PrecisaoPonteiro = v[2] != 0; } finally { h.Free(); }
         }
-        catch { }
+        catch (Exception e) { RegistroJanela.Erro("Windows: leitura da precisão do ponteiro", e); }
         try
         {
             using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers");
             w.AgendamentoGpu = k?.GetValue("HwSchMode") is int hs ? hs == 2 : AgendamentoEmUso();
         }
-        catch { }
+        catch (Exception e) { RegistroJanela.Erro("Windows: leitura do agendamento da placa de vídeo", e); }
         return w;
     }
 

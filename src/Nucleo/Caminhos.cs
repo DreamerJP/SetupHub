@@ -24,6 +24,7 @@ public static class Caminhos
     public static string Faixas => Path.Combine(Dados, "faixas.json");
     public static string Historico => Path.Combine(Dados, "historico.bin");
     public static string Registro => Path.Combine(Dados, "registro.txt");
+    public static string Erros => Path.Combine(Dados, "erros.json");
     public static string Sistema => Path.Combine(Dados, "sistema.json");
     public static string Bios => Path.Combine(Dados, "bios.txt");
     public static string Usuario => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Produto.Nome);

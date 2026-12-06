@@ -150,7 +150,7 @@ sealed class Luz : Tela
         tipoEfeito = new Escolha(PreviaLuz.Tipos.Select(x => (x.Id, x.Nome)), null);
         tipoEfeito.Escolheu += v => _ = AplicarEfeito(v);
         editor = new EditorLuz(Gravar, 200);
-        var nomes = PreviaLuz.Tipos.Where(x => !x.DoMsi || x.Id is "temperatura" or "musica").Select(x => x.Nome).ToList();
+        var nomes = PreviaLuz.Tipos.Where(x => CoresLuz.DependemDoSetupHub.Contains(x.Id)).Select(x => x.Nome).ToList();
         var doSetupHub = nomes.Count > 1 ? string.Join(", ", nomes.SkipLast(1)) + " e " + nomes[^1] : string.Join("", nomes);
         linhaEfeito = K.LinhaAjuste("Efeito", tipoEfeito, 200, 42);
         return K.Cartao(K.Col(0, K.Grade("* auto", 10, planoAtual, acaoPlano), descPlano, linhaEfeito, editor.Painel,
@@ -219,9 +219,9 @@ sealed class Luz : Tela
         foreach (var s in saidas)
         {
             var ef = AcoesLuz.EfeitoDa(c, s.id);
-            s.fita.Mostrar(PreviaLuz.Cores(ef, s.id == "jrgb1" ? 1 : 30, t, Est), Opacidade(ef));
+            s.fita.Mostrar(PreviaLuz.Cores(ef, AcoesLuz.UmaCor(s.id) ? 1 : 30, t, Est), Opacidade(ef));
         }
-        if (c.Luz.Saidas.FirstOrDefault(s => s.Id != "jrgb1") is { } fita)
+        if (c.Luz.Saidas.FirstOrDefault(s => !AcoesLuz.UmaCor(s.Id)) is { } fita)
         {
             var ef = AcoesLuz.EfeitoDa(c, fita.Id);
             previaUnica.Mostrar(PreviaLuz.Cores(ef, 60, t, Est), Opacidade(ef));

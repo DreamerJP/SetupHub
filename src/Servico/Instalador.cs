@@ -5,6 +5,9 @@ using System.ServiceProcess;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SetupHub.Nucleo;
+using SetupHub.Servico.Hardware;
+using SetupHub.Servico.Hardware.ControladoresLuz;
+using SetupHub.Servico.Hardware.Processadores;
 using Microsoft.Win32;
 
 namespace SetupHub.Servico;
@@ -103,23 +106,25 @@ static class Instalador
             tinhaInstalacao = AtivarNovaPasta(troca);
             trocada = true;
             Log("Arquivos do programa substituídos por uma instalação limpa.");
-            ConferirBios();
+            var pecas = PecasPc.Identificar();
+            Log($"Peças: processador {pecas.Processador.Fabricante}, placa-mãe {pecas.PlacaMae.Fabricante} {pecas.PlacaMae.Modelo}, BIOS {pecas.Bios.Fabricante}, placa de vídeo {pecas.PlacaDeVideo.Fabricante}.");
+            ConferirBios(pecas.Bios);
             PawnIo();
-            KitAmd();
+            KitDoProcessador(pecas.Processador);
 
             Directory.CreateDirectory(Caminhos.Dados);
             var m = Ler<EstadoMaquina>(Caminhos.EstadoMaquina) ?? new EstadoMaquina();
             estadoNova = m;
             m.AbrirPainelNoProximoLogin = !abrirPainel;
             configuracaoNovaIniciada = true;
-            ServicoLuzMsi(m);
+            PararLuzDoFabricante(m, pecas.PlacaMae);
             File.WriteAllText(Caminhos.EstadoMaquina, Json.Texto(m, true));
             ProtegerDados(sid);
 
             Servico(sid);
             Caminho(true);
             Atalho(true, sid);
-            // Quem abre a janela no login é o serviço: o Explorer pulava a entrada de inicialização.
+            // Quem abre a janela no login é o serviço: o Explorer pode pular a entrada de inicialização.
             AbrirComWindows(sid, false);
             RivaTuner(sid);
             Desinstalacao();
@@ -557,9 +562,10 @@ static class Instalador
         }
     }
 
-    static void ConferirBios()
+    // A ferramenta só lê BIOS da AMI.
+    static void ConferirBios(Peca bios)
     {
-        if (!File.Exists(Path.Combine(Destino, "kits", "scewin", "SCEWIN_64.exe"))) Log("Aviso: a ferramenta de leitura da BIOS não foi encontrada; a tela Sistema fica sem as opções da BIOS.");
+        if (bios.Fabricante == Fabricante.Ami && !File.Exists(Path.Combine(Destino, "kits", "scewin", "SCEWIN_64.exe"))) Log("Aviso: a ferramenta de leitura da BIOS não foi encontrada; a tela Sistema fica sem as opções da BIOS.");
     }
 
     static void PawnIo()
@@ -573,21 +579,31 @@ static class Instalador
         Log(r == 0 ? "PawnIO instalado." : $"PawnIO: instalador terminou com código {r}.");
     }
 
+    static void KitDoProcessador(Peca processador)
+    {
+        switch (processador.Fabricante)
+        {
+            case Fabricante.Amd: KitAmd(); break;
+            case Fabricante.Intel: Log("Processador Intel: ajustes ainda sem suporte, nenhum kit instalado; o processador fica só em leitura."); break;
+            default: Log("Fabricante do processador não reconhecido: nenhum kit instalado; o processador fica só em leitura."); break;
+        }
+    }
+
     static void KitAmd()
     {
-        if (File.Exists(@"C:\Program Files\AMD\RyzenMasterSDK\AMDRyzenMasterCLI\bin-prebuilt\AMDRyzenMasterCLI.exe")) { Log("Kit da AMD já instalado."); return; }
+        if (File.Exists(ProcessadorAmd.Kit)) { Log("Kit da AMD já instalado."); return; }
         var msi = Path.Combine(Destino, "kits", "AMDRyzenMasterSDK.msi");
         if (!File.Exists(msi)) { Log("Aviso: kit da AMD ausente e sem instalador guardado; o processador fica só em leitura."); return; }
         int r = Rodar("msiexec.exe", $"/i \"{msi}\" /qn /norestart", 600000);
         Log(r is 0 or 3010 ? "Kit da AMD instalado." : $"Kit da AMD: instalação terminou com código {r}.");
     }
 
-    public static readonly string[] ServicosLuz = { "Mystic_Light_Service", "LightKeeperService" };
-
-    // Os serviços de luz da MSI (e o LEDKeeper2) desfazem a luz do SetupHub: ficam desativados até a remoção.
-    static void ServicoLuzMsi(EstadoMaquina m)
+    // O programa de luz do fabricante desfaz a luz do SetupHub: os serviços dele ficam desativados até a remoção.
+    static void PararLuzDoFabricante(EstadoMaquina m, Peca placaMae)
     {
-        foreach (var nome in ServicosLuz)
+        var ctl = ControladorLuzPorFabricante.Para(Placas.Escolher(placaMae));
+        if (ctl is null) return;
+        foreach (var nome in ctl.ServicosConcorrentes)
         {
             try
             {
@@ -595,28 +611,29 @@ static class Instalador
                 if (s is null) continue;
                 using var k = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{nome}");
                 int inicio = k?.GetValue("Start") is int v ? v : 2;
-                if (!m.ServicosLuzMsi.ContainsKey(nome)) m.ServicosLuzMsi[nome] = $"{inicio}:{(s.Status == ServiceControllerStatus.Running ? 1 : 0)}";
+                if (!m.ServicosLuz.ContainsKey(nome)) m.ServicosLuz[nome] = $"{inicio}:{(s.Status == ServiceControllerStatus.Running ? 1 : 0)}";
                 if (s.Status != ServiceControllerStatus.Stopped) { s.Stop(); s.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(20)); }
                 Rodar("sc.exe", $"config {nome} start= disabled");
-                Log($"Serviço {nome} da MSI parado e desativado (antes: {m.ServicosLuzMsi[nome]}).");
+                Log($"Serviço {nome} parado e desativado (antes: {m.ServicosLuz[nome]}).");
             }
             catch (Exception e) { Log($"Aviso: serviço {nome}: " + e.Message); }
         }
-        foreach (var p in Process.GetProcessesByName("LEDKeeper2")) { try { p.Kill(true); Log("LEDKeeper2 da MSI fechado."); } catch { } }
+        foreach (var programa in ctl.ProgramasConcorrentes)
+            foreach (var p in Process.GetProcessesByName(programa)) { try { p.Kill(true); Log($"{programa} fechado."); } catch { } }
     }
 
     static void DevolverServicosLuz(EstadoMaquina? m)
     {
         if (m is null) return;
-        foreach (var (nome, antes) in m.ServicosLuzMsi)
+        foreach (var (nome, antes) in m.ServicosLuz)
         {
             using (var s = ServiceController.GetServices().FirstOrDefault(x => x.ServiceName == nome))
-                if (s is null) { Log($"Serviço {nome} da MSI não existe mais, nada a religar."); continue; }
+                if (s is null) { Log($"Serviço {nome} não existe mais, nada a religar."); continue; }
             var partes = antes.Split(':');
             var tipo = partes[0] switch { "2" => "auto", "3" => "demand", "4" => "disabled", _ => "auto" };
             Rodar("sc.exe", $"config {nome} start= {tipo}");
             if (partes.Length > 1 && partes[1] == "1") Rodar("sc.exe", $"start {nome}");
-            Log($"Serviço {nome} da MSI devolvido como estava.");
+            Log($"Serviço {nome} devolvido como estava.");
         }
     }
 
@@ -734,7 +751,7 @@ static class Instalador
     static void RivaTuner(string sid)
     {
         var pasta = PastaRtss;
-        if (!File.Exists(Path.Combine(pasta, "RTSS.exe"))) { Log("RivaTuner não veio no pacote: sobreposição desligada, limite de quadros pela AMD."); return; }
+        if (!File.Exists(Path.Combine(pasta, "RTSS.exe"))) { Log("RivaTuner não veio no pacote: sobreposição desligada, limite de quadros só pelo driver da placa de vídeo."); return; }
         try
         {
             var perfis = new DirectoryInfo(Path.Combine(pasta, "Profiles"));

@@ -9,7 +9,7 @@ static unsafe class ServicoWindows
     public const string Nome = Produto.Nome;
 
     // Conta dona do SetupHub, gravada pelo instalador junto do serviço. Fica fora da pasta de dados:
-    // uma cópia dessa pasta vinda de outro Windows trazia a conta de lá, e o canal recusava a conta daqui.
+    // uma cópia dessa pasta vinda de outro Windows traria a conta de lá, e o canal recusaria a conta daqui.
     const string ChaveParametros = $@"SYSTEM\CurrentControlSet\Services\{Nome}\Parameters";
 
     public static string? Usuario

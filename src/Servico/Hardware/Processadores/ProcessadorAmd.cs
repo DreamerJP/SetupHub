@@ -4,47 +4,45 @@ using System.Text;
 using System.Text.RegularExpressions;
 using SetupHub.Nucleo;
 
-namespace SetupHub.Servico.Hardware;
+namespace SetupHub.Servico.Hardware.Processadores;
 
 // A ferramenta do kit leva 0,7 s por chamada: só roda em ajuste ou consulta, nunca no ciclo de leitura.
-sealed partial class Processador
+sealed partial class ProcessadorAmd : IProcessador
 {
-    public string? Ferramenta { get; private set; }
-    public string? Motivo { get; private set; }
-    public bool Disponivel => Ferramenta is not null;
+    public const string Kit = @"C:\Program Files\AMD\RyzenMasterSDK\AMDRyzenMasterCLI\bin-prebuilt\AMDRyzenMasterCLI.exe";
+    readonly string? ferramenta;
+    public string? Motivo { get; }
+    public bool Disponivel => ferramenta is not null;
     readonly SemaphoreSlim fila = new(1, 1);
-    // O que a BIOS deixou ao ligar: é o que "padrão" devolve.
     public ConfigProcessador Inicial { get; private set; } = new();
-    // Gravar antes da primeira leitura não teria para onde voltar: "padrão" ainda não é conhecido.
     public bool Lido { get; private set; }
-    public ConfigProcessador Gravado { get; private set; } = new();
-    public (ConfigProcessador cfg, List<int?> co)? PartidaGuardada;
+    ConfigProcessador Gravado { get; set; } = new();
+    public (ConfigProcessador cfg, List<int?> co)? PartidaGuardada { get; set; }
     public int Nucleos { get; private set; }
     public List<int?> CoInicial { get; private set; } = new();
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    public void Localizar()
+    public ProcessadorAmd()
     {
-        var kit = @"C:\Program Files\AMD\RyzenMasterSDK\AMDRyzenMasterCLI\bin-prebuilt\AMDRyzenMasterCLI.exe";
-        Ferramenta = File.Exists(kit) ? kit : null;
-        if (Ferramenta is null) Motivo = "o kit AMD Ryzen Master SDK não está instalado";
+        ferramenta = File.Exists(Kit) ? Kit : null;
+        if (ferramenta is null) Motivo = "o kit AMD Ryzen Master SDK não está instalado";
     }
 
-    public async Task<string> Chamar(params string[] args)
+    async Task<string> Chamar(params string[] args)
     {
-        if (Ferramenta is null) throw new ErroSetupHub("Processador: " + Motivo);
+        if (ferramenta is null) throw new ErroSetupHub("Processador: " + Motivo);
         await fila.WaitAsync();
         try
         {
-            var psi = new ProcessStartInfo(Ferramenta)
+            var psi = new ProcessStartInfo(ferramenta)
             {
-                WorkingDirectory = Path.GetDirectoryName(Ferramenta)!,
+                WorkingDirectory = Path.GetDirectoryName(ferramenta)!,
                 RedirectStandardOutput = true, RedirectStandardError = true,
                 UseShellExecute = false, CreateNoWindow = true,
                 StandardOutputEncoding = Encoding.UTF8,
             };
             // A ferramenta acha o driver por esta variável, criada pelo instalador do kit; serviço aberto antes dele só a enxerga depois de reiniciar o Windows.
-            psi.Environment["AMDRMSDKPATH"] = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Ferramenta)!, "..", "..")) + Path.DirectorySeparatorChar;
+            psi.Environment["AMDRMSDKPATH"] = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ferramenta)!, "..", "..")) + Path.DirectorySeparatorChar;
             psi.ArgumentList.Add("--api");
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi) ?? throw new ErroSetupHub("A ferramenta do kit da AMD não abriu.");
@@ -99,26 +97,33 @@ sealed partial class Processador
         || r.Contains("Invalid", StringComparison.OrdinalIgnoreCase) || r.Contains("not implemented", StringComparison.OrdinalIgnoreCase) || r.Contains("Deprecated", StringComparison.OrdinalIgnoreCase)
         || r.Contains("Error", StringComparison.OrdinalIgnoreCase) || r.Contains("not supported", StringComparison.OrdinalIgnoreCase);
 
-    async Task<(double min, double max, double passo)?> MinMax(int parametro)
+    const string Bloqueado = "o kit da AMD não deixa mudar este valor neste PC";
+
+    // Motivo nulo: faixa lida e gravável.
+    async Task<(double min, double max, double passo, string? motivo)> MinMax(int parametro, string semFaixa)
     {
         try
         {
             var r = await Chamar("GetMinMaxStepBuffer", parametro.ToString(Inv));
+            if (r.Contains("IsWritable = No", StringComparison.Ordinal)) return (0, 0, 1, Bloqueado);
             // O nome do comando ("GetMinMaxStepBuffer") também contém Min e Max: só vale a palavra solta.
             var mn = Palavra(r, "Min"); var mx = Palavra(r, "Max"); var st = Palavra(r, "Step");
-            if (mn is not null && mn == mx) Registro.Aviso($"Kit da AMD, faixa {parametro} sem largura: " + System.Text.RegularExpressions.Regex.Replace(r, @"\s+", " ").Trim());
-            if (mn is null || mx is null || mx < mn || r.Contains("IsWritable = No", StringComparison.Ordinal)) return null;
-            return (mn.Value, mx.Value, st is > 0 ? st.Value : 1);
+            if (mn is not null && mn == mx) Registro.Aviso($"Kit da AMD, faixa {parametro} sem largura: " + Regex.Replace(r, @"\s+", " ").Trim());
+            if (mn is null || mx is null || mx < mn) return (0, 0, 1, semFaixa);
+            return (mn.Value, mx.Value, st is > 0 ? st.Value : 1, null);
         }
-        catch { return null; }
+        catch (Exception e) { return (0, 0, 1, semFaixa + ": " + e.Message); }
     }
 
     public async Task LerFaixas(Faixas f)
     {
-        if (!Disponivel) { Marcar(f, Motivo!); return; }
+        if (!Disponivel) { IProcessador.Marcar(f, Motivo!); return; }
         try
         {
             var tabela = await Chamar("GetPMTableData");
+            // Sem PBO o kit recusa Curve Optimizer e escala do PBO, mesmo informando faixa para eles.
+            bool comPbo = Resultado(await Chamar("IsPBOSupported"), "IsPBOSupported").Contains("Yes");
+            const string semPbo = "o PBO não é aceito neste processador ou nesta placa";
             var co = await Chamar("GetCurveOptimizerStatus");
             var nucleos = Numero(await Chamar("GetCoreCount"), "GetCoreCount");
             Nucleos = (int)(nucleos ?? 0);
@@ -137,31 +142,46 @@ sealed partial class Processador
             double? fmaxFab = Numero(tabela, "CCLK Fmax Fused Value"), fmaxAtual = Numero(tabela, "CCLK Fmax Current Value");
 
             // O kit responde em mW e mA.
-            var mmPpt = await MinMax(53); var mmTdc = await MinMax(52); var mmEdc = await MinMax(51);
-            var mmCo = await MinMax(63); var mmHtc = await MinMax(82); var mmFmax = await MinMax(65); var mmPark = await MinMax(12);
-            Faixa? Montar((double, double, double)? mm, double div, double? padrao, double? atual, string unidade, string sem)
+            var mmPpt = await MinMax(53, "o kit não informou a faixa do PPT");
+            var mmTdc = await MinMax(52, "o kit não informou a faixa do TDC");
+            var mmEdc = await MinMax(51, "o kit não informou a faixa do EDC");
+            var mmCo = comPbo ? await MinMax(63, "o kit não informou a faixa do Curve Optimizer") : (0d, 0d, 1d, (string?)semPbo);
+            var mmHtc = await MinMax(82, "o kit não informou a faixa do limite de temperatura");
+            var mmFmax = await MinMax(65, "o kit não informou a faixa do clock máximo");
+            var mmPark = await MinMax(12, "o kit não informou a faixa do estacionamento");
+            static Faixa Montar((double min, double max, double passo, string? motivo) mm, double div, double? padrao, double? atual, string unidade) => mm.motivo is not null
+                ? new Faixa { Disponivel = false, Motivo = mm.motivo, Unidade = unidade, Padrao = padrao, Atual = atual }
+                : new Faixa { Min = Math.Round(mm.min / div), Max = Math.Round(mm.max / div), Passo = Math.Max(1, Math.Round(mm.passo / div)), Padrao = padrao, Atual = atual, Unidade = unidade };
+            // Acima do limite de fábrica é PBO: sem ele a faixa termina no de fábrica.
+            Faixa Teto(Faixa x, double? fabrica)
             {
-                if (mm is not { } x) return new Faixa { Disponivel = false, Motivo = sem, Unidade = unidade, Padrao = padrao, Atual = atual };
-                return new Faixa { Min = Math.Round(x.Item1 / div), Max = Math.Round(x.Item2 / div), Passo = Math.Max(1, Math.Round(x.Item3 / div)), Padrao = padrao, Atual = atual, Unidade = unidade };
+                if (!comPbo && x.Disponivel && fabrica is double v) x.Max = Math.Max(x.Min, Math.Min(x.Max, v));
+                return x;
             }
-            f.Campos["processador.ppt"] = Montar(mmPpt, 1000, pptFab, pptAtual, "W", "o kit não informou a faixa do PPT")!;
-            f.Campos["processador.tdc"] = Montar(mmTdc, 1000, tdcFab, tdcAtual, "A", "o kit não informou a faixa do TDC")!;
-            f.Campos["processador.edc"] = Montar(mmEdc, 1000, edcFab, edcAtual, "A", "o kit não informou a faixa do EDC")!;
-            var fco = Montar(mmCo, 1, 0, CoTodos(co), "", "o kit não informou a faixa do Curve Optimizer")!;
+            f.Campos["processador.ppt"] = Teto(Montar(mmPpt, 1000, pptFab, pptAtual, "W"), pptFab);
+            // Modo Eco da AMD no AM5: 65 W de TDP, 88 W de PPT; quem já sai de fábrica nesse limite desce para 45 W, 61 W de PPT.
+            var ppt = f.Campos["processador.ppt"];
+            f.Campos["processador.pptEco"] = ppt.Disponivel
+                ? new Faixa { Atual = Math.Clamp(pptFab is double pf && pf <= 88 ? 61 : 88, ppt.Min, ppt.Max), Unidade = "W" }
+                : new Faixa { Disponivel = false, Motivo = ppt.Motivo, Unidade = "W" };
+            f.Campos["processador.tdc"] = Teto(Montar(mmTdc, 1000, tdcFab, tdcAtual, "A"), tdcFab);
+            f.Campos["processador.edc"] = Teto(Montar(mmEdc, 1000, edcFab, edcAtual, "A"), edcFab);
+            var fco = Montar(mmCo, 1, 0, CoTodos(co), "");
             // O kit aceita até -255, valor que não sobe estável em nenhum Zen 5: a faixa útil é de -50 a +30.
             if (fco.Disponivel) { fco.Min = Math.Max(fco.Min, -50); fco.Max = Math.Min(fco.Max, 30); }
             f.Campos["processador.coTodos"] = fco;
-            f.Campos["processador.limiteTemperatura"] = Montar(mmHtc, 1, 95, htc, "°C", "o kit não informou a faixa do limite de temperatura")!;
-            f.Campos["processador.fmaxDeslocamento"] = Montar(mmFmax, 1, 0, fmaxAtual - fmaxFab, "MHz", "o kit não informou a faixa do clock máximo")!;
+            f.Campos["processador.limiteTemperatura"] = Montar(mmHtc, 1, 95, htc, "°C");
+            f.Campos["processador.fmaxDeslocamento"] = Teto(Montar(mmFmax, 1, 0, fmaxAtual - fmaxFab, "MHz"), 0);
             f.Campos["processador.fmax"] = new Faixa { Disponivel = fmaxAtual is > 0, Motivo = "o kit não informou o clock máximo", Padrao = fmaxFab, Atual = fmaxAtual, Unidade = "MHz" };
-            f.Campos["processador.nucleosEstacionados"] = Montar(mmPark, 1, 0, Numero(park, ""), "núcleos", "o kit não informou a faixa do estacionamento")!;
-            f.Campos["processador.pboEscala"] = new Faixa { Disponivel = !Falhou(pbo), Motivo = Falhou(pbo) ? "o kit não aceita a escala do PBO nesta máquina" : null, Atual = pbo.Contains("Enable") ? 1 : 0 };
+            f.Campos["processador.nucleosEstacionados"] = Montar(mmPark, 1, 0, Numero(park, ""), "núcleos");
+            f.Campos["processador.pboEscala"] = new Faixa { Disponivel = comPbo && !Falhou(pbo), Motivo = comPbo ? "o kit não aceita a escala do PBO nesta máquina" : semPbo, Atual = pbo.Contains("Enable") ? 1 : 0 };
             f.Campos["processador.eco"] = new Faixa { Disponivel = !Falhou(eco) && eco.Contains("supported? : Yes"), Motivo = "o modo Eco não é aceito por este processador pelo kit", Atual = eco.Contains("Enabled") ? 1 : 0 };
             f.Campos["processador.x3dJogo"] = new Faixa { Disponivel = !Falhou(jogo), Motivo = "o kit não aceita o X3D Gaming Mode nesta máquina", Atual = jogo.Contains("Enabled") ? 1 : 0 };
             f.Campos["processador.smt"] = new Faixa { Disponivel = smtDisp.Contains("Yes"), Motivo = "o kit não aceita ligar e desligar o SMT", Atual = smt.Contains("Yes") ? 1 : 0 };
             foreach (var k in new[] { "processador.pboEscala", "processador.eco", "processador.x3dJogo", "processador.smt" })
                 if (f.Campos[k].Disponivel) f.Campos[k].Motivo = null;
-            f.OpcoesProcessador = f.Campos.Where(kv => kv.Key.StartsWith("processador.") && kv.Value.Disponivel).Select(kv => kv.Key[12..]).ToList();
+            f.Campos["processador.ajustes"] = new Faixa();
+            f.OpcoesProcessador = f.Campos.Where(kv => kv.Key.StartsWith("processador.") && kv.Key != "processador.ajustes" && kv.Value.Disponivel).Select(kv => kv.Key[12..]).ToList();
 
             var agora = new ConfigProcessador
             {
@@ -185,15 +205,24 @@ sealed partial class Processador
         }
         catch (Exception e)
         {
-            Marcar(f, "o kit da AMD não respondeu: " + e.Message);
+            IProcessador.Marcar(f, "o kit da AMD não respondeu: " + e.Message);
             Registro.Erro("Leitura das faixas do processador", e);
         }
     }
 
-    static void Marcar(Faixas f, string motivo)
+    public async Task<(string perfil, List<string> tempos)?> LerMemoria()
     {
-        foreach (var k in new[] { "ppt", "tdc", "edc", "coTodos", "limiteTemperatura", "fmaxDeslocamento", "nucleosEstacionados", "pboEscala", "eco", "x3dJogo", "smt" })
-            f.Campos["processador." + k] = new Faixa { Disponivel = false, Motivo = motivo };
+        if (!Disponivel) return null;
+        var clk = await Chamar("GetCurrentMemClock");
+        var tempos = new List<string>();
+        foreach (var (api, nome) in new[] { ("GetMemCtrlTcl", "CL"), ("GetMemCtrlTrcdrd", "tRCD"), ("GetMemCtrlTrp", "tRP"), ("GetMemCtrlTras", "tRAS") })
+        {
+            var m = Regex.Match(await Chamar(api), @"\.\.\s*(\d+)\s*$", RegexOptions.Multiline);
+            if (m.Success) tempos.Add($"{nome} {m.Groups[1].Value}");
+        }
+        var mhz = Regex.Match(clk, @"([\d.]+)\s*MHz");
+        var perfil = mhz.Success && double.TryParse(mhz.Groups[1].Value, NumberStyles.Float, Inv, out var f) ? $"{f * 2:0} MT/s" : "";
+        return (perfil, tempos);
     }
 
     // Saída do kit: "All Core Mode, PSM Offset Value : -5", "... All PSM values are zero" ou "PSM Offset of Core  3 :... -12" por núcleo.

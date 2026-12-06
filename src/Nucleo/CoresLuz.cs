@@ -5,6 +5,11 @@ namespace SetupHub.Nucleo;
 // Cálculos de cor que o serviço grava no controlador e a janela mostra na prévia.
 public static class CoresLuz
 {
+    // Efeitos que nenhum controlador faz sozinho: o SetupHub recalcula a cor e grava como fixa.
+    public static readonly IReadOnlySet<string> Calculados = new HashSet<string> { "temperatura", "carga", "jogo", "horario", "alerta" };
+    // Com estes, o efeito Música, que roda no controlador com o volume mandado pelo SetupHub.
+    public static readonly IReadOnlySet<string> DependemDoSetupHub = new HashSet<string>(Calculados) { "musica" };
+
     public static (double r, double g, double b) Rgb(string hex)
     {
         if (hex.Length == 7 && hex[0] == '#' && int.TryParse(hex.AsSpan(1), NumberStyles.HexNumber, null, out var v))

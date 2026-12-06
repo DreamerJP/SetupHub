@@ -15,6 +15,7 @@ sealed class Sensores : IDisposable
         IsStorageEnabled = true,
     };
     IHardware? cpu, placa, gpu, memoria;
+    readonly TemperaturasPlaca temperaturasPlaca;
     public IHardware? Chip { get; private set; }
     readonly List<IHardware> discos = new();
     readonly FrequenciaReal frequencia = new();
@@ -24,6 +25,8 @@ sealed class Sensores : IDisposable
     long ultimoDisco;
     public bool Aberto { get; private set; }
     public string? Falha { get; private set; }
+
+    public Sensores(TemperaturasPlaca temperaturasPlaca) { this.temperaturasPlaca = temperaturasPlaca; }
 
     public void Abrir()
     {
@@ -68,17 +71,23 @@ sealed class Sensores : IDisposable
         if (!Aberto) return;
         lock (Trava)
         {
-            try { cpu?.Update(); } catch { }
-            try { frequencia.Coletar(); } catch { }
-            try { Chip?.Update(); } catch { }
-            try { gpu?.Update(); } catch { }
-            try { memoria?.Update(); } catch { }
+            Ler("processador", () => cpu?.Update());
+            Ler("frequência dos núcleos", frequencia.Coletar);
+            Ler("chip da placa-mãe", () => Chip?.Update());
+            Ler("placa de vídeo", () => gpu?.Update());
+            Ler("memória", () => memoria?.Update());
             if (Environment.TickCount64 - ultimoDisco > 10000)
             {
                 ultimoDisco = Environment.TickCount64;
-                foreach (var d in discos) try { d.Update(); } catch { }
+                foreach (var d in discos) Ler("disco", d.Update);
             }
         }
+    }
+
+    static void Ler(string peca, Action ler)
+    {
+        try { ler(); }
+        catch (Exception e) { Registro.Erro($"Leitura de sensores: {peca}", e); }
     }
 
     static double? V(IHardware? h, SensorType t, string nome)
@@ -153,10 +162,11 @@ sealed class Sensores : IDisposable
             c.Tensao = maxVid > 0 ? maxVid : null;
 
             var p = e.Placa;
-            p.Sistema = V(Chip, SensorType.Temperature, "System");
-            p.Vrm = V(Chip, SensorType.Temperature, "VRM MOS");
-            p.Chipset = V(Chip, SensorType.Temperature, "PCH");
-            p.Soquete = V(Chip, SensorType.Temperature, "CPU Socket");
+            double? DaPlaca(string? nome) => nome is null ? null : V(Chip, SensorType.Temperature, nome);
+            p.Sistema = DaPlaca(temperaturasPlaca.Sistema);
+            p.Vrm = DaPlaca(temperaturasPlaca.Vrm);
+            p.Chipset = DaPlaca(temperaturasPlaca.Chipset);
+            p.Soquete = DaPlaca(temperaturasPlaca.Soquete);
 
             if (gpu is not null)
             {
@@ -193,20 +203,17 @@ sealed class Sensores : IDisposable
     }
 
     // Índice da biblioteca: o identificador termina em /fan/N.
-    public double? Rpm(int indice) => Indice(SensorType.Fan, indice);
-    public double? Controle(int indice) => Indice(SensorType.Control, indice);
+    public double? Rpm(int indice) => Valor(SensorType.Fan, indice);
+    public double? Controle(int indice) => Valor(SensorType.Control, indice);
+    public List<int> SaidasDeVentoinha() => Chip?.Sensors.Where(s => s.SensorType == SensorType.Fan).Select(Indice).Where(i => i >= 0).ToList() ?? new();
 
-    double? Indice(SensorType t, int indice)
+    double? Valor(SensorType t, int indice) => Chip?.Sensors.FirstOrDefault(s => s.SensorType == t && Indice(s) == indice)?.Value is float v && !float.IsNaN(v) ? v : null;
+
+    static int Indice(ISensor s)
     {
-        if (Chip is null) return null;
-        foreach (var s in Chip.Sensors)
-        {
-            if (s.SensorType != t) continue;
-            var id = s.Identifier.ToString();
-            int barra = id.LastIndexOf('/');
-            if (barra >= 0 && int.TryParse(id.AsSpan(barra + 1), out var n) && n == indice) return s.Value is float v && !float.IsNaN(v) ? v : null;
-        }
-        return null;
+        var id = s.Identifier.ToString();
+        int barra = id.LastIndexOf('/');
+        return barra >= 0 && int.TryParse(id.AsSpan(barra + 1), out var n) ? n : -1;
     }
 
     public void Dispose()

@@ -29,7 +29,7 @@ static class Rtss
             WritePrivateProfileStringW("Settings", "StartMinimized", "1", Path.Combine(Pasta, "Profiles", "Config"));
             using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", $"/run /tn \"{Produto.TarefaRivaTuner}\"") { UseShellExecute = false, CreateNoWindow = true });
         }
-        catch { }
+        catch (Exception e) { RegistroJanela.Erro("Abrir o RivaTuner", e); }
     }
     static readonly Encoding Latin1 = Encoding.Latin1;
 

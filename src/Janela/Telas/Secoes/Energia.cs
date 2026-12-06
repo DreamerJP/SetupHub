@@ -28,7 +28,6 @@ sealed class Energia : Tela
         Cabecalho("Energia", () => "plano de energia do SetupHub");
         var l1 = K.Grade("1.5* 1*", 12, MontarPlano(), MontarConsumo());
         var l2 = K.Grade("1.5* 1*", 12, MontarRegras(), MontarAjustes());
-        // Na primeira linha os dois cartões têm a mesma altura; na segunda cada um fica com a sua.
         foreach (UIElement x in l2.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
         var raiz = K.Col(12, l1, l2);
         raiz.Margin = new Thickness(20, 12, 20, 20);
@@ -63,7 +62,6 @@ sealed class Energia : Tela
         {
             bool on = (c.Energia.Plano ?? emUso) == id;
             var tn = K.T(nome, 14, on ? P.TextoSelecao : P.Texto, FontWeights.SemiBold);
-            // O destaque já marca o escolhido; a marca de ativo só aparece quando uma troca automática pôs outro plano.
             var td = K.T(desc + (emUso == id && !on ? ", ativo por troca automática" : ""), 12.5, on ? P.SubSel : P.Apagado);
             var b = new Botao { Height = P.E(58), CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 0, 12, 0), Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { tn, td } } };
             b.Fundo(on ? P.Selecao : P.PocoEscuro); b.FundoSobre = on ? P.Selecao : P.Poco;

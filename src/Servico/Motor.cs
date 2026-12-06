@@ -4,6 +4,9 @@ using System.Security.Principal;
 using System.ServiceProcess;
 using SetupHub.Nucleo;
 using SetupHub.Servico.Hardware;
+using SetupHub.Servico.Hardware.ChipsVentoinha;
+using SetupHub.Servico.Hardware.LeitoresBios;
+using SetupHub.Servico.Hardware.Processadores;
 
 namespace SetupHub.Servico;
 
@@ -16,10 +19,11 @@ sealed partial class Motor
     readonly object trava = new();
     readonly object travaMaquina = new();
     Sensores sensores = null!;
-    ChipVentoinhas chip = null!;
+    IChipVentoinhas? chip;
     Ventoinhas ventoinhas = null!;
-    readonly Luz luz = new();
-    readonly Processador cpu = new();
+    Luz luz = null!;
+    IProcessador cpu = null!;
+    ILeitorBios? leitorBios;
     Estabilidade estabilidade = null!;
     Historico? historico;
     Servidor servidor = null!;
@@ -38,13 +42,26 @@ sealed partial class Motor
     public void Iniciar()
     {
         Directory.CreateDirectory(Caminhos.Dados);
-        Registro.Info($"{Produto.Nome} iniciando ({(Environment.IsPrivilegedProcess ? "com" : "sem")} privilégio de administrador, conta {WindowsIdentity.GetCurrent().Name}).");
+        Registro.Info($"{Produto.Nome} {Produto.Versao} iniciando ({(Environment.IsPrivilegedProcess ? "com" : "sem")} privilégio de administrador, conta {WindowsIdentity.GetCurrent().Name}).");
         maquina = Carregar<EstadoMaquina>(Caminhos.EstadoMaquina) ?? new EstadoMaquina();
         usuario = ServicoWindows.Usuario;
         ProtegerPasta();
         bool queda = !maquina.DesligouLimpo;
         maquina.DesligouLimpo = false;
         faixas = Carregar<Faixas>(Caminhos.Faixas) ?? new Faixas();
+        faixas.Pecas = PecasPc.Identificar();
+        Registro.Info($"Peças: {faixas.Pecas}.");
+        foreach (var (peca, erro) in faixas.Pecas.Falhas) Registro.Erro($"Identificação: {peca}", erro);
+        faixas.Gpu = new InfoGpu { Nome = faixas.Pecas.PlacaDeVideo.Modelo, Driver = faixas.Pecas.DriverDeVideo, VramMb = faixas.Pecas.MemoriaDeVideoMb };
+        cpu = ProcessadorPorFabricante.Para(faixas.Pecas.Processador);
+        leitorBios = LeitorBiosPorFabricante.Para(faixas.Pecas);
+        faixas.Campos["sistema.bios"] = new Faixa { Disponivel = leitorBios is not null, Motivo = leitorBios is null ? "a leitura das opções desta BIOS ainda não tem suporte" : null };
+        if (leitorBios is null) Registro.Info("BIOS: " + faixas.Campos["sistema.bios"].Motivo + ".");
+        var placa = faixas.Placa = Placas.Escolher(faixas.Pecas.PlacaMae);
+        sensores = new Sensores(placa.Temperaturas);
+        chip = ChipPorModelo.Para(placa, sensores);
+        luz = new Luz(placa);
+        faixas.ProgramaDeLuz = luz.ProgramaDoFabricante;
         CarregarConfig();
         ConferirPendentes(queda);
         SalvarMaquina();
@@ -53,14 +70,16 @@ sealed partial class Motor
         servidor.AoFechar = c => { if (ReferenceEquals(c, agente)) AgenteSaiu(); lock (assinantes) assinantes.Remove(c); };
         servidor.Iniciar();
 
-        try { historico = new Historico(Caminhos.Historico); } catch (Exception e) { Registro.Erro("Histórico indisponível", e); }
-
-        sensores = new Sensores();
         sensores.Abrir();
-        chip = new ChipVentoinhas(sensores);
-        chip.Abrir();
-        if (!chip.Pronto) Registro.Aviso("Ventoinhas: " + chip.Motivo);
-        ventoinhas = new Ventoinhas(chip, () => maquina, SalvarMaquina) { AtualizarSensores = sensores.Atualizar };
+        bool doCatalogo = placa.Chip.Length > 0;
+        Placas.CompletarPelosSensores(placa, sensores);
+        chip?.Abrir();
+        ventoinhas = new Ventoinhas(placa, sensores, chip, () => maquina, SalvarMaquina) { AtualizarSensores = sensores.Atualizar };
+        faixas.Campos["ventoinhas.placa"] = new Faixa { Disponivel = ventoinhas.Disponivel, Motivo = ventoinhas.Motivo };
+        Registro.Info($"Placa {placa.Nome}: {(doCatalogo ? "arquivo do catálogo" : "sem arquivo no catálogo")}, chip {sensores.Chip?.Name ?? "não encontrado"}, "
+            + $"{placa.Ventoinhas.Count} ventoinhas, {(ventoinhas.Disponivel ? "com controle" : "sem controle: " + ventoinhas.Motivo)}, luz {(placa.Luz is null ? "sem controle" : placa.Luz.Controlador)}.");
+        if (!ventoinhas.Disponivel && ventoinhas.TemTradutor) Registro.Aviso("Ventoinhas: " + ventoinhas.Motivo);
+        try { historico = new Historico(Caminhos.Historico, Padroes.CanaisHistorico(placa)); } catch (Exception e) { Registro.Erro("Histórico indisponível", e); }
         estabilidade = new Estabilidade(cpu, () => estado);
 
         luz.AlertaAtivo = () => estado.Alertas.Count > 0;
@@ -84,13 +103,16 @@ sealed partial class Motor
     {
         try
         {
-            PararLuzMsi();
-            Bios.Basico(sistema);
+            PararLuzDoFabricante();
+            SistemaBasico.Preencher(sistema);
+            Registro.Info($"{sistema.Windows}; placa-mãe {sistema.Placa}, BIOS {sistema.Bios} de {sistema.BiosData}.");
             sistema.Processador = sensores.NomeCpu;
-            cpu.Localizar();
             await LerFaixasProcessador();
+            if (faixas.Campos.GetValueOrDefault("processador.ajustes") is { Disponivel: false } semAjustes) Registro.Info($"Processador só em leitura: {semAjustes.Motivo}.");
             SalvarFaixas();
+            _ = Evento("faixas", null);
             ConferirHardware();
+            DescartarForaDasFaixas();
             lock (trava)
             {
                 var antes = Json.Texto(config);
@@ -100,22 +122,31 @@ sealed partial class Motor
             var r = await AplicarAreas(config, null, inicioServico: true);
             Registro.Info("Ajustes da partida: " + string.Join("; ", r.Areas.Select(kv => $"{kv.Key} {kv.Value}")));
             await LerMemoria();
-            var s = Carregar<InfoSistema>(Caminhos.Sistema);
-            if (s is not null && s.OpcoesBios.Count > 0)
-            {
-                // O texto exportado é interpretado de novo: a leitura guardada não fica presa a uma interpretação antiga.
-                try { sistema.OpcoesBios = File.Exists(Caminhos.Bios) ? Bios.Interpretar(File.ReadAllLines(Caminhos.Bios)) : s.OpcoesBios; }
-                catch { sistema.OpcoesBios = s.OpcoesBios; }
-                sistema.BiosLidaEm = s.BiosLidaEm;
-            }
-            else _ = Task.Run(async () => { try { await LerBios(); } catch (Exception e) { Registro.Aviso("Leitura da BIOS: " + e.Message); } });
+            if (leitorBios is not null) PrepararBios(leitorBios);
         }
         catch (Exception e) { Registro.Erro("Preparação", e); }
         finally { hardwareLido.TrySetResult(); }
     }
 
-    // Só o nome dado pelo ADLX: é por ele que os ajustes da placa de vídeo são aplicados; sem ADLX nada da placa é aplicado.
-    string PlacaDeVideoAjustavel() => faixas.AdlxDisponivel && faixas.Gpu is { Nome.Length: > 0 } g ? g.Nome : "";
+    // Os ajustes da placa de vídeo valem pelo nome que o driver informa; sem ajustes pelo driver nada da placa é aplicado.
+    string PlacaDeVideoAjustavel() => faixas.AjustesDeVideo && faixas.Gpu is { Nome.Length: > 0 } g ? g.Nome : "";
+
+    // Valor que este hardware não aceita volta ao de fábrica antes de chegar ao processador ou à placa de vídeo.
+    void DescartarForaDasFaixas()
+    {
+        List<string> areas;
+        lock (trava)
+        {
+            areas = Validacao.ForaDasFaixas(config, faixas);
+            if (areas.Count == 0) return;
+            var n = Json.Copia(config);
+            var padrao = Padrao();
+            foreach (var a in areas) Padroes.ManterArea(n, padrao, a);
+            config = n;
+            GravarConfig(n);
+        }
+        foreach (var a in areas) Avisar($"{(a == "processador" ? "Processador" : "Placa de vídeo")}: o arquivo de configuração tinha valores fora do que este hardware aceita; a área voltou ao padrão de fábrica.");
+    }
 
     // Config que veio de outro PC (cópia da pasta de dados) não leva a este os ajustes feitos para outro hardware.
     void ConferirHardware()
@@ -124,7 +155,7 @@ sealed partial class Motor
         lock (trava)
         {
             var n = Json.Copia(config);
-            avisos = Padroes.DescartarDeOutroHardware(n, Padroes.Config(), sensores.NomeCpu, PlacaDeVideoAjustavel());
+            avisos = Padroes.DescartarDeOutroHardware(n, Padrao(), sensores.NomeCpu, PlacaDeVideoAjustavel());
             if (Json.Texto(n) == Json.Texto(config)) return;
             config = n;
             GravarConfig(n);
@@ -161,27 +192,31 @@ sealed partial class Motor
 
     async Task LerMemoria()
     {
-        if (!cpu.Disponivel) return;
         try
         {
-            var clk = await cpu.Chamar("GetCurrentMemClock");
-            var tempos = new List<string>();
-            foreach (var (api, nome) in new[] { ("GetMemCtrlTcl", "CL"), ("GetMemCtrlTrcdrd", "tRCD"), ("GetMemCtrlTrp", "tRP"), ("GetMemCtrlTras", "tRAS") })
-            {
-                var r = await cpu.Chamar(api);
-                var m = System.Text.RegularExpressions.Regex.Match(r, @"\.\.\s*(\d+)\s*$", System.Text.RegularExpressions.RegexOptions.Multiline);
-                if (m.Success) tempos.Add($"{nome} {m.Groups[1].Value}");
-            }
-            var mhz = System.Text.RegularExpressions.Regex.Match(clk, @"([\d.]+)\s*MHz");
-            sistema.MemoriaPerfil = mhz.Success && double.TryParse(mhz.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) ? $"{f * 2:0} MT/s" : "";
-            sistema.MemoriaTempos = tempos;
+            if (await cpu.LerMemoria() is not { } m) return;
+            sistema.MemoriaPerfil = m.perfil;
+            sistema.MemoriaTempos = m.tempos;
         }
         catch (Exception e) { Registro.Aviso("Leitura da memória: " + e.Message); }
     }
 
+    void PrepararBios(ILeitorBios leitor)
+    {
+        var s = Carregar<InfoSistema>(Caminhos.Sistema);
+        if (s is not null && s.OpcoesBios.Count > 0)
+        {
+            try { sistema.OpcoesBios = File.Exists(Caminhos.Bios) ? leitor.Interpretar(File.ReadAllLines(Caminhos.Bios)) : s.OpcoesBios; }
+            catch { sistema.OpcoesBios = s.OpcoesBios; }
+            sistema.BiosLidaEm = s.BiosLidaEm;
+        }
+        else _ = Task.Run(async () => { try { await LerBios(); } catch (Exception e) { Registro.Aviso("Leitura da BIOS: " + e.Message); } });
+    }
+
     async Task LerBios()
     {
-        var opcoes = await Bios.Ler();
+        if (leitorBios is null) throw new ErroSetupHub("A leitura das opções da BIOS ainda não tem suporte para esta BIOS.");
+        var opcoes = await leitorBios.Ler();
         sistema.OpcoesBios = opcoes;
         sistema.BiosLidaEm = Formato.Agora;
         Salvar(Caminhos.Sistema, sistema);
@@ -232,8 +267,8 @@ sealed partial class Motor
         e.Luz = new LeituraLuz { Ligada = c.Luz.Ligada, Plano = JogoNaConfig(c)?.Luz ?? c.Luz.Plano, Disponivel = luz.Disponivel, Erro = luz.Falha };
         e.AgenteConectado = agente is not null;
         e.Jogo = jogoAtual?.Nome;
-        if (n % 5 == 0) { try { planoEnergia = Energia.IdAtivo(); } catch { } }
-        if (n % 60 == 30) _ = Task.Run(PararLuzMsi);
+        if (n % 5 == 0) { try { planoEnergia = Energia.IdAtivo(); } catch (Exception x) { Registro.Erro("Leitura do plano de energia ativo", x); } }
+        if (n % 60 == 30) _ = Task.Run(PararLuzDoFabricante);
         if (n % 30 == 20 && !AbrirPainelNoProximoLogin()) _ = Task.Run(() => AbrirJanela(null, "janela ausente"));
         e.PlanoEnergia = planoEnergia;
         e.Fps = fpsAgente;
@@ -241,7 +276,7 @@ sealed partial class Motor
         e.Tarefa = tarefa;
         e.AvisoConfig = avisoConfig;
         lock (avisos) e.Avisos = avisos.ToList();
-        if (!ventoinhas.Disponivel) e.Avisos.Add("Ventoinhas sem controle: " + ventoinhas.Motivo);
+        if (!ventoinhas.Disponivel && ventoinhas.TemTradutor) e.Avisos.Add("Ventoinhas sem controle: " + ventoinhas.Motivo);
         else if (ventoinhas.Falha is string vf) e.Avisos.Add(vf);
         Alertas(c, e, l);
         estado = e;
@@ -283,7 +318,7 @@ sealed partial class Motor
                 var texto = File.ReadAllText(Caminhos.Config);
                 var c = Json.DeTexto<Config>(texto) ?? throw new ErroSetupHub("arquivo vazio");
                 Padroes.AjustarAoHardware(c, faixas);
-                Padroes.AjustarMinimoCpu(c, MinimoCpu());
+                Padroes.AjustarMinimos(c, Minimo);
                 var erros = Validacao.Conferir(c, faixas, maquina);
                 if (erros.Count == 0) { config = c; ultimoTextoConfig = texto; return; }
                 avisoConfig = "O arquivo de configuração tinha erros e não foi usado: " + string.Join(" ", erros.Take(3));
@@ -294,13 +329,18 @@ sealed partial class Motor
             catch (Exception e) { avisoConfig += " O arquivo recusado não pôde ser guardado e continua no lugar: " + e.Message; }
             Registro.Aviso(avisoConfig);
         }
-        config = Padroes.Config();
+        config = Padrao();
         Padroes.AjustarAoHardware(config, faixas);
-        Padroes.AjustarMinimoCpu(config, MinimoCpu());
+        Padroes.AjustarMinimos(config, Minimo);
         if (!File.Exists(Caminhos.Config)) GravarConfig(config);
     }
 
-    int MinimoCpu() { lock (travaMaquina) return Padroes.MinimoCpu(maquina.Calibracao.GetValueOrDefault("cpu")); }
+    int Minimo(string id) { lock (travaMaquina) return Padroes.Minimo(id, maquina.Calibracao.GetValueOrDefault(id)); }
+
+    // As ventoinhas que o chip não aceita são só lidas e não entram na configuração.
+    List<VentoinhaPlaca> Controlaveis() => faixas.Placa.Ventoinhas.Where(v => chip?.Saidas.Contains(v.Id) == true).ToList();
+
+    Config Padrao() => Padroes.Config(Controlaveis(), faixas.Placa.SaidasLuz);
 
     void GravarConfig(Config c)
     {
@@ -368,7 +408,7 @@ sealed partial class Motor
             GuardaPerfil.NoNivel(novo, anterior);
             GuardaPerfil.NoAtivo(novo, anterior);
         }
-        Padroes.AjustarMinimoCpu(novo, MinimoCpu());
+        Padroes.AjustarMinimos(novo, Minimo);
         var erros = Validacao.Conferir(novo, faixas, maquina, anterior);
         if (erros.Count > 0)
         {
@@ -428,11 +468,11 @@ sealed partial class Motor
         catch (Exception e) { Registro.Aviso("Permissões da pasta de dados: " + e.Message); }
     }
 
-    // Conferido a cada minuto: o MSI Center pode abrir o LEDKeeper2 de novo.
-    void PararLuzMsi()
+    // Conferido a cada minuto: o programa de luz do fabricante pode abrir de novo.
+    void PararLuzDoFabricante()
     {
         bool parou = false;
-        foreach (var nome in Instalador.ServicosLuz)
+        foreach (var nome in luz.ServicosConcorrentes)
         {
             try
             {
@@ -440,16 +480,17 @@ sealed partial class Motor
                 if (s is null || s.Status == ServiceControllerStatus.Stopped) continue;
                 s.Stop();
                 s.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));
-                Registro.Info($"Serviço {nome} da MSI parado (ele desfaz a luz do SetupHub).");
+                Registro.Info($"Serviço {nome} parado (ele desfaz a luz do SetupHub).");
                 parou = true;
             }
-            catch (Exception e) { Registro.Aviso($"Não foi possível parar o serviço {nome} da MSI: " + e.Message); }
+            catch (Exception e) { Registro.Aviso($"Não foi possível parar o serviço {nome}: " + e.Message); }
         }
-        foreach (var p in Process.GetProcessesByName("LEDKeeper2"))
-        {
-            try { p.Kill(); Registro.Info("LEDKeeper2 da MSI fechado (ele desfaz a luz do SetupHub)."); parou = true; } catch { }
-            finally { p.Dispose(); }
-        }
+        foreach (var programa in luz.ProgramasConcorrentes)
+            foreach (var p in Process.GetProcessesByName(programa))
+            {
+                try { p.Kill(); Registro.Info($"{programa} fechado (ele desfaz a luz do SetupHub)."); parou = true; } catch { }
+                finally { p.Dispose(); }
+            }
         if (parou && luz.Disponivel) luz.Aplicar(LuzEfetiva(config));
     }
 

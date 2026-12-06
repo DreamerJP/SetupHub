@@ -18,6 +18,8 @@ sealed class Processador : Tela
     const double AlturaBarra = 52;
     ModoProcessador modo = null!;
     ContentControl corpo = null!;
+    UIElement linhaModo = null!;
+    TextBlock soLeitura = null!;
     UIElement rapido = null!, completo = null!;
     bool modoCompleto;
     TextBlock assistTxt = null!;
@@ -43,7 +45,7 @@ sealed class Processador : Tela
 
     protected override FrameworkElement Montar()
     {
-        Cabecalho("Processador", () => Est is { } e ? $"{Inicio.Simplificar(e.Cpu.Nome)}, {e.Cpu.Nucleos.Count} núcleos e {Environment.ProcessorCount} linhas" : "");
+        Cabecalho("Processador", () => Est is { } e ? $"{NomeCurto(e.Cpu.Nome)}, {e.Cpu.Nucleos.Count} núcleos e {Environment.ProcessorCount} linhas" : "");
         var agora = MontarAgora();
         modo = new ModoProcessador("Modo", 54);
         var linha1 = new Fluxo();
@@ -57,9 +59,18 @@ sealed class Processador : Tela
         rapido = MontarAssistente();
         completo = MontarCompleto();
         corpo.Content = modoCompleto ? completo : rapido;
-        var raiz = K.Col(12, linha1, linha2, corpo);
+        linhaModo = linha2;
+        soLeitura = K.Nota("");
+        var raiz = K.Col(12, linha1, linha2, corpo, soLeitura);
         raiz.Margin = new Thickness(20, 12, 20, 20);
+        MostrarAjustes();
         return raiz;
+    }
+
+    void MostrarAjustes()
+    {
+        var v = SoLeitura(soLeitura, Fx?.Campos.GetValueOrDefault("processador.ajustes")) ? Visibility.Collapsed : Visibility.Visible;
+        modo.Cartao.Visibility = linhaModo.Visibility = corpo.Visibility = v;
     }
 
     UIElement Leitura(string rotulo, out Run valor, out TextBlock t, string unidade)
@@ -281,6 +292,7 @@ sealed class Processador : Tela
 
     public override void NovasFaixas(Faixas f)
     {
+        MostrarAjustes();
         MontarCo(f.Nucleos);
         modo.Pintar();
         Atualizar();

@@ -6,45 +6,56 @@ using SetupHub.Nucleo;
 namespace SetupHub.Servico;
 
 // Tamanho fixo, duas áreas circulares (segundos de 24 h, minutos de 30 dias); grava em blocos de um minuto.
+// O cabeçalho guarda a lista de canais: arquivo gravado com outra lista recomeça vazio.
 sealed class Historico : IDisposable
 {
-    static readonly string[] Canais = Padroes.SensoresHistorico;
-    const int N = 32;
     const int Segundos = 86400, Minutos = 43200;
-    const int TamSeg = 4 + N * 4, TamMin = 4 + N * 8;
-    const long CabTam = 64, InicioSeg = CabTam, InicioMin = InicioSeg + (long)Segundos * TamSeg, Total = InicioMin + (long)Minutos * TamMin;
-    const uint Assinatura = 0x43485354;
+    const long CabTam = 4096, InicioSeg = CabTam;
+    const uint Assinatura = 0x32485354;
+    readonly string[] canais;
+    int N => canais.Length;
+    int TamSeg => 4 + N * 4;
+    int TamMin => 4 + N * 8;
+    long InicioMin => InicioSeg + (long)Segundos * TamSeg;
+    long Total => InicioMin + (long)Minutos * TamMin;
 
     readonly FileStream arq;
     readonly object trava = new();
     readonly List<(long ts, float[] v)> pendentes = new();
     long minutoAtual = -1;
-    readonly double[] soma = new double[N];
-    readonly float[] pico = new float[N];
-    readonly int[] cont = new int[N];
+    readonly double[] soma;
+    readonly float[] pico;
+    readonly int[] cont;
 
-    public Historico(string caminho)
+    public Historico(string caminho, IEnumerable<string> canais)
     {
+        this.canais = canais.ToArray();
+        soma = new double[N]; pico = new float[N]; cont = new int[N];
+        var nomes = Encoding.UTF8.GetBytes(string.Join('\n', this.canais));
+        if (12 + nomes.Length > CabTam) throw new ErroSetupHub("Canais demais para o cabeçalho do histórico.");
+        var esperado = new byte[CabTam];
+        BinaryPrimitives.WriteUInt32LittleEndian(esperado, Assinatura);
+        BinaryPrimitives.WriteInt32LittleEndian(esperado.AsSpan(4), N);
+        BinaryPrimitives.WriteInt32LittleEndian(esperado.AsSpan(8), nomes.Length);
+        nomes.CopyTo(esperado, 12);
         Directory.CreateDirectory(Path.GetDirectoryName(caminho)!);
         arq = new FileStream(caminho, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, 4096, FileOptions.RandomAccess);
         var cab = new byte[CabTam];
-        bool valido = arq.Length == Total && arq.Read(cab, 0, (int)CabTam) == CabTam && BinaryPrimitives.ReadUInt32LittleEndian(cab) == Assinatura;
+        bool valido = arq.Length == Total && arq.Read(cab, 0, (int)CabTam) == CabTam && cab.AsSpan().SequenceEqual(esperado);
         if (!valido)
         {
             arq.SetLength(0);
             arq.SetLength(Total);
-            BinaryPrimitives.WriteUInt32LittleEndian(cab, Assinatura);
-            BinaryPrimitives.WriteInt32LittleEndian(cab.AsSpan(4), N);
-            arq.Position = 0; arq.Write(cab); arq.Flush();
+            arq.Position = 0; arq.Write(esperado); arq.Flush();
         }
     }
 
-    public static int Indice(string canal) => Array.IndexOf(Canais, canal);
+    int Indice(string canal) => Array.IndexOf(canais, canal);
 
     public void Adicionar(long tsSeg, Dictionary<string, double> leituras)
     {
         var v = new float[N];
-        for (int i = 0; i < N; i++) v[i] = leituras.TryGetValue(Canais[i], out var x) ? (float)x : float.NaN;
+        for (int i = 0; i < N; i++) v[i] = leituras.TryGetValue(canais[i], out var x) ? (float)x : float.NaN;
         lock (trava)
         {
             long min = tsSeg / 60;
@@ -95,7 +106,7 @@ sealed class Historico : IDisposable
     public SerieHistorico Serie(string sensor, long de, long ate, int pontos = 600)
     {
         int c = Indice(sensor);
-        if (c < 0) throw new ErroSetupHub($"Sensor \"{sensor}\" não tem histórico. Sensores: {string.Join(", ", Canais)}.");
+        if (c < 0) throw new ErroSetupHub($"Sensor \"{sensor}\" não tem histórico. Sensores: {string.Join(", ", canais)}.");
         pontos = Math.Clamp(pontos, 10, 5000);
         long agora = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         de = Math.Max(de, agora - Minutos * 60L); ate = Math.Min(ate, agora);
@@ -172,9 +183,9 @@ sealed class Historico : IDisposable
         long agora = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         bool porSegundo = de >= agora - Segundos + 60;
         var br = CultureInfo.GetCultureInfo("pt-BR");
-        var series = Canais.Select(c => Serie(c, de, ate, porSegundo ? (int)Math.Min(5000, ate - de + 1) : (int)Math.Min(5000, (ate - de) / 60 + 1))).ToList();
+        var series = canais.Select(c => Serie(c, de, ate, porSegundo ? (int)Math.Min(5000, ate - de + 1) : (int)Math.Min(5000, (ate - de) / 60 + 1))).ToList();
         var sb = new StringBuilder();
-        sb.Append("hora;").AppendLine(string.Join(';', Canais));
+        sb.Append("hora;").AppendLine(string.Join(';', canais));
         int linhas = series.Max(s => s.Valores.Length);
         for (int i = 0; i < linhas; i++)
         {

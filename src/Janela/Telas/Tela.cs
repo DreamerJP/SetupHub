@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -37,8 +38,40 @@ abstract class Tela
     protected List<string> VentoinhasLigadas()
     {
         var ids = Est?.Ventoinhas.Where(v => v.Conectada).Select(v => v.Id).ToList();
-        return ids is { Count: > 0 } ? ids : Padroes.Ventoinhas.Select(v => v.Id).ToList();
+        return ids is { Count: > 0 } ? ids : Fx?.Placa.Ventoinhas.Select(v => v.Id).ToList() ?? new();
     }
+
+    protected string NomeVentoinha(string id) =>
+        Cfg?.Ventoinhas.Saidas.FirstOrDefault(s => s.Id == id)?.Nome ?? Fx?.Placa.Ventoinhas.FirstOrDefault(v => v.Id == id)?.Nome ?? id;
+
+    protected Faixa? ControleVentoinhas => Fx?.Campos.GetValueOrDefault("ventoinhas.placa");
+    protected bool NiveisVentoinhas => ControleVentoinhas?.Disponivel == true || Fx?.Campos.GetValueOrDefault("ventoinhas.gpu.velocidade")?.Disponivel == true;
+
+    // Devolve se os ajustes da área somem.
+    protected static bool SoLeitura(TextBlock nota, Faixa? ajustes)
+    {
+        bool some = ajustes is { Disponivel: false };
+        nota.Text = some ? $"Só leitura: {ajustes!.Motivo}." : "";
+        nota.Visibility = some ? Visibility.Visible : Visibility.Collapsed;
+        return some;
+    }
+
+    // Sem marca registrada, sem o fabricante na frente e sem o que a tela já mostra à parte (núcleos, frequência).
+    protected static string NomeCurto(string nome)
+    {
+        var s = Regex.Replace(nome, @"\((R|TM)\)|®|™", "", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"^\s*(\d+th Gen\s+)?(AMD|Intel|NVIDIA)\s+", "", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"\s+(\d+-Core Processor|CPU @ .*|Processor)$", "", RegexOptions.IgnoreCase);
+        return Regex.Replace(s, @"\s{2,}", " ").Trim();
+    }
+
+    protected bool QuadroExiste(string tipo) => tipo switch
+    {
+        "fluxoDeAr" => Cfg?.Aparencia.FluxoDeAr is not null,
+        "modoProcessador" => Fx?.Campos.GetValueOrDefault("processador.ajustes") is not { Disponivel: false },
+        "luz" => Fx is null || Fx.Placa.Luz is not null,
+        _ => true,
+    };
     protected static Paleta P => K.P;
     protected abstract string Id { get; }
     readonly List<Action> aoConfig = new();
@@ -135,7 +168,6 @@ abstract class Tela
     public string Titulo { get; private set; } = "";
     public Func<string>? Subtitulo { get; private set; }
 
-    // Título e subtítulo aparecem na barra fixa do alto da janela, junto dos perfis.
     protected void Cabecalho(string titulo, Func<string>? sub = null) { Titulo = titulo; Subtitulo = sub; }
 
     // A escolha fica lembrada por seção; "completo" diz como a tela abre.
@@ -171,8 +203,10 @@ abstract class Tela
     // Falha numa tela não derruba a janela.
     public void EstadoSeguro(Estado e)
     {
-        try { Estado(e); } catch (Exception x) { App.Registrar(x); }
+        try { Estado(e); } catch (Exception x) { RegistroJanela.Erro($"Tela {Id}: atualização das leituras", x); }
     }
     protected static Brush CorCpu(double? t) => P.CalorCpu(t, App.Lig.Config);
     protected static Brush CorGpu(double? quente) => P.CalorGpu(quente, App.Lig.Config);
+    // Placa que não informa o ponto mais quente mostra a do núcleo.
+    protected static string NotaGpu(LeituraGpu g) => g.TempQuente is not null ? "ponto mais quente" : "núcleo";
 }

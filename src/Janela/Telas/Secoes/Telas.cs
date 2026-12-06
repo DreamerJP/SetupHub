@@ -27,6 +27,9 @@ sealed class Telas : Tela
     Botao zerar = null!;
     StackPanel corpoCor = null!;
     TextBlock semCor = null!;
+    Border cartaoCor = null!;
+    Grid gradeAjustes = null!;
+    bool ComDriver => Fx?.AjustesDeVideo == true;
 
     static readonly (string Chave, string Nome, string Desc)[] Chaves =
     {
@@ -57,7 +60,8 @@ sealed class Telas : Tela
     {
         Cabecalho("Telas", () => { int n = Fx?.Telas.Count ?? 0; return n == 1 ? "1 tela ligada" : $"{n} telas ligadas"; });
         cartoesTelas = new StackPanel();
-        var g = K.Grade("1* 1.4*", 12, MontarImagem(), MontarCor());
+        cartaoCor = MontarCor();
+        var g = gradeAjustes = K.Grade("1* 1.4*", 12, MontarImagem(), cartaoCor);
         foreach (UIElement x in g.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
         var raiz = K.Col(12, cartoesTelas, g);
         raiz.Margin = new Thickness(20, 12, 20, 20);
@@ -70,7 +74,7 @@ sealed class Telas : Tela
         var telas = Fx?.Telas ?? new();
         if (telas.Count == 0)
         {
-            cartoesTelas.Children.Add(K.Cartao(K.Nota(Fx?.AdlxDisponivel == false ? "Driver da AMD sem resposta. Ajustes de tela indisponíveis." : "Lendo as telas pelo driver da AMD…")));
+            cartoesTelas.Children.Add(K.Cartao(K.Nota("Lendo as telas…")));
             return;
         }
         if (telaId is null || telas.All(t => t.Id != telaId)) telaId = telas[0].Id;
@@ -86,10 +90,9 @@ sealed class Telas : Tela
             var ajuste = Ajuste(Cfg, t.Id);
             var lida = lidas.FirstOrDefault(x => x.Id == t.Id);
             bool? fs = ajuste?.FreeSync ?? lida?.FreeSync;
-            var grade = K.Grade("74 * 150 150 150", 18, icone, nome,
-                Dado("Resolução", $"{t.Largura} × {t.Altura}"),
-                Dado("Atualização", $"{K.N(ajuste?.Hz ?? t.Hz)} Hz"),
-                Dado("FreeSync", !t.Suporta.Contains("freesync") ? "não aceita" : fs is null ? "–" : fs.Value ? "ligado" : "desligado"));
+            var dados = new List<UIElement> { icone, nome, Dado("Resolução", $"{t.Largura} × {t.Altura}"), Dado("Atualização", $"{K.N(ajuste?.Hz ?? t.Hz)} Hz") };
+            if (ComDriver) dados.Add(Dado("FreeSync", !t.Suporta.Contains("freesync") ? "não aceita" : fs is null ? "–" : fs.Value ? "ligado" : "desligado"));
+            var grade = K.Grade(ComDriver ? "74 * 150 150 150" : "74 * 150 150", 18, dados.ToArray());
             grade.VerticalAlignment = VerticalAlignment.Center;
             var cartao = K.Cartao(grade, new Thickness(16, 14, 16, 14));
             cartao.Margin = new Thickness(0, 0, 0, i < telas.Count - 1 ? 12 : 0);
@@ -292,7 +295,7 @@ sealed class Telas : Tela
             lidas.Clear(); lidas.AddRange(l);
             Atualizar();
         }
-        catch (Exception x) { App.Registrar(x); }
+        catch (Exception x) { RegistroJanela.Erro("Tela Telas: leitura das telas", x); }
     }
 
     void Atualizar()
@@ -332,6 +335,9 @@ sealed class Telas : Tela
         formato.Opcoes(Aceitas(Formatos, info?.Formatos), a?.FormatoPixel ?? lida?.FormatoPixel);
 
         bool temCor = S("cor");
+        cartaoCor.Visibility = V(ComDriver);
+        gradeAjustes.ColumnDefinitions[1].Width = new GridLength(ComDriver ? 12 : 0);
+        gradeAjustes.ColumnDefinitions[2].Width = ComDriver ? new GridLength(1.4, GridUnitType.Star) : new GridLength(0);
         corpoCor.Visibility = zerar.Visibility = V(temCor);
         semCor.Visibility = V(!temCor && info is not null);
         foreach (var (chave, nome, padrao, un) in Cores)

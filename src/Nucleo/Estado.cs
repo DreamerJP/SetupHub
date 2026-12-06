@@ -95,7 +95,7 @@ public sealed class LeituraVentoinha
     public string Id { get; set; } = "";
     public string Nome { get; set; } = "";
     public double? Rpm { get; set; }
-    // Difere de Alvo enquanto o chip sobe 2% por segundo nas de gabinete.
+    // Difere de Alvo enquanto o chip ainda vai chegando ao valor pedido.
     public double? Porcentagem { get; set; }
     public double? Alvo { get; set; }
     public string Modo { get; set; } = "bios";
@@ -144,6 +144,8 @@ public sealed class Faixa
 
 public sealed class Faixas
 {
+    public PecasPc Pecas { get; set; } = new();
+    public Placa Placa { get; set; } = new();
     public Dictionary<string, Faixa> Campos { get; set; } = new();
     // processador, placaDeVideo, graficos, telas.
     public List<string> AreasLidas { get; set; } = new();
@@ -152,7 +154,9 @@ public sealed class Faixas
     public InfoGpu? Gpu { get; set; }
     public int Nucleos { get; set; }
     public bool RivaTuner { get; set; }
-    public bool AdlxDisponivel { get; set; }
+    public bool AjustesDeVideo { get; set; }
+    // Programa de luz do fabricante da placa, que desfaz a luz do SetupHub; nulo quando o SetupHub não controla a luz.
+    public string? ProgramaDeLuz { get; set; }
 }
 
 public sealed class InfoTela
@@ -183,11 +187,7 @@ public sealed class InfoGpu
 public sealed class EstadoMaquina
 {
     public Dictionary<string, Calibracao> Calibracao { get; set; } = new();
-    public Dictionary<string, string> CurvasBios { get; set; } = new();
-    public Dictionary<string, string> CurvasGravadas { get; set; } = new();
-    public int? ModoBios { get; set; }
-    public Dictionary<string, int> ManualBios { get; set; } = new();
-    public bool Assumido { get; set; }
+    public GuardaVentoinhas Ventoinhas { get; set; } = new();
     public ConfigProcessador? ProcessadorConfirmado { get; set; }
     public ConfigPlacaDeVideo? GpuConfirmada { get; set; }
     public ConfigProcessador? ProcessadorPendente { get; set; }
@@ -199,11 +199,21 @@ public sealed class EstadoMaquina
     public long PartidaWindows { get; set; }
     public ConfigProcessador? ProcessadorPartida { get; set; }
     public List<int?> CoPartida { get; set; } = new();
-    // Valor "início:rodando" de antes de o SetupHub parar o serviço, por exemplo "2:1".
-    public Dictionary<string, string> ServicosLuzMsi { get; set; } = new();
+    // Serviços do programa de luz do fabricante, com o valor "início:rodando" de antes de o SetupHub pará-los, por exemplo "2:1".
+    // Nome no arquivo fixo: instalações existentes gravaram com ele, e a remoção precisa achar o que religar.
+    [System.Text.Json.Serialization.JsonPropertyName("servicosLuzMsi")]
+    public Dictionary<string, string> ServicosLuz { get; set; } = new();
     public List<ResultadoCo> Assistente { get; set; } = new();
     public List<Atualizacao> Atualizacoes { get; set; } = new();
     public long AtualizacoesEm { get; set; }
+}
+
+// Em texto e com chaves do próprio chip: só ele sabe ler; o serviço guarda para devolver à BIOS depois de uma queda.
+public sealed class GuardaVentoinhas
+{
+    public bool Assumido { get; set; }
+    public Dictionary<string, string> Bios { get; set; } = new();
+    public Dictionary<string, string> Marca { get; set; } = new();
 }
 
 public sealed class Calibracao

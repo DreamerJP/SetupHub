@@ -344,7 +344,7 @@ public sealed class Interprete
                     var e = Ler<Estado>(d);
                     var g = e.Gpu;
                     o.WriteLine($"{g.Nome}: {T(g.Temp)}, ponto quente {T(g.TempQuente)}, memória {T(g.TempMemoria)}, {Formato.W(g.ConsumoTotal ?? g.Consumo)}, {Formato.Mhz(g.Clock)}, memória {Formato.Mhz(g.ClockMemoria)}, uso {Formato.Pct(g.Uso)}, {Formato.N(g.VramUsada, 1)} de {Formato.N(g.VramTotal, 1)} GB");
-                    if (f.Gpu is not null) o.WriteLine($"Driver {f.Gpu.Driver}; {(f.Gpu.DeFabrica ? "nos ajustes de fábrica" : "com ajustes")}");
+                    if (f.Gpu is not null) o.WriteLine(f.AjustesDeVideo ? $"Driver {f.Gpu.Driver}; {(f.Gpu.DeFabrica ? "nos ajustes de fábrica" : "com ajustes")}" : $"Driver {f.Gpu.Driver}");
                     Campos(f, "placaDeVideo.", c.PlacaDeVideo);
                 });
             }
@@ -517,8 +517,11 @@ public sealed class Interprete
                 return 0;
             }
             case "sensores":
-                foreach (var s in Padroes.SensoresHistorico) o.WriteLine(s);
+            {
+                var f = Ler<Faixas>(await Pedir("faixas"));
+                foreach (var s in Padroes.CanaisHistorico(f.Placa)) o.WriteLine(s);
                 return 0;
+            }
             case "ventoinhas": return await Ler(new() { "ventoinhas" });
             case "saidas":
             case "saídas": return await Ler(new() { "luz" });

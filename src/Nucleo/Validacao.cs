@@ -30,9 +30,9 @@ public static partial class Validacao
             Travada("graficos", "Ajustes gráficos", x => x.Jogos.Global, p => p.Graficos);
             Travada("telas", "Telas", x => x.Telas, p => null);
         }
-        Ventoinhas(c.Ventoinhas, m, e, "");
+        Ventoinhas(c.Ventoinhas, f.Placa, m, e, "");
         foreach (var k in c.NiveisVentoinhas.Keys) if (!Padroes.Niveis.Contains(k)) e.Add($"Ventoinhas: nível guardado \"{k}\" não existe.");
-        Luz(c.Luz, c.Luz.Planos, e, "");
+        Luz(c.Luz, f.Placa, c.Luz.Planos, e, "");
         Processador(SemTravados(c.Processador, f, "processador", anterior?.Processador ?? c.Processador), f, e, "");
         PlacaDeVideo(SemTravados(c.PlacaDeVideo, f, "placaDeVideo", anterior?.PlacaDeVideo ?? c.PlacaDeVideo), f, e, "");
         Graficos(SemTravados(c.Jogos.Global, f, "graficos", anterior?.Jogos.Global ?? c.Jogos.Global), f, e, "jogos.global");
@@ -57,8 +57,8 @@ public static partial class Validacao
             if (string.IsNullOrWhiteSpace(p.Nome)) { e.Add("Há um perfil sem nome."); continue; }
             if (!nomes.Add(p.Nome)) e.Add($"Há dois perfis com o nome \"{p.Nome}\".");
             var pre = $"Perfil \"{p.Nome}\": ";
-            if (p.Ventoinhas is not null) Ventoinhas(p.Ventoinhas, m, e, pre);
-            if (p.Luz is not null) Luz(p.Luz, c.Luz.Planos.Concat(p.Luz.Planos).ToList(), e, pre);
+            if (p.Ventoinhas is not null) Ventoinhas(p.Ventoinhas, f.Placa, m, e, pre);
+            if (p.Luz is not null) Luz(p.Luz, f.Placa, c.Luz.Planos.Concat(p.Luz.Planos).ToList(), e, pre);
             if (p.Processador is not null)
             {
                 var pr = SemTravados(p.Processador, f, "processador");
@@ -85,27 +85,50 @@ public static partial class Validacao
         return e;
     }
 
+    // Na partida o arquivo é conferido antes da leitura do hardware: depois dela, valor que a faixa lida não aceita aparece aqui, por área.
+    public static List<string> ForaDasFaixas(Config c, Faixas f)
+    {
+        var areas = new List<string>();
+        var e = new List<string>();
+        ConfigProcessador Pronto(ConfigProcessador p)
+        {
+            var x = SemTravados(p, f, "processador");
+            if (x.Ppt < 0) x.Ppt = Padroes.Ppt(f, x.Ppt);
+            if (x.Ppt < 0) x.Ppt = null;
+            return x;
+        }
+        Processador(Pronto(c.Processador), f, e, "");
+        foreach (var p in c.Perfis) if (p.Processador is { } pr) Processador(Pronto(pr), f, e, "");
+        foreach (var j in c.Jogos.Lista) if (j.Processador is { } jp) Processador(Pronto(jp), f, e, "");
+        if (e.Count > 0) areas.Add("processador");
+        e.Clear();
+        PlacaDeVideo(SemTravados(c.PlacaDeVideo, f, "placaDeVideo"), f, e, "");
+        foreach (var p in c.Perfis) if (p.PlacaDeVideo is { } g) PlacaDeVideo(SemTravados(g, f, "placaDeVideo"), f, e, "");
+        if (e.Count > 0) areas.Add("placaDeVideo");
+        return areas;
+    }
+
     public static readonly string[] AreasPerfil = { "ventoinhas", "processador", "placaDeVideo", "luz", "energia", "graficos", "sobreposicao" };
 
-    static void Ventoinhas(ConfigVentoinhas v, EstadoMaquina m, List<string> e, string pre)
+    static void Ventoinhas(ConfigVentoinhas v, Placa placa, EstadoMaquina m, List<string> e, string pre)
     {
         var ids = new HashSet<string>();
         foreach (var s in v.Saidas)
         {
             var nome = string.IsNullOrEmpty(s.Nome) ? s.Id : s.Nome;
-            if (!Padroes.Ventoinhas.Any(x => x.Id == s.Id)) { e.Add(pre + $"ventoinha \"{s.Id}\" não existe nesta placa."); continue; }
+            if (!placa.Ventoinhas.Any(x => x.Id == s.Id)) { e.Add(pre + $"ventoinha \"{s.Id}\" não existe nesta placa."); continue; }
             if (!ids.Add(s.Id)) e.Add(pre + $"ventoinha \"{nome}\" aparece duas vezes.");
-            bool cpu = s.Id == "cpu";
+            bool nuncaPara = Padroes.NuncaPara(s.Id);
             m.Calibracao.TryGetValue(s.Id, out var cal);
-            int minimo = cpu ? Padroes.MinimoCpu(cal) : 0;
+            int minimo = Padroes.Minimo(s.Id, cal);
             // O valor fixo é conferido mesmo fora do modo fixo: guardado errado, viraria problema ao trocar de modo.
-            if (s.Fixo < minimo || s.Fixo > 100) e.Add(pre + $"{nome} em {s.Fixo}%: aceito de {minimo}% a 100%" + (cpu ? " (a do processador nunca para)." : "."));
+            if (s.Fixo < minimo || s.Fixo > 100) e.Add(pre + $"{nome} em {s.Fixo}%: aceito de {minimo}% a 100%" + (nuncaPara ? " (a do processador e a bomba nunca param)." : "."));
             switch (s.Modo)
             {
                 case "bios": break;
                 case "fixo": break;
                 case "curva":
-                    Curva(s.Curva, nome, pre, e, minimo, cpu ? Padroes.CriticaCpu : null, 2, 16);
+                    Curva(s.Curva, nome, pre, e, minimo, nuncaPara ? Padroes.CriticaCpu : null, 2, 16);
                     if (s.Fontes.Count == 0) e.Add(pre + $"{nome}: escolha ao menos uma fonte de temperatura.");
                     foreach (var fo in s.Fontes) if (!FontesTemperatura.Contains(fo)) e.Add(pre + $"{nome}: fonte \"{fo}\" não existe ({string.Join(", ", FontesTemperatura)}).");
                     if (s.Combinar is not ("maior" or "media")) e.Add(pre + $"{nome}: combinar \"{s.Combinar}\" não existe (maior ou media).");
@@ -113,7 +136,7 @@ public static partial class Validacao
                     if (s.Histerese < 0 || s.Histerese > 10) e.Add(pre + $"{nome}: histerese de {s.Histerese} °C, aceito de 0 a 10 °C.");
                     if (s.PararAbaixo is int pa)
                     {
-                        if (cpu) e.Add(pre + "a ventoinha do processador nunca para: parada abaixo de uma temperatura não é aceita nela.");
+                        if (nuncaPara) e.Add(pre + $"{nome} nunca para: parada abaixo de uma temperatura não é aceita nela.");
                         else if (pa < 20 || pa > 60) e.Add(pre + $"{nome}: parada abaixo de {pa} °C, aceito de 20 a 60 °C.");
                     }
                     break;
@@ -127,8 +150,8 @@ public static partial class Validacao
         {
             if (string.IsNullOrWhiteSpace(g.Nome)) e.Add(pre + "há um grupo sem nome.");
             foreach (var i in g.Itens)
-                if (g.Tipo == "ventoinhas" && !Padroes.Ventoinhas.Any(x => x.Id == i) && i != "gpu") e.Add(pre + $"grupo \"{g.Nome}\": ventoinha \"{i}\" não existe.");
-                else if (g.Tipo == "luz" && !Padroes.SaidasLuz.Any(x => x.Id == i)) e.Add(pre + $"grupo \"{g.Nome}\": saída de luz \"{i}\" não existe.");
+                if (g.Tipo == "ventoinhas" && !placa.Ventoinhas.Any(x => x.Id == i) && i != "gpu") e.Add(pre + $"grupo \"{g.Nome}\": ventoinha \"{i}\" não existe.");
+                else if (g.Tipo == "luz" && !placa.SaidasLuz.Any(x => x.Id == i)) e.Add(pre + $"grupo \"{g.Nome}\": saída de luz \"{i}\" não existe.");
         }
         if (v.Noite.Ligado)
         {
@@ -159,11 +182,11 @@ public static partial class Validacao
     public static IReadOnlyList<string> EfeitosLuz => TiposLuz;
 
     // biblioteca: planos que o nome do plano ativo pode usar (no perfil, os da máquina mais os que o perfil trouxer).
-    static void Luz(ConfigLuz l, List<PlanoLuz> biblioteca, List<string> e, string pre)
+    static void Luz(ConfigLuz l, Placa placa, List<PlanoLuz> biblioteca, List<string> e, string pre)
     {
         foreach (var s in l.Saidas)
         {
-            if (!Padroes.SaidasLuz.Any(x => x.Id == s.Id)) { e.Add(pre + $"saída de luz \"{s.Id}\" não existe nesta placa."); continue; }
+            if (!placa.SaidasLuz.Any(x => x.Id == s.Id)) { e.Add(pre + $"saída de luz \"{s.Id}\" não existe nesta placa."); continue; }
             if (s.Leds < 1 || s.Leds > 180) e.Add(pre + $"{s.Nome}: {s.Leds} LEDs, aceito de 1 a 180.");
             if (s.Plano is not null && s.Plano != "personalizado" && !biblioteca.Any(p => p.Nome == s.Plano)) e.Add(pre + $"{s.Nome}: o plano \"{s.Plano}\" não existe.");
             Efeito(s.Efeito, $"{s.Nome}", pre, e);
@@ -176,7 +199,7 @@ public static partial class Validacao
             Efeito(p.Efeito, $"plano \"{p.Nome}\"", pre, e);
             foreach (var (id, ef) in p.PorSaida)
             {
-                if (!Padroes.SaidasLuz.Any(x => x.Id == id)) e.Add(pre + $"plano \"{p.Nome}\": saída \"{id}\" não existe.");
+                if (!placa.SaidasLuz.Any(x => x.Id == id)) e.Add(pre + $"plano \"{p.Nome}\": saída \"{id}\" não existe.");
                 Efeito(ef, $"plano \"{p.Nome}\", {id}", pre, e);
             }
         }
@@ -319,7 +342,7 @@ public static partial class Validacao
         {
             var info = f.Telas.FirstOrDefault(x => x.Id == d.Id);
             var pre = $"Tela \"{(d.Nome.Length > 0 ? d.Nome : d.Id)}\": ";
-            if (info is null) { if (f.AdlxDisponivel) e.Add(pre + "não encontrada."); continue; }
+            if (info is null) { if (f.AjustesDeVideo) e.Add(pre + "não encontrada."); continue; }
             void Sup(object? v, string chave, string nome) { if (v is not null && !info.Suporta.Contains(chave)) e.Add(pre + $"{nome} não é aceito por esta tela."); }
             Sup(d.FreeSync, "freesync", "FreeSync");
             Sup(d.Vsr, "vsr", "Resolução virtual");

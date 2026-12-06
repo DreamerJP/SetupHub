@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -23,17 +25,22 @@ sealed class Sistema : Tela
     Chave soDif = null!;
     StackPanel linhas = null!;
     Botao lerBios = null!, procurar = null!;
-    TextBlock servico = null!, driver = null!, msi = null!;
-    Border linhaMsi = null!;
+    Border cartaoOpcoes = null!;
+    bool LeBios => Fx?.Campos.GetValueOrDefault("sistema.bios")?.Disponivel == true;
+    TextBlock servico = null!, driver = null!, nomeProgramaLuz = null!;
+    Border linhaProgramaLuz = null!;
     Chave comWindows = null!, numerosBandeja = null!, semIcone = null!;
+    Botao relatorio = null!;
 
     protected override FrameworkElement Montar()
     {
-        Cabecalho("Sistema", () => info is { Placa.Length: > 0 } ? info.Placa.Replace("Micro-Star International Co., Ltd.", "MSI").Trim() + ", só leitura" : "só leitura");
+        Cabecalho("Sistema", () => Fx?.Placa.Nome is { Length: > 0 } nome ? nome + ", só leitura" : "só leitura");
         var esquerda = K.Col(12, MontarPrograma(), MontarChave(), MontarAtualizacoes(), MontarMemoria());
         var linha = new Fluxo { EsticarAltura = false };
         linha.Children.Add(Fluxo.Item(esquerda, 340, 1));
-        linha.Children.Add(Fluxo.Item(MontarOpcoes(), 480, 2));
+        cartaoOpcoes = MontarOpcoes();
+        cartaoOpcoes.Visibility = LeBios ? Visibility.Visible : Visibility.Collapsed;
+        linha.Children.Add(Fluxo.Item(cartaoOpcoes, 480, 2));
         linha.Margin = new Thickness(20, 12, 20, 20);
         return linha;
     }
@@ -59,7 +66,7 @@ sealed class Sistema : Tela
     void PintarChave()
     {
         chaveBios.Children.Clear();
-        var avisos = BiosAvisos.Lista(info?.OpcoesBios ?? new());
+        var avisos = BiosAvisos.Lista(info?.OpcoesBios ?? new(), Fx?.Pecas ?? new());
         cartaoBios.Visibility = avisos.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var a in avisos)
         {
@@ -78,6 +85,7 @@ sealed class Sistema : Tela
         foreach (var b in new[] { procurar, pagina }) ((TextBlock)b.Child).Foreground = P.Texto;
         var botoes = K.Iguais(2, 8, new UIElement[] { procurar, pagina });
         botoes.Margin = new Thickness(0, 4, 0, 0);
+        botoes.Visibility = App.Agente.PaginaAtualizacoes is null ? Visibility.Collapsed : Visibility.Visible;
         return K.Cartao(K.Col(8, K.Titulo("Atualizações da placa"), Par("BIOS instalada", biosInstalada), linhaNova, botoes));
     }
 
@@ -96,8 +104,7 @@ sealed class Sistema : Tela
 
     void AbrirPagina()
     {
-        var placa = Agente.Atualizacoes.PlacaMsi();
-        var url = placa is null ? "https://www.msi.com/support" : $"https://www.msi.com/Motherboard/{placa}/support";
+        if (App.Agente.PaginaAtualizacoes is not { } url) return;
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception x) { App.Janela?.Aviso("Não foi possível abrir o navegador: " + x.Message, true); }
     }
@@ -207,8 +214,9 @@ sealed class Sistema : Tela
 
     Border MontarPrograma()
     {
-        servico = K.T("–", 14, P.Secundario); driver = K.T("–", 14, P.Secundario); msi = K.T("instalado, pode ser removido", 14, P.Morno);
-        msi.ToolTip = "Conflita com a iluminação do SetupHub; o serviço de luz do MSI Center é encerrado a cada minuto.";
+        servico = K.T("–", 14, P.Secundario); driver = K.T("–", 14, P.Secundario);
+        var situacaoLuz = K.T("instalado, pode ser removido", 14, P.Morno);
+        situacaoLuz.ToolTip = "Desfaz a luz do SetupHub; os serviços de luz dele são parados a cada minuto.";
         comWindows = new Chave();
         comWindows.Mudou += ComWindows;
         numerosBandeja = new Chave();
@@ -222,20 +230,47 @@ sealed class Sistema : Tela
             var g = K.Grade("* auto", 10, rotulo, valor); g.VerticalAlignment = VerticalAlignment.Center;
             return new Border { MinHeight = 30, Child = g };
         }
-        linhaMsi = Linha(K.T("MSI Center"), msi);
+        nomeProgramaLuz = K.T("");
+        linhaProgramaLuz = Linha(nomeProgramaLuz, situacaoLuz);
+        relatorio = Botao.Contorno("Salvar", () => _ = SalvarRelatorio());
+        relatorio.Width = 96;
         return K.Cartao(K.Col(8, K.Titulo(Produto.Nome),
             Linha(Rotulo("Serviço em segundo plano", "controle de ventoinhas e luz com a janela fechada"), servico),
             Linha(K.T("Ventoinhas"), driver),
-            linhaMsi,
+            linhaProgramaLuz,
             Linha(Rotulo("Abrir com o Windows", "inicia minimizado na bandeja"), comWindows),
             Linha(Rotulo("Temperaturas na barra de tarefas", "processador e placa de vídeo ao lado do relógio"), numerosBandeja),
-            Linha(Rotulo("Esconder o ícone do SetupHub", "acesso pelo ícone de temperatura"), semIcone)));
+            Linha(Rotulo("Esconder o ícone do SetupHub", "acesso pelo ícone de temperatura"), semIcone),
+            Linha(Rotulo("Relatório para suporte", "registros e erros, na Área de Trabalho"), relatorio)));
+    }
+
+    // A janela grava o arquivo: o serviço roda em outra conta e não escolhe pasta do usuário.
+    async Task SalvarRelatorio()
+    {
+        relatorio.IsEnabled = false;
+        try
+        {
+            var r = await App.Lig.Pedir("registro.relatorio", null, 60000);
+            if (!r.Ok || Json.Ler<string>(r.Dados) is not { } conteudo) { App.Janela?.Aviso("Relatório não gerado: " + (r.Erro ?? "o serviço não respondeu."), true); return; }
+            var arquivo = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{Produto.Nome}-relatorio-{DateTime.Now:yyyyMMdd-HHmm}.zip");
+            await File.WriteAllBytesAsync(arquivo, Convert.FromBase64String(conteudo));
+            var errosJanela = Path.Combine(Caminhos.Usuario, "erros.txt");
+            if (File.Exists(errosJanela))
+                using (var zip = ZipFile.Open(arquivo, ZipArchiveMode.Update)) zip.CreateEntryFromFile(errosJanela, "erros-janela.txt");
+            App.Janela?.Aviso($"Relatório salvo na Área de Trabalho: {Path.GetFileName(arquivo)}.");
+        }
+        catch (Exception e)
+        {
+            RegistroJanela.Erro("Salvar relatório", e);
+            App.Janela?.Aviso("Relatório não gerado: " + e.Message, true);
+        }
+        finally { relatorio.IsEnabled = true; }
     }
 
     void ComWindows(bool on) => _ = Gravar(c => c.Aparencia.AbrirComWindows = on,
         on ? "O SetupHub inicia com o Windows, minimizado na bandeja." : "O SetupHub não inicia mais com o Windows. O serviço mantém ventoinhas e luz; placa de vídeo, telas e sobreposição aguardam a abertura da janela.");
 
-    static bool MsiCenterInstalado()
+    static bool Instalado(string programa)
     {
         foreach (var raiz in new[] { Registry.LocalMachine, Registry.CurrentUser })
             foreach (var caminho in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
@@ -247,7 +282,7 @@ sealed class Sistema : Tela
                     foreach (var n in k.GetSubKeyNames())
                     {
                         using var s = k.OpenSubKey(n);
-                        if (s?.GetValue("DisplayName") is string d && d.StartsWith("MSI Center", StringComparison.OrdinalIgnoreCase)) return true;
+                        if (s?.GetValue("DisplayName") is string d && d.StartsWith(programa, StringComparison.OrdinalIgnoreCase)) return true;
                     }
                 }
                 catch { }
@@ -255,7 +290,7 @@ sealed class Sistema : Tela
         return false;
     }
 
-    bool? msiInstalado;
+    bool? programaLuzInstalado;
 
     void PintarPrograma()
     {
@@ -265,8 +300,10 @@ sealed class Sistema : Tela
         driver.Text = Est is null ? "–" : semControle is null ? "controladas pelo SetupHub" : "sem acesso, controle pela BIOS";
         driver.Foreground = semControle is null ? P.Secundario : P.Morno;
         driver.ToolTip = semControle;
-        msiInstalado ??= MsiCenterInstalado();
-        linhaMsi.Visibility = msiInstalado.Value ? Visibility.Visible : Visibility.Collapsed;
+        var programaLuz = Fx?.ProgramaDeLuz;
+        programaLuzInstalado ??= programaLuz is not null && Instalado(programaLuz);
+        nomeProgramaLuz.Text = programaLuz ?? "";
+        linhaProgramaLuz.Visibility = programaLuzInstalado.Value ? Visibility.Visible : Visibility.Collapsed;
         comWindows.Ligada = Cfg?.Aparencia.AbrirComWindows ?? true;
         numerosBandeja.Ligada = Cfg?.Aparencia.TemperaturasNaBandeja ?? true;
         semIcone.Ligada = Cfg?.Aparencia.EsconderIconeBandeja ?? false;
@@ -295,11 +332,18 @@ sealed class Sistema : Tela
     public override async void Mostrada()
     {
         base.Mostrada();
-        msiInstalado = null;
-        try { await Ler(); } catch (Exception x) { App.Registrar(x); }
+        programaLuzInstalado = null;
+        try { await Ler(); } catch (Exception x) { RegistroJanela.Erro("Tela Sistema: leitura", x); }
     }
 
     int ciclos;
+    public override void NovasFaixas(Faixas f)
+    {
+        cartaoOpcoes.Visibility = LeBios ? Visibility.Visible : Visibility.Collapsed;
+        programaLuzInstalado = null;
+        PintarPrograma();
+    }
+
     public override void Estado(Estado e)
     {
         if (ciclos++ % 5 == 0) PintarPrograma();

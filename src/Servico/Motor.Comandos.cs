@@ -158,7 +158,7 @@ sealed partial class Motor
             {
                 var n = Copia(); var nome = S(a, "nome");
                 var p = n.Perfis.FirstOrDefault(x => x.Nome == nome) ?? throw new ErroSetupHub($"O perfil \"{nome}\" não existe.");
-                var fabrica = Padroes.Fabrica(p) ?? throw new ErroSetupHub($"\"{p.Nome}\" é um perfil personalizado, sem valores de fábrica.");
+                var fabrica = Padroes.Fabrica(p, Controlaveis()) ?? throw new ErroSetupHub($"\"{p.Nome}\" é um perfil personalizado, sem valores de fábrica.");
                 Padroes.AjustarAoHardware(new Config { Perfis = new() { fabrica } }, faixas);
                 GuardaPerfil.Restaurar(p, fabrica);
                 return Ok(await Trocar(n.PerfilAtivo == p.Nome ? ComPerfil(n, p) : n, "perfil restaurado", guardarNoPerfil: false));
@@ -283,12 +283,14 @@ sealed partial class Motor
             case "processador.assistente":
             {
                 if (!cpu.Disponivel) throw new ErroSetupHub("Processador: " + cpu.Motivo);
+                if (faixas.Campos.GetValueOrDefault("processador.coTodos") is not { Disponivel: true } faixaCo)
+                    throw new ErroSetupHub("Curve Optimizer travado: " + (faixas.Campos.GetValueOrDefault("processador.coTodos")?.Motivo ?? "a faixa ainda não foi lida do processador") + ".");
                 var nucleos = Lista(a, "nucleos").Select(int.Parse).ToList();
                 if (nucleos.Count == 0) nucleos = Enumerable.Range(0, Math.Max(1, cpu.Nucleos)).ToList();
                 int piso = I(a, "piso") ?? -30, seg = I(a, "segundos") ?? 120;
                 IniciarTarefa("Assistente de Curve Optimizer", async (prog, ct) =>
                 {
-                    var res = await estabilidade.Assistente(nucleos, piso, seg, prog, ct);
+                    var res = await estabilidade.Assistente(nucleos, piso, (int)faixaCo.Min, seg, prog, ct);
                     maquina.Assistente.AddRange(res);
                     var finais = res.Where(r => r.Estavel).GroupBy(r => r.Nucleo).Select(g => g.Last()).ToList();
                     var n = Copia();
@@ -343,6 +345,11 @@ sealed partial class Motor
             case "tarefa.cancelar":
                 tarefaCts?.Cancel();
                 return Ok();
+            case "registro.erro":
+                Registro.ErroDaJanela(S(a, "area") ?? "", S(a, "mensagem") ?? "", S(a, "detalhe") ?? "", I(a, "vezes") ?? 1);
+                return Ok();
+            case "registro.relatorio":
+                return Ok(Convert.ToBase64String(Relatorio.Montar()));
             case "sair":
                 Registro.Info("Sair pedido pela " + (S(a, "origem") ?? "linha de comando") + ".");
                 // Sem avisar a janela, ela religaria o serviço logo depois de "Sair".

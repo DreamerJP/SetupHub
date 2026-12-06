@@ -13,5 +13,6 @@
     <PackageReference Include="System.Diagnostics.EventLog" Version="10.0.0" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
     <InternalsVisibleTo Include="SetupHub.Testes" />
+    <EmbeddedResource Include="Placas\*.json" LogicalName="Placas.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

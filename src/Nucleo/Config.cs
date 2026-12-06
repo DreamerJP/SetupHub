@@ -353,8 +353,28 @@ public sealed class ConfigAparencia
     public bool EsconderIconeBandeja { get; set; }
     public List<CartaoInicio> Inicio { get; set; } = new();
     public Dictionary<string, string> ModoSecao { get; set; } = new();
-    // "x,y" no quadro de 480 por 380 do desenho do fluxo de ar.
-    public Dictionary<string, string> PosicaoFluxo { get; set; } = new();
+    // Depende do gabinete, não da placa: sem desenho o quadro do fluxo de ar não aparece.
+    public FluxoDeAr? FluxoDeAr { get; set; }
+}
+
+// Quadro de 480 por 380: posição e raio de cada ventoinha e as linhas de ar que cada uma move.
+public sealed class FluxoDeAr
+{
+    public Dictionary<string, PosicaoVentoinha> Ventoinhas { get; set; } = new();
+    public List<LinhaDeAr> Linhas { get; set; } = new();
+}
+
+public sealed class PosicaoVentoinha
+{
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Raio { get; set; }
+}
+
+public sealed class LinhaDeAr
+{
+    public string Caminho { get; set; } = "";
+    public List<string> Ventoinhas { get; set; } = new();
 }
 
 public sealed class CartaoInicio

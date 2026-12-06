@@ -9,7 +9,7 @@ static class AcoesVentoinhas
     // Força com o PC parado: a primeira de gabinete do nível guardado, a 50 °C.
     public static string Repouso(Config? c, string nivel)
     {
-        var s = c?.NiveisVentoinhas.GetValueOrDefault(nivel)?.Saidas.FirstOrDefault(x => x.Id.StartsWith("sys") && x.Modo != "bios");
+        var s = c?.NiveisVentoinhas.GetValueOrDefault(nivel)?.Saidas.FirstOrDefault(x => x.Id is not ("cpu" or "bomba") && x.Modo != "bios");
         if (s is null) return nivel == "maximo" ? "100% sempre" : Texto(Curvas.Avaliar(Padroes.CurvaNivel(nivel, false), 50));
         return s.Modo == "fixo" ? (s.Fixo == 0 ? "sempre paradas" : $"{s.Fixo}% sempre") : Texto(Curvas.Avaliar(s.Curva, 50));
         static string Texto(double p) => p < 0.5 ? "parada automática" : $"{p:0}% em repouso";

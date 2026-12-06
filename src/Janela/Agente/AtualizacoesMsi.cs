@@ -6,27 +6,17 @@ using Microsoft.Web.WebView2.Core;
 namespace SetupHub.Janela.Agente;
 
 // O site da MSI recusa programas comuns: a consulta vai pelo motor do Edge numa janela invisível.
-static class Atualizacoes
+sealed class AtualizacoesMsi : IFonteAtualizacoes
 {
-    // Nome da placa no site da MSI, tirado do Windows: "B850 GAMING PLUS WIFI (MS-7E56)" vira "B850-GAMING-PLUS-WIFI".
-    public static string? PlacaMsi()
-    {
-        try
-        {
-            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
-            if (k?.GetValue("BaseBoardManufacturer")?.ToString()?.Contains("Micro-Star", StringComparison.OrdinalIgnoreCase) != true) return null;
-            var placa = k.GetValue("BaseBoardProduct")?.ToString() ?? "";
-            int p = placa.IndexOf('(');
-            if (p > 0) placa = placa[..p];
-            placa = placa.Trim().Replace(' ', '-');
-            return placa.Length > 0 ? placa : null;
-        }
-        catch { return null; }
-    }
+    // O site usa o modelo com hífens no lugar dos espaços.
+    readonly string placa;
 
-    public static async Task<List<Atualizacao>> Buscar(IntPtr janela, string biosInstalada, string dataBios)
+    public AtualizacoesMsi(Peca placaMae) { placa = placaMae.Modelo.Replace(' ', '-'); }
+
+    public string Pagina => $"https://www.msi.com/Motherboard/{placa}/support";
+
+    public async Task<List<Atualizacao>> Buscar(IntPtr janela, string biosInstalada, string dataBios)
     {
-        var placa = PlacaMsi() ?? throw new ErroSetupHub("Placa-mãe não identificada como MSI: a busca usa o site da MSI.");
         var pasta = Path.Combine(Caminhos.Usuario, "navegador");
         Directory.CreateDirectory(pasta);
         var env = await CoreWebView2Environment.CreateAsync(null, pasta);
@@ -90,7 +80,8 @@ static class Atualizacoes
                     if (tipo == "bios" && instalada != default) a.Nova = d.Date > instalada.Date;
                     a.Data = d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
                 }
-                // O site chama a BIOS pelo arquivo (7E56v1AA3); o Windows, pela versão (1.AA3, e 1.A90 para o arquivo 7E56v1A9).
+                // O site chama a BIOS pelo arquivo (código da placa, "v" e a versão: XXXXv1AB3); o Windows, pela versão (1.AB3).
+                // Versão de dois caracteres ganha zero no fim: XXXXv1A9 é a 1.A90.
                 if (tipo == "bios" && a.Versao.IndexOf('v') is int iv and > 0 && a.Versao.Length > iv + 2)
                 {
                     var resto = a.Versao[(iv + 2)..];

@@ -15,7 +15,7 @@ sealed class ModoProcessador
     {
         var P = K.P;
         var lista = new StackPanel();
-        foreach (var (id, nome, desc) in new[] { ("eco", "Eco", "Menor temperatura e ruído"), ("padrao", "Padrão", "Limites de fábrica"), ("maximo", "Máximo", "PBO no limite da placa-mãe") })
+        foreach (var (id, nome, desc) in new[] { ("eco", "Eco", "Menor temperatura e ruído"), ("padrao", "Padrão", "Limites de fábrica"), ("maximo", "Máximo", "Consumo no limite da placa-mãe") })
         {
             var tn = K.T(nome, 14, P.Texto, FontWeights.SemiBold);
             var tl = K.T("", 17, P.Texto, FontWeights.Normal, P.Numero);
@@ -35,7 +35,7 @@ sealed class ModoProcessador
     {
         var f = App.Lig.Faixas?.Campos.GetValueOrDefault("processador.ppt");
         if (f is not { Disponivel: true }) { App.Janela?.Aviso("Limite de consumo travado: " + (f?.Motivo ?? "faixa não lida do processador"), true); return; }
-        int? ppt = modo switch { "eco" => Padroes.Eco(f), "maximo" => (int)f.Max, _ => null };
+        int? ppt = modo switch { "eco" => Padroes.Eco(App.Lig.Faixas), "maximo" => (int)f.Max, _ => null };
         await Tela.Gravar(c => { c.Processador.Ppt = ppt; c.Processador.Tdc = null; c.Processador.Edc = null; }, modo == "padrao" ? "Processador nos limites de fábrica." : $"Limite de consumo em {ppt} W.");
     }
 
@@ -43,8 +43,9 @@ sealed class ModoProcessador
     {
         var P = K.P;
         var f = App.Lig.Faixas?.Campos.GetValueOrDefault("processador.ppt");
-        var ativo = Padroes.ModoPpt(App.Lig.Config?.Processador.Ppt, f);
+        var ativo = Padroes.ModoPpt(App.Lig.Config?.Processador.Ppt, App.Lig.Faixas);
         bool lida = f is { Disponivel: true };
+        var eco = Padroes.Eco(App.Lig.Faixas);
         foreach (var (id, b, tn, tl, td) in modos)
         {
             bool on = id == ativo;
@@ -52,11 +53,16 @@ sealed class ModoProcessador
             tn.Foreground = tl.Foreground = on ? P.TextoSelecao : P.Texto; td.Foreground = on ? P.SubSel : P.Apagado;
             tl.Text = id switch
             {
-                "eco" => lida ? $"{Padroes.Eco(f!)} W" : "",
+                "eco" => eco is int w ? $"{w} W" : "",
                 "padrao" => f?.Padrao is double pd ? $"{pd:0} W" : "",
                 _ => lida ? $"até {f!.Max:0} W" : "",
             };
-            b.IsEnabled = lida;
+            b.IsEnabled = id switch
+            {
+                "eco" => eco is not null,
+                "maximo" => lida && f!.Max > (f.Padrao ?? f.Max),
+                _ => lida,
+            };
         }
     }
 }

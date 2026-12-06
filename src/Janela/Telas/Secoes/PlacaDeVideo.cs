@@ -12,6 +12,7 @@ sealed class PlacaDeVideo : Tela
     protected override string Id => "placaDeVideo";
     Medidor medidor = null!;
     Run quente = null!;
+    TextBlock notaQuente = null!;
     readonly Dictionary<string, (Run v, Run refer, Barra b)> leituras = new();
     IconeVentoinha fan = null!;
     TextBlock fanTxt = null!;
@@ -30,6 +31,8 @@ sealed class PlacaDeVideo : Tela
     Grid gradePontos = null!;
     TextBlock assistTxt = null!;
     Botao assistBotao = null!;
+    Fluxo ajustes = null!;
+    TextBlock soLeitura = null!;
 
     static readonly (string Campo, string Nome, string Un)[] Campos =
     {
@@ -39,23 +42,28 @@ sealed class PlacaDeVideo : Tela
 
     protected override FrameworkElement Montar()
     {
-        Cabecalho("Placa de vídeo", () => Fx?.Gpu is { } g ? $"{Inicio.Simplificar(g.Nome)}, {Math.Round(g.VramMb / 1024.0):0} GB" : "");
+        Cabecalho("Placa de vídeo", () => Fx?.Gpu is { } g ? $"{NomeCurto(g.Nome)}, {Math.Round(g.VramMb / 1024.0):0} GB" : "");
         var agora = MontarAgora();
         var desempenho = MontarDesempenho();
         var direita = K.Col(12, MontarVentoinhas(), MontarAssistente());
-        var linha = new Fluxo();
-        linha.Children.Add(Fluxo.Item(desempenho, 520, 3));
-        linha.Children.Add(Fluxo.Item(direita, 320, 2));
-        linha.EsticarAltura = false;
-        var raiz = K.Col(12, agora, linha);
+        ajustes = new Fluxo();
+        ajustes.Children.Add(Fluxo.Item(desempenho, 520, 3));
+        ajustes.Children.Add(Fluxo.Item(direita, 320, 2));
+        ajustes.EsticarAltura = false;
+        soLeitura = K.Nota("");
+        var raiz = K.Col(12, agora, ajustes, soLeitura);
         raiz.Margin = new Thickness(20, 12, 20, 20);
+        MostrarAjustes();
         return raiz;
     }
 
+    void MostrarAjustes() =>
+        ajustes.Visibility = SoLeitura(soLeitura, Fx?.Campos.GetValueOrDefault("placaDeVideo.ajustes")) ? Visibility.Collapsed : Visibility.Visible;
+
     Border MontarAgora()
     {
-        medidor = new Medidor(P.Gpu) { Width = 132, Height = 124 };
-        var med = K.Mostrador(medidor, 44, P.Gpu, out quente, out _, "ponto quente");
+        medidor = new Medidor(P.Gpu) { Width = 148, Height = 139 };
+        var med = K.Mostrador(medidor, 44, P.Gpu, out quente, out notaQuente, "");
         var grade = new Fluxo { Espaco = 22, EsticarAltura = false, VerticalAlignment = VerticalAlignment.Center };
         foreach (var (id, nome) in new[] { ("nucleo", "Núcleo"), ("consumo", "Consumo da placa"), ("clock", "Clock"), ("vram", "Memória de vídeo"), ("memoria", "Memória") })
         {
@@ -70,9 +78,8 @@ sealed class PlacaDeVideo : Tela
         fan = new IconeVentoinha(40);
         fanTxt = K.T("–", 22, P.Texto, FontWeights.SemiBold, P.Numero);
         var caixaFan = new Border { Background = P.Poco, CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 10, 12, 10), Child = K.Grade("40 auto", 10, fan, K.Col(0, K.T("Ventoinhas", 12.5, P.Apagado), fanTxt)), VerticalAlignment = VerticalAlignment.Center };
-        // A linha estica cada item à altura do mostrador; as leituras e as ventoinhas ficam centradas nela.
         var f = new Fluxo { Espaco = 22 };
-        f.Children.Add(Fluxo.Item(med, 132, 0));
+        f.Children.Add(Fluxo.Item(med, 148, 0));
         f.Children.Add(Fluxo.Item(grade, 520, 1));
         f.Children.Add(Fluxo.Item(caixaFan, 170, 0));
         return K.Cartao(f);
@@ -105,7 +112,7 @@ sealed class PlacaDeVideo : Tela
         aplicar.IsEnabled = false;
         var voltar = Botao.Contorno("Voltar ao padrão de fábrica", () => _ = Fazer("placaDeVideo.padrao", null, "Placa de vídeo restaurada aos ajustes de fábrica."), 36);
         ((TextBlock)voltar.Child).Foreground = P.Texto;
-        var rodape = new Border { BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0), Child = K.Grade("200 200 *", 10, aplicar, voltar, K.Nota("Se o Adrenalin também alterar estes ajustes, prevalece a última gravação.")) };
+        var rodape = new Border { BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0), Child = K.Grade("200 200 *", 10, aplicar, voltar, K.Nota("Se o programa do fabricante da placa também alterar estes ajustes, prevalece a última gravação.")) };
         return K.Cartao(K.Col(10, K.Grade("* auto", 10, K.Titulo("Desempenho"), modo), camposPainel, rodape));
     }
 
@@ -253,13 +260,14 @@ sealed class PlacaDeVideo : Tela
         curva.Mostrar(pts ?? Padroes.CurvaGpu("equilibrado"), Est?.Gpu.TempMaisQuente, P.Gpu);
     }
 
-    public override void NovasFaixas(Faixas f) => Atualizar();
+    public override void NovasFaixas(Faixas f) { MostrarAjustes(); Atualizar(); }
 
     public override void Estado(Estado e)
     {
         var g = e.Gpu;
-        var cor = CorGpu(g.TempQuente);
-        quente.Text = g.TempQuente is double q ? $"{q:0}°" : "–"; quente.Foreground = cor;
+        var cor = CorGpu(g.TempMaisQuente);
+        quente.Text = g.TempMaisQuente is double q ? $"{q:0}°" : "–"; quente.Foreground = cor;
+        notaQuente.Text = NotaGpu(g);
         medidor.Valor(null, cor);
         var lim = ConsumoMaximoGpu;
         var clockMaximo = ClockMaximoGpu;

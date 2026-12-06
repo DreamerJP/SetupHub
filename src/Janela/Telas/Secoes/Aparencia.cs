@@ -64,11 +64,13 @@ sealed class Aparencia : Tela
     {
         var nomes = Padroes.Quadros.ToDictionary(x => x.Tipo, x => x.Nome);
         var lista = c.Aparencia.Inicio;
+        var mostrar = Enumerable.Range(0, lista.Count).Where(i => QuadroExiste(lista[i].Tipo)).ToList();
         quadros.Children.Clear();
-        for (int i = 0; i < lista.Count; i++)
+        for (int k = 0; k < mostrar.Count; k++)
         {
-            var quadro = lista[i];
-            int indice = i;
+            int indice = mostrar[k];
+            var quadro = lista[indice];
+            int posicao = k;
             var nome = K.T(nomes.GetValueOrDefault(quadro.Tipo, quadro.Tipo), 14, quadro.Visivel ? P.Texto : P.Tenue);
             var chave = new Chave(quadro.Visivel);
             chave.Mudou += ligado => _ = Mudar(x => x[indice].Visivel = ligado);
@@ -88,8 +90,12 @@ sealed class Aparencia : Tela
                 botao.FundoNormal = Brushes.Transparent;
                 botao.Background = Brushes.Transparent;
                 botao.FundoSobre = P.Poco;
-                botao.IsEnabled = indice + passo >= 0 && indice + passo < lista.Count;
-                botao.Clique += (_, _) => _ = Mudar(x => (x[indice], x[indice + passo]) = (x[indice + passo], x[indice]));
+                botao.IsEnabled = posicao + passo >= 0 && posicao + passo < mostrar.Count;
+                if (botao.IsEnabled)
+                {
+                    int alvo = mostrar[posicao + passo];
+                    botao.Clique += (_, _) => _ = Mudar(x => (x[indice], x[alvo]) = (x[alvo], x[indice]));
+                }
                 return botao;
             }
             var grade = K.Grade("* 40 32 32", 8, nome, chave, Seta("M2 8l4-4 4 4", -1, "Subir"), Seta("M2 4l4 4 4-4", 1, "Descer"));
@@ -105,6 +111,8 @@ sealed class Aparencia : Tela
     }
 
     Task<bool> Mudar(Action<List<CartaoInicio>> mudar) => Gravar(c => mudar(c.Aparencia.Inicio));
+
+    public override void NovasFaixas(Faixas f) { if (Cfg is { } c) PintarQuadros(c); }
 
     protected override void Config(Config c)
     {

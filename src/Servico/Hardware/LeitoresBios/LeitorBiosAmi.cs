@@ -1,20 +1,23 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using SetupHub.Nucleo;
-using Microsoft.Win32;
 
-namespace SetupHub.Servico.Hardware;
+namespace SetupHub.Servico.Hardware.LeitoresBios;
 
 // Só leitura: a ferramenta da AMI exporta as opções da BIOS para texto; nada é gravado nela.
-static partial class Bios
+sealed partial class LeitorBiosAmi : ILeitorBios
 {
-    public static string? Ferramenta()
+    readonly PecasPc pecas;
+
+    public LeitorBiosAmi(PecasPc pecas) { this.pecas = pecas; }
+
+    static string? Ferramenta()
     {
         var copia = Path.Combine(Caminhos.Kits, "scewin", "SCEWIN_64.exe");
         return File.Exists(copia) ? copia : null;
     }
 
-    public static async Task<List<OpcaoBios>> Ler(CancellationToken ct = default)
+    public async Task<List<OpcaoBios>> Ler(CancellationToken ct = default)
     {
         var exe = Ferramenta() ?? throw new ErroSetupHub("A cópia da ferramenta de leitura da BIOS não está na pasta do SetupHub (reinstale o SetupHub).");
         var tmp = Path.Combine(Caminhos.Dados, "bios_tmp.txt");
@@ -32,7 +35,7 @@ static partial class Bios
         return Interpretar(await File.ReadAllLinesAsync(Caminhos.Bios, ct));
     }
 
-    public static List<OpcaoBios> Interpretar(string[] linhas)
+    public List<OpcaoBios> Interpretar(string[] linhas)
     {
         var r = new List<OpcaoBios>();
         OpcaoBios? atual = null;
@@ -44,7 +47,7 @@ static partial class Bios
             if (l.StartsWith("Setup Question"))
             {
                 atual = new OpcaoBios { Nome = Depois(l) };
-                atual.Interfere = BiosAvisos.Afeta(atual.Nome);
+                atual.Interfere = BiosAvisos.Afeta(atual.Nome, pecas);
                 r.Add(atual);
                 emOpcoes = false;
                 continue;
@@ -105,38 +108,4 @@ static partial class Bios
     }
 
     [GeneratedRegex(@"^\[[0-9A-Fa-f]+\]")] private static partial Regex OpcaoRegex();
-
-    public static void Basico(InfoSistema s)
-    {
-        try
-        {
-            using var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
-            s.Placa = $"{k?.GetValue("BaseBoardManufacturer")} {k?.GetValue("BaseBoardProduct")}".Trim();
-            s.Bios = k?.GetValue("BIOSVersion")?.ToString() ?? "";
-            s.BiosData = k?.GetValue("BIOSReleaseDate")?.ToString() ?? "";
-            // O Windows guarda a data no formato americano (mês/dia/ano).
-            if (DateTime.TryParseExact(s.BiosData, "MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d))
-                s.BiosData = d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
-        }
-        catch { }
-        try
-        {
-            using var w = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-            s.Windows = $"{w?.GetValue("ProductName")} {w?.GetValue("DisplayVersion")} ({w?.GetValue("CurrentBuild")}.{w?.GetValue("UBR")})";
-            if (int.TryParse(w?.GetValue("CurrentBuild")?.ToString(), out var b) && b >= 22000) s.Windows = s.Windows.Replace("Windows 10", "Windows 11");
-        }
-        catch { }
-        try
-        {
-            var mods = new LibreHardwareMonitor.Hardware.SMBios().MemoryDevices.Where(m => m.Size > 0).ToList();
-            if (mods.Count > 0)
-            {
-                s.MemoriaModulos = string.Join(", ", mods.GroupBy(m => (m.Size, Fab: m.ManufacturerName?.Trim(), Peca: m.PartNumber?.Trim()))
-                    .Select(g => $"{g.Count()} × {g.Key.Size / 1024} GB {g.Key.Fab} {g.Key.Peca}".Trim()));
-                var v = mods.Max(m => m.ConfiguredSpeed);
-                if (v > 0 && s.MemoriaPerfil.Length == 0) s.MemoriaPerfil = $"{v} MT/s";
-            }
-        }
-        catch { }
-    }
 }

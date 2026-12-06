@@ -1,0 +1,27 @@
+{
+  "nome": "MSI B850 GAMING PLUS WIFI",
+  "fabricante": "Msi",
+  "modelo": "B850 GAMING PLUS WIFI",
+  "chip": "NCT6687D",
+  "ventoinhas": [
+    { "id": "cpu", "nome": "Fan CPU", "conector": "CPU_FAN1", "saida": 0 },
+    { "id": "bomba", "nome": "Bomba", "conector": "PUMP_SYS_FAN1", "saida": 1 },
+    { "id": "sys1", "nome": "Fan 1", "conector": "SYS_FAN1", "saida": 10 },
+    { "id": "sys2", "nome": "Fan 2", "conector": "SYS_FAN2", "saida": 11 },
+    { "id": "sys3", "nome": "Fan 3", "conector": "SYS_FAN3", "saida": 12 },
+    { "id": "sys4", "nome": "Fan 4", "conector": "SYS_FAN4", "saida": 13 },
+    { "id": "ez", "nome": "EZ Conn", "conector": "EZ_CONN", "saida": 3 }
+  ],
+  "temperaturas": { "sistema": "System", "vrm": "VRM MOS", "chipset": "PCH", "soquete": "CPU Socket" },
+  "luz": {
+    "controlador": "msi-serie-800",
+    "usb": "vid_0db0&pid_0076",
+    "saidas": [
+      { "id": "jrgb1", "nome": "JRGB 1", "tipo": "rgb", "area": 9, "leds": 1 },
+      { "id": "jargb1", "nome": "JARGB 1", "tipo": "argb", "area": 0, "porta": 0, "leds": 30 },
+      { "id": "jargb2", "nome": "JARGB 2", "tipo": "argb", "area": 1, "porta": 1, "leds": 30 },
+      { "id": "jargb3", "nome": "JARGB 3", "tipo": "argb", "area": 2, "porta": 2, "leds": 30 },
+      { "id": "ezconn", "nome": "EZ Conn", "tipo": "combinado", "area": 3, "porta": 3, "leds": 30 }
+    ]
+  }
+}

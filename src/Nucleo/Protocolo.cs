@@ -23,6 +23,20 @@ public sealed class ErroSetupHub : Exception
     public ErroSetupHub(string mensagem) : base(mensagem) { }
 }
 
+// Um por erro distinto: a repetição só soma vezes, para o arquivo servir de diagnóstico em PC sem acesso direto.
+public sealed class ErroRegistrado
+{
+    // serviço ou janela.
+    public string Origem { get; set; } = "";
+    public string Area { get; set; } = "";
+    public string Mensagem { get; set; } = "";
+    public string Detalhe { get; set; } = "";
+    public string Versao { get; set; } = "";
+    public int Vezes { get; set; }
+    public DateTime Primeira { get; set; }
+    public DateTime Ultima { get; set; }
+}
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = false,
     NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals, ReadCommentHandling = JsonCommentHandling.Skip,
     AllowTrailingCommas = true, UseStringEnumConverter = true)]
@@ -31,6 +45,7 @@ public sealed class ErroSetupHub : Exception
 [JsonSerializable(typeof(Estado))]
 [JsonSerializable(typeof(EstadoMaquina))]
 [JsonSerializable(typeof(Faixas))]
+[JsonSerializable(typeof(Placa))]
 [JsonSerializable(typeof(InfoSistema))]
 [JsonSerializable(typeof(Tarefa))]
 [JsonSerializable(typeof(List<Atualizacao>))]
@@ -73,6 +88,7 @@ public sealed class ErroSetupHub : Exception
 [JsonSerializable(typeof(List<ResultadoCo>))]
 [JsonSerializable(typeof(ConfigWindows))]
 [JsonSerializable(typeof(List<ProcessoInfo>))]
+[JsonSerializable(typeof(List<ErroRegistrado>))]
 public partial class SetupHubJson : JsonSerializerContext
 {
     static SetupHubJson? arquivo;

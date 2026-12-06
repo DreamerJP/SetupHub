@@ -38,19 +38,9 @@ sealed class App : Application
         iniciarEscondido = bandeja;
         this.sinal = sinal;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        DispatcherUnhandledException += (_, e) => { Registrar(e.Exception); e.Handled = true; };
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Registrar(e.ExceptionObject as Exception);
-        TaskScheduler.UnobservedTaskException += (_, e) => { Registrar(e.Exception); e.SetObserved(); };
-    }
-
-    public static void Registrar(Exception? e)
-    {
-        try
-        {
-            Directory.CreateDirectory(Caminhos.Usuario);
-            File.AppendAllText(Path.Combine(Caminhos.Usuario, "erros.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {e}\n\n");
-        }
-        catch { }
+        DispatcherUnhandledException += (_, e) => { RegistroJanela.Erro("Falha não tratada na janela", e.Exception); e.Handled = true; };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => RegistroJanela.Fatal(e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => { RegistroJanela.Erro("Falha não tratada em segundo plano", e.Exception); e.SetObserved(); };
     }
 
     public static void Interface(Action a) => Atual.Dispatcher.BeginInvoke(a);

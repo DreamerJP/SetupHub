@@ -1,9 +1,10 @@
 using System.Runtime.InteropServices;
+using SetupHub.Nucleo;
 
-namespace SetupHub.Nucleo;
+namespace SetupHub.Janela.Agente.PlacasDeVideo;
 
-// Chama direto a tabela de funções de cada interface do ADLX, sem biblioteca intermediária.
-public sealed unsafe class Adlx : IDisposable
+// Kit ADLX do driver da AMD: chama direto a tabela de funções de cada interface, sem biblioteca intermediária.
+sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
 {
     [DllImport("kernel32", CharSet = CharSet.Ansi)] static extern IntPtr LoadLibraryA(string f);
     [DllImport("kernel32", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m, string n);
@@ -105,7 +106,7 @@ public sealed unsafe class Adlx : IDisposable
                 return string.IsNullOrEmpty(pacote) ? driver ?? "" : $"{pacote} ({driver})";
             }
         }
-        catch { }
+        catch (Exception e) { RegistroJanela.Erro("Versão do driver da placa de vídeo", e); }
         return "";
     }
 
@@ -194,11 +195,11 @@ public sealed unsafe class Adlx : IDisposable
         {
             if (!Aberto)
             {
-                foreach (var k in new[] { "clockMin", "clockMax", "tensao", "limiteEnergia", "clockMemoria", "memoriaRapida" })
-                    f.Campos["placaDeVideo." + k] = new Nucleo.Faixa { Disponivel = false, Motivo = Motivo ?? "o kit ADLX não abriu" };
+                IPlacaDeVideo.Marcar(f, Motivo ?? "o kit ADLX não abriu");
                 return;
             }
-            f.AdlxDisponivel = true;
+            f.AjustesDeVideo = true;
+            f.Campos["placaDeVideo.ajustes"] = new Nucleo.Faixa();
             var info = new InfoGpu { Nome = NomeGpu, Driver = Driver, VramMb = VramMb, DeFabrica = BoolDe(tuning, 4, gpu) };
             const string semGpu = "o driver não informou esta faixa";
             Por(f, "placaDeVideo.clockMin", gfx != IntPtr.Zero ? Rng(gfx, 3) : null, Int(gfx, 4), gfxVersao == 21 ? Int(gfx, 12) : null, "MHz", semGpu);

@@ -22,9 +22,12 @@ sealed partial class Motor
         {
             foreach (var (k, v) in fg.Campos) faixas.Campos[k] = v;
             foreach (var a in fg.AreasLidas) if (!faixas.AreasLidas.Contains(a)) faixas.AreasLidas.Add(a);
-            faixas.Telas = fg.Telas; faixas.Gpu = fg.Gpu; faixas.AdlxDisponivel = fg.AdlxDisponivel; faixas.RivaTuner = fg.RivaTuner;
+            faixas.Telas = fg.Telas; faixas.Gpu = fg.Gpu ?? faixas.Gpu; faixas.AjustesDeVideo = fg.AjustesDeVideo; faixas.RivaTuner = fg.RivaTuner;
+            Registro.Info(fg.AjustesDeVideo ? $"Placa de vídeo com ajustes pelo driver; {fg.Telas.Count} tela(s); RivaTuner {(fg.RivaTuner ? "instalado" : "ausente")}."
+                : $"Placa de vídeo só em leitura: {fg.Campos.GetValueOrDefault("placaDeVideo.ajustes")?.Motivo ?? "sem motivo informado"}; {fg.Telas.Count} tela(s); RivaTuner {(fg.RivaTuner ? "instalado" : "ausente")}.");
             SalvarFaixas();
             ConferirHardware();
+            DescartarForaDasFaixas();
             lock (trava)
             {
                 var antes = Json.Texto(config);
@@ -52,7 +55,7 @@ sealed partial class Motor
         Registro.Info("Janela do SetupHub fechou: placa de vídeo e telas ficam como estão.");
     }
 
-    // A leitura do ADLX tem prioridade; sem a janela vale a biblioteca de sensores.
+    // A leitura do driver, feita pela janela, tem prioridade; sem a janela vale a biblioteca de sensores.
     void MesclarGpu(Estado e)
     {
         var g = gpuAgente;

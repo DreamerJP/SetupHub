@@ -7,12 +7,17 @@ static class AcoesLuz
 {
     public static readonly string[] CoresIniciais = { "#FF0000", "#00FF00", "#0000FF", "#FFFFFF" };
 
-    public static string Tipo(string id) => id switch
+    static string? TipoDa(string id) => App.Lig.Faixas?.Placa.SaidasLuz.FirstOrDefault(s => s.Id == id)?.Tipo;
+
+    public static string Tipo(string id) => TipoDa(id) switch
     {
-        "jrgb1" => "fita de 12 V, uma cor por vez",
-        "ezconn" => "conector combinado",
-        _ => "fita endereçável de 5 V",
+        "rgb" => "fita de 12 V, uma cor por vez",
+        "argb" => "fita endereçável de 5 V",
+        "combinado" => "conector combinado",
+        _ => "",
     };
+
+    public static bool UmaCor(string id) => TipoDa(id) == "rgb";
 
     public static string PlanoDa(Config c, string id)
     {
