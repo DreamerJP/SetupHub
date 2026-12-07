@@ -154,7 +154,9 @@ sealed class Jogos : Tela
         colLimite = Coluna("Limite de quadros", vagaGrade);
         vagaCab.Width = 170; vagaCab.VerticalAlignment = VerticalAlignment.Top;
         var ou = K.T("ou", 13, P.Apagado); ou.VerticalAlignment = VerticalAlignment.Top; ou.Margin = new Thickness(0, 8, 0, 0);
-        linhaTodos = K.Col(6, K.T("Limite de quadros", 12.5, P.Apagado), K.Grade("auto auto auto", 12, vagaAtalhos, ou, vagaCab));
+        ou.Margin = new Thickness(12, 8, 12, 0);
+        var atalhosECampo = new WrapPanel { Children = { vagaAtalhos, new StackPanel { Orientation = Orientation.Horizontal, Children = { ou, vagaCab } } } };
+        linhaTodos = K.Col(6, K.T("Limite de quadros", 12.5, P.Apagado), atalhosECampo);
         notaLimite = K.Nota("");
         gradeAbrir = K.Iguais(4, 12, new[] { colPerfil, colVentoinhas, colLuz, colLimite });
         tituloAbrir.VerticalAlignment = VerticalAlignment.Center;
@@ -205,8 +207,10 @@ sealed class Jogos : Tela
 
     UIElement MontarMeio()
     {
-        var g = K.Grade("1.5* 1*", 12, K.Col(12, MontarAmd(), MontarWindows()), MontarSobreposicao());
-        foreach (UIElement x in g.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
+        // 500 e 360: as menores larguras em que os rótulos dos dois quadros não quebram; abaixo disso o segundo vai para a linha seguinte.
+        var g = new Fluxo { EsticarAltura = false };
+        g.Children.Add(Fluxo.Item(K.Col(12, MontarAmd(), MontarWindows()), 500, 1.5));
+        g.Children.Add(Fluxo.Item(MontarSobreposicao(), 360, 1));
         return g;
     }
 

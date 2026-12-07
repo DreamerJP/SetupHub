@@ -94,7 +94,11 @@ sealed class Ventoinhas : Tela
             return;
         }
         MontarDiagrama();
-        hostMeio.Child = K.Grade("540 *", 12, cartaoAr, direita);
+        // 520: a menor largura em que as colunas da tabela não cortam; abaixo disso ajustes e tabela vão para a linha seguinte.
+        var meio = new Fluxo();
+        meio.Children.Add(Fluxo.Item(cartaoAr, 540, 0));
+        meio.Children.Add(Fluxo.Item(direita, 520, 1));
+        hostMeio.Child = meio;
     }
 
     string idsDiagrama = "", desenhoDiagrama = "";

@@ -346,14 +346,7 @@ sealed partial class Motor
     {
         var texto = Json.Texto(c, true);
         ultimoTextoConfig = texto;
-        Escrever(Caminhos.Config, texto);
-    }
-
-    static void Escrever(string caminho, string texto)
-    {
-        var tmp = caminho + ".tmp";
-        File.WriteAllText(tmp, texto, new System.Text.UTF8Encoding(false));
-        File.Move(tmp, caminho, true);
+        ArquivoInteiro.Gravar(Caminhos.Config, texto);
     }
 
     // Arquivo inválido é recusado sem mudar nada.
@@ -430,7 +423,7 @@ sealed partial class Motor
 
     static void Salvar<T>(string caminho, T valor)
     {
-        try { Escrever(caminho, Json.Texto(valor, true)); } catch (Exception e) { Registro.Erro("Gravar " + Path.GetFileName(caminho), e); }
+        try { ArquivoInteiro.Gravar(caminho, Json.Texto(valor, true)); } catch (Exception e) { Registro.Erro("Gravar " + Path.GetFileName(caminho), e); }
     }
 
     string? ultimoTextoMaquina;
@@ -442,7 +435,7 @@ sealed partial class Motor
         {
             var texto = Json.Texto(maquina, true);
             if (texto == ultimoTextoMaquina) return;
-            try { Escrever(Caminhos.EstadoMaquina, texto); ultimoTextoMaquina = texto; }
+            try { ArquivoInteiro.Gravar(Caminhos.EstadoMaquina, texto); ultimoTextoMaquina = texto; }
             catch (Exception e) { Registro.Erro("Gravar " + Path.GetFileName(Caminhos.EstadoMaquina), e); }
         }
     }

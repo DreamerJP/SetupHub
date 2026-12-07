@@ -118,7 +118,7 @@ static class Instalador
             m.AbrirPainelNoProximoLogin = !abrirPainel;
             configuracaoNovaIniciada = true;
             PararLuzDoFabricante(m, pecas.PlacaMae);
-            File.WriteAllText(Caminhos.EstadoMaquina, Json.Texto(m, true));
+            ArquivoInteiro.Gravar(Caminhos.EstadoMaquina, Json.Texto(m, true));
             ProtegerDados(sid);
 
             Servico(sid);
@@ -361,16 +361,7 @@ static class Instalador
     static void GravarTrocaPendente(Troca troca, bool concluida = false)
     {
         Directory.CreateDirectory(Caminhos.Dados);
-        var temporario = ArquivoTroca + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporario, JsonSerializer.Serialize(new TrocaPendente { Nova = troca.Nova, Anterior = troca.Anterior, Concluida = concluida }, JsonInstalador.Default.TrocaPendente));
-            File.Move(temporario, ArquivoTroca, true);
-        }
-        finally
-        {
-            try { File.Delete(temporario); } catch { }
-        }
+        ArquivoInteiro.Gravar(ArquivoTroca, JsonSerializer.Serialize(new TrocaPendente { Nova = troca.Nova, Anterior = troca.Anterior, Concluida = concluida }, JsonInstalador.Default.TrocaPendente));
     }
 
     static void RemoverTrocaPendente()

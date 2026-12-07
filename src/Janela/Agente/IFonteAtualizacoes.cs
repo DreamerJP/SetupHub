@@ -13,7 +13,7 @@ static class FonteAtualizacoesPorFabricante
     public static IFonteAtualizacoes? Para(Peca placaMae) => placaMae.Fabricante switch
     {
         Fabricante.Msi when placaMae.Modelo.Length > 0 => new AtualizacoesMsi(placaMae),
-        Fabricante.Asus => null,
+        Fabricante.Asus when placaMae.Modelo.Length > 0 => new AtualizacoesAsus(placaMae),
         Fabricante.Gigabyte => null,
         Fabricante.AsRock => null,
         _ => null,

@@ -27,7 +27,8 @@ sealed class Processador : Tela
     Botao assistBotao = null!;
     // Rascunho do modo completo: só vai para o processador ao clicar em Aplicar.
     ConfigProcessador rascunho = new();
-    readonly List<(string campo, CampoNum c, TextBlock rot)> campos = new();
+    readonly List<(string campo, CampoNum c, TextBlock rot, UIElement linha)> campos = new();
+    UIElement cartaoLim = null!, cartaoCo = null!, linhaX3d = null!;
     readonly List<CampoNum> coCampos = new();
     ContentControl coGrade = null!;
     Run coFaixa = null!;
@@ -79,7 +80,8 @@ sealed class Processador : Tela
     void MostrarAjustes()
     {
         var v = SoLeitura(soLeitura, Fx?.Campos.GetValueOrDefault("processador.ajustes")) ? Visibility.Collapsed : Visibility.Visible;
-        modo.Cartao.Visibility = linhaModo.Visibility = corpo.Visibility = v;
+        linhaModo.Visibility = corpo.Visibility = v;
+        modo.Cartao.Visibility = v == Visibility.Visible && ModoProcessador.TemEscolha(Fx) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     UIElement Leitura(string rotulo, out Run valor, out TextBlock t, string unidade)
@@ -160,14 +162,14 @@ sealed class Processador : Tela
             c.Confirmou += v => Mudar(nomeCampo, v);
             var linha = K.Grade("* 76 30", 8, K.Col(0, titulo, rot), c, K.T(un, 12.5, P.Apagado));
             linha.MinHeight = 34; linha.Margin = new Thickness(0, 8, 0, 0);
-            campos.Add((campo, c, rot));
+            campos.Add((campo, c, rot, linha));
             lim.Children.Add(linha);
         }
         pbo = new Chave();
         pbo.Mudou += on => { rascunho.PboEscala = on; Atualizar(); };
         linhaPbo = K.LinhaAjuste(K.Col(0, K.T("Escala do PBO"), K.T("mantém o clock alto por mais tempo", 12, P.Apagado)), pbo, 40, 44);
         aviso = K.Nota("Campos com borda clara diferem do padrão.");
-        var cartaoLim = K.Cartao(K.Col(8, K.Titulo("Limites do PBO"), lim, linhaPbo, aviso));
+        cartaoLim = K.Cartao(K.Col(8, K.Titulo("Limites do PBO"), lim, linhaPbo, aviso));
 
         coGrade = new ContentControl();
         coTodos = new CampoNum(null, "", 76, 32);
@@ -176,14 +178,15 @@ sealed class Processador : Tela
         coTitulo.Inlines.Add(new Run("Curve Optimizer ") { FontWeight = FontWeights.SemiBold, FontSize = P.F(15) });
         coFaixa = new Run("") { FontSize = P.F(12.5), Foreground = P.Apagado };
         coTitulo.Inlines.Add(coFaixa);
-        var cartaoCo = K.Cartao(K.Col(8, coTitulo, coGrade,
-            K.LinhaAjuste("Definir todos os núcleos em", K.Grade("76 30", 8, coTodos, new Border()), 114, 40)));
+        cartaoCo = K.Cartao(K.Col(8, coTitulo, coGrade,
+            K.LinhaAjuste("Definir todos os núcleos em", coTodos, 76, 40)));
 
         smtTxt = K.T("–", 14, P.Secundario); x3dTxt = K.T("–", 14, P.Secundario); parkTxt = K.T("–", 14, P.Secundario);
         Border Info(string rotulo, TextBlock valor) => new() { Height = 40, BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Child = K.Grade("* auto", 10, K.T(rotulo, 13.5), valor) };
         var mudarSmt = Botao.Contorno("Alterar SMT na próxima reinicialização", () => _ = TrocarSmt());
         mudarSmt.Height = 34;
-        var cartaoNuc = K.Cartao(K.Col(10, K.Titulo("Núcleos"), Info("SMT, 2 linhas por núcleo", smtTxt), Info("X3D Gaming Mode", x3dTxt), Info("Núcleos estacionados agora", parkTxt), mudarSmt));
+        linhaX3d = Info("X3D Gaming Mode", x3dTxt);
+        var cartaoNuc = K.Cartao(K.Col(10, K.Titulo("Núcleos"), Info("SMT, 2 linhas por núcleo", smtTxt), linhaX3d, Info("Núcleos estacionados agora", parkTxt), mudarSmt));
 
         var cartoes = new Fluxo();
         cartoes.Children.Add(Fluxo.Item(cartaoLim, 340));
@@ -251,7 +254,7 @@ sealed class Processador : Tela
         var c = Cfg;
         if (c is null) return;
         aplicar.IsEnabled = Json.Texto(rascunho) != Json.Texto(c.Processador);
-        foreach (var (campo, cn, rot) in campos)
+        foreach (var (campo, cn, rot, linha) in campos)
         {
             var f = Fx?.Campos.GetValueOrDefault("processador." + campo);
             int? v = campo switch { "ppt" => rascunho.Ppt, "tdc" => rascunho.Tdc, "edc" => rascunho.Edc, "limiteTemperatura" => rascunho.LimiteTemperatura, _ => rascunho.FmaxDeslocamento };
@@ -260,11 +263,15 @@ sealed class Processador : Tela
             cn.BorderBrush = v is not null ? P.Texto : P.BordaForte;
             cn.Dica = f is { Disponivel: true } ? "" : f?.Motivo ?? "faixa não lida do processador";
             rot.Text = f is { Disponivel: true } ? $"padrão {(f.Padrao is double p ? Validacao.Numero(p) : "–")}, de {Validacao.Numero(f.Min)} a {Validacao.Numero(f.Max)}" : "travado: " + (f?.Motivo ?? "faixa não lida");
+            // Ainda sem leitura fica à vista e travado; recusado pelo processador some.
+            linha.Visibility = f is { Disponivel: false } ? Visibility.Collapsed : Visibility.Visible;
         }
         var fpbo = Fx?.Campos.GetValueOrDefault("processador.pboEscala");
         linhaPbo.Visibility = fpbo is { Disponivel: true } ? Visibility.Visible : Visibility.Collapsed;
+        cartaoLim.Visibility = campos.Any(c => c.linha.Visibility == Visibility.Visible) || linhaPbo.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         pbo.Ligada = rascunho.PboEscala ?? fpbo?.Atual == 1;
         var fco = Fx?.Campos.GetValueOrDefault("processador.coTodos");
+        cartaoCo.Visibility = fco is { Disponivel: false } ? Visibility.Collapsed : Visibility.Visible;
         for (int i = 0; i < coCampos.Count; i++)
         {
             int? v = i < rascunho.CoNucleos.Count ? rascunho.CoNucleos[i] : null;
@@ -309,7 +316,9 @@ sealed class Processador : Tela
         var fco = f.Campos.GetValueOrDefault("processador.coTodos");
         coFaixa.Text = fco is { Disponivel: true } ? $"padrão 0, de {Validacao.Numero(fco.Min)} a +{Validacao.Numero(fco.Max)}" : "travado: " + (fco?.Motivo ?? "faixa não lida");
         smtTxt.Text = f.Campos.GetValueOrDefault("processador.smt") is { } smt ? (smt.Atual == 1 ? "ligado" : "desligado") : "–";
-        x3dTxt.Text = f.Campos.GetValueOrDefault("processador.x3dJogo") is { Disponivel: true } x ? (x.Atual == 1 ? "ligado" : "desligado") : "não suportado pelo kit nesta máquina";
+        var fx3d = f.Campos.GetValueOrDefault("processador.x3dJogo");
+        x3dTxt.Text = fx3d is { Disponivel: true } ? (fx3d.Atual == 1 ? "ligado" : "desligado") : "–";
+        linhaX3d.Visibility = fx3d is { Disponivel: false } ? Visibility.Collapsed : Visibility.Visible;
         parkTxt.Text = f.Campos.GetValueOrDefault("processador.nucleosEstacionados") is { } pk ? $"{pk.Atual ?? 0:0} de {Math.Max(1, f.Nucleos)}" : "–";
     }
 

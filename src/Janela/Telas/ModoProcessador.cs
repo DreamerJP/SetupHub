@@ -39,6 +39,21 @@ sealed class ModoProcessador
         await Tela.Gravar(c => { c.Processador.Ppt = ppt; c.Processador.Tdc = null; c.Processador.Edc = null; }, modo == "padrao" ? "Processador nos limites de fábrica." : $"Limite de consumo em {ppt} W.");
     }
 
+    static bool Aceito(string modo, Faixas? fx)
+    {
+        var f = fx?.Campos.GetValueOrDefault("processador.ppt");
+        bool lida = f is { Disponivel: true };
+        return modo switch
+        {
+            "eco" => lida && Padroes.Eco(fx) is not null,
+            "maximo" => lida && f!.Max > (f.Padrao ?? f.Max),
+            _ => lida,
+        };
+    }
+
+    // Só o Padrão não é escolha: o cartão some. Sem leitura ainda, fica à vista até as faixas chegarem.
+    public static bool TemEscolha(Faixas? fx) => fx is null || new[] { "eco", "maximo" }.Any(m => Aceito(m, fx));
+
     public void Pintar()
     {
         var P = K.P;
@@ -46,6 +61,7 @@ sealed class ModoProcessador
         var ativo = Padroes.ModoPpt(App.Lig.Config?.Processador.Ppt, App.Lig.Faixas);
         bool lida = f is { Disponivel: true };
         var eco = Padroes.Eco(App.Lig.Faixas);
+        bool comLeitura = App.Lig.Faixas is not null;
         foreach (var (id, b, tn, tl, td) in modos)
         {
             bool on = id == ativo;
@@ -57,12 +73,8 @@ sealed class ModoProcessador
                 "padrao" => f?.Padrao is double pd ? $"{pd:0} W" : "",
                 _ => lida ? $"até {f!.Max:0} W" : "",
             };
-            b.IsEnabled = id switch
-            {
-                "eco" => eco is not null,
-                "maximo" => lida && f!.Max > (f.Padrao ?? f.Max),
-                _ => lida,
-            };
+            b.IsEnabled = Aceito(id, App.Lig.Faixas);
+            b.Visibility = comLeitura && !b.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 }

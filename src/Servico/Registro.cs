@@ -118,9 +118,7 @@ static class Registro
             }
             if (textoErros is not null)
             {
-                var tmp = Caminhos.Erros + ".tmp";
-                File.WriteAllText(tmp, textoErros, Encoding.UTF8);
-                File.Move(tmp, Caminhos.Erros, true);
+                ArquivoInteiro.Gravar(Caminhos.Erros, textoErros, Encoding.UTF8);
             }
         }
         catch { }

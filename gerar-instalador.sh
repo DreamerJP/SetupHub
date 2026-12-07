@@ -1,8 +1,8 @@
-# Gera na pasta do código só o instalador de um arquivo; o resto da compilação fica em _temporario-SetupHub/compilacao.
+# Gera na pasta do código só o instalador de um arquivo; o resto da compilação fica em .cache/compilacao.
 # Uso: bash gerar-instalador.sh
 set -e
 RAIZ=$(cd "$(dirname "$0")" && pwd)
-FERRAMENTAS="$RAIZ/_temporario-SetupHub/ferramentas"
+FERRAMENTAS="$RAIZ/.cache/ferramentas"
 if [ ! -f "$FERRAMENTAS/ambiente.sh" ] || [ ! -f "$FERRAMENTAS/dotnet10/dotnet.exe" ]; then
   FW=$(cygpath -w "$FERRAMENTAS")
   echo "ERRO: .NET do projeto não encontrado; nenhum instalador foi gerado."
@@ -12,20 +12,21 @@ if [ ! -f "$FERRAMENTAS/ambiente.sh" ] || [ ! -f "$FERRAMENTAS/dotnet10/dotnet.e
 fi
 source "$FERRAMENTAS/ambiente.sh"
 FALTA=""
-for f in kits/scewin/SCEWIN_64.exe kits/scewin/amifldrv64.sys kits/scewin/amigendrv64.sys kits/AMDRyzenMasterSDK.msi kits/PawnIO_setup.exe kits/rtss/RTSS.exe kits/prime95/prime95.exe; do
-  [ -f "$RAIZ/$f" ] || FALTA="$FALTA $f"
+KITS="$RAIZ/src/kits"
+for f in scewin/SCEWIN_64.exe scewin/amifldrv64.sys scewin/amigendrv64.sys AMDRyzenMasterSDK.msi PawnIO_setup.exe rtss/RTSS.exe prime95/prime95.exe; do
+  [ -f "$KITS/$f" ] || FALTA="$FALTA $f"
 done
 if [ -n "$FALTA" ]; then
-  for f in $FALTA; do echo "  Falta: $(cygpath -w "$RAIZ/$f")"; done
-  echo "ERRO: ferramenta ausente na pasta kits; nenhum instalador foi gerado."
+  for f in $FALTA; do echo "  Falta: $(cygpath -w "$KITS/$f")"; done
+  echo "ERRO: ferramenta ausente em src/kits; nenhum instalador foi gerado."
   exit 1
 fi
-COMPILACAO="$RAIZ/_temporario-SetupHub/compilacao"
+COMPILACAO="$RAIZ/.cache/compilacao"
 SAIDA="$COMPILACAO/pacote"
 SAIDAW=$(cygpath -w "$SAIDA")
 cd "$RAIZ/src"
 # Teste que falha impede a geração, antes de a pasta do pacote anterior ser apagada; a aceitação mexe no PC e roda à parte.
-TESTES="$RAIZ/_temporario-SetupHub/testes/SetupHub.Testes.csproj"
+TESTES="$RAIZ/src/Testes/SetupHub.Testes.csproj"
 if [ -f "$TESTES" ]; then
   echo "Testando..."
   if ! dotnet test "$TESTES" -c Release -nologo -v q --filter "Tipo!=Aceitacao&Tipo!=AceitacaoAdmin" > /tmp/gerar-instalador_testes.txt 2>&1; then
@@ -52,10 +53,10 @@ for exe in SetupHubServico.exe setuphub.exe SetupHubPainel.exe; do
   [ -f "$SAIDA/$exe" ] || { echo "ERRO: $exe não foi gerado."; exit 1; }
 done
 mkdir -p "$SAIDA/kits"
-cp -rp "$RAIZ/kits/." "$SAIDA/kits/"
+cp -rp "$KITS/." "$SAIDA/kits/"
 
 # O instalador de um arquivo só leva a pasta acima dentro dele; a versão do nome vem do Directory.Build.props.
-VERSAO=$(sed -n 's:.*<Version>\([0-9]*\.[0-9]*\)\..*</Version>.*:\1:p' "$RAIZ/Directory.Build.props")
+VERSAO=$(sed -n 's:.*<Version>\([0-9]*\.[0-9]*\)\..*</Version>.*:\1:p' "$RAIZ/src/Directory.Build.props")
 INST="$COMPILACAO/Instalador/publicado"
 echo "Montando o instalador $VERSAO..."
 if ! dotnet publish Instalador/*.csproj -c Release -nologo -v q "-p:PublishDir=$(cygpath -w "$INST")\\" "-p:PastaPacote=$SAIDAW" > /tmp/gerar-instalador_Instalador.txt 2>&1; then

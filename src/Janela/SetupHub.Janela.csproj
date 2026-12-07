@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Nucleo\SetupHub.Nucleo.csproj" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3485.44" />
+    <InternalsVisibleTo Include="SetupHub.Testes" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Recursos\Fontes\*.ttf" Link="Fontes\%(Filename)%(Extension)" />

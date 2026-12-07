@@ -34,7 +34,7 @@ sealed class Sistema : Tela
 
     protected override FrameworkElement Montar()
     {
-        Cabecalho("Sistema", () => Fx?.Placa.Nome is { Length: > 0 } nome ? nome + ", só leitura" : "só leitura");
+        Cabecalho("Sistema", () => Fx?.Placa.Nome ?? "");
         var esquerda = K.Col(12, MontarPrograma(), MontarChave(), MontarAtualizacoes(), MontarMemoria());
         var linha = new Fluxo { EsticarAltura = false };
         linha.Children.Add(Fluxo.Item(esquerda, 340, 1));
@@ -245,7 +245,7 @@ sealed class Sistema : Tela
             Linha(Rotulo("Abrir com o Windows", "inicia minimizado na bandeja"), comWindows),
             Linha(Rotulo("Temperaturas na barra de tarefas", "processador e placa de vídeo ao lado do relógio"), numerosBandeja),
             Linha(Rotulo("Esconder o ícone do SetupHub", "acesso pelo ícone de temperatura"), semIcone),
-            Linha(Rotulo("Relatório para suporte", "registros e erros, na Área de Trabalho"), relatorio)));
+            Linha(Rotulo("Relatório para suporte", "erros, hardware e telas, na Área de Trabalho"), relatorio)));
     }
 
     async Task ProcurarAtualizacoes()

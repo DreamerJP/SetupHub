@@ -51,6 +51,7 @@ sealed class App : Application
     {
         base.OnStartup(e);
         Kit.K.P = Paleta.De(new ConfigAparencia());
+        Kit.TextoInteiro.Ligar();
         Lig = new Ligacao();
         Bandeja = new Bandeja();
         Notificacao = new NotificacaoRapida();

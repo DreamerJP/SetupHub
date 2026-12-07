@@ -68,7 +68,7 @@ abstract class Tela
     protected bool QuadroExiste(string tipo) => tipo switch
     {
         "fluxoDeAr" => Cfg?.Aparencia.FluxoDeAr is not null,
-        "modoProcessador" => Fx?.Campos.GetValueOrDefault("processador.ajustes") is not { Disponivel: false },
+        "modoProcessador" => Fx?.Campos.GetValueOrDefault("processador.ajustes") is not { Disponivel: false } && ModoProcessador.TemEscolha(Fx),
         "luz" => Fx is null || Fx.Placa.Luz is not null,
         _ => true,
     };
