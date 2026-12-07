@@ -134,9 +134,10 @@ static class Edid
                 {
                     // Bloco da AMD: a faixa do FreeSync vem nos bytes 6 e 7 a partir do cabeçalho.
                     case 0x00001A: w.WriteString("freeSync", n >= 7 ? $"de {e[i + 6]} a {e[i + 7]} Hz" : "informado, sem faixa"); break;
-                    // Bloco do HDMI Forum: a faixa de taxa variável (VRR) vem nos bytes 9 e 10.
+                    // Bloco do HDMI Forum: a faixa de taxa variável (VRR) vem nos bytes 9 e 10; máximo zero é monitor sem ela.
                     case 0xC45DD8:
-                        if (n >= 10) w.WriteString("hdmiVrr", $"de {e[i + 9] & 63} a {(e[i + 9] & 0xC0) << 2 | e[i + 10]} Hz");
+                        int minimo = n >= 10 ? e[i + 9] & 63 : 0, maximo = n >= 10 ? (e[i + 9] & 0xC0) << 2 | e[i + 10] : 0;
+                        w.WriteString("hdmiVrr", maximo > 0 ? $"de {minimo} a {maximo} Hz" : "não informado pelo monitor");
                         break;
                 }
             }

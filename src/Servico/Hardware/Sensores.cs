@@ -181,10 +181,12 @@ sealed class Sensores : IDisposable
                 g.ClockMemoria ??= V(gpu, SensorType.Clock, "GPU Memory");
                 g.Uso ??= V(gpu, SensorType.Load, "GPU Core");
                 g.Tensao ??= V(gpu, SensorType.Voltage, "GPU Core");
-                g.FanRpm ??= V(gpu, SensorType.Fan, "GPU Fan");
+                // O nome do sensor de rotação muda com o fabricante: na NVIDIA ele se chama só "GPU".
+                g.FanRpm ??= V(gpu, SensorType.Fan, "GPU Fan") ?? Comeca(gpu, SensorType.Fan, "GPU");
                 g.FanPorcentagem ??= V(gpu, SensorType.Control, "GPU Fan");
-                g.VramUsada ??= V(gpu, SensorType.SmallData, "GPU Memory Used");
-                g.VramTotal ??= V(gpu, SensorType.SmallData, "GPU Memory Total");
+                // A biblioteca dá a memória de vídeo em MB; a leitura do SetupHub é em GB.
+                g.VramUsada ??= V(gpu, SensorType.SmallData, "GPU Memory Used") / 1024;
+                g.VramTotal ??= V(gpu, SensorType.SmallData, "GPU Memory Total") / 1024;
             }
 
             var m = e.Memoria;

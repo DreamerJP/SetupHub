@@ -22,6 +22,8 @@ sealed class Painel : Window
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int t);
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr a, IntPtr b);
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern int SetWindowLongW(IntPtr h, int i, int v);
 
     public static readonly (string Id, string Nome, string Icone)[] Secoes =
     {
@@ -51,14 +53,17 @@ sealed class Painel : Window
     public Painel()
     {
         Title = Produto.Nome;
-        Width = 1280; Height = 800; MinWidth = 1024; MinHeight = 680;
+        // As telas são montadas para 1280 × 800, que por isso também é o maior tamanho.
+        Width = 1280; Height = 800; MinWidth = 1024; MinHeight = 680; MaxWidth = 1280; MaxHeight = 800;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         UseLayoutRounding = true;
         SnapsToDevicePixels = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         try { Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Recursos/setuphub.ico")); } catch { }
         Restaurar();
-        SourceInitialized += (_, _) => Barra();
+        SourceInitialized += (_, _) => { Barra(); SemMaximizar(); };
+        // Sem o estilo de maximizar, o Windows ou outro programa ainda podem mandar a janela maximizar.
+        StateChanged += (_, _) => { if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal; };
         Closing += Fechando;
         KeyDown += Tecla;
         Refazer();
@@ -66,6 +71,14 @@ sealed class Painel : Window
         App.Lig.AoConfig += c => App.Interface(() => { foreach (var t in telas.Values) t.NovaConfig(c); PintarPerfis(c); PintarCabecalho(); });
         App.Lig.AoFaixas += f => App.Interface(() => { foreach (var t in telas.Values) t.NovasFaixas(f); MostrarSecoes(f); });
         App.Lig.AoLigacao += on => App.Interface(() => { if (!on) Aviso("Reconectando ao serviço do SetupHub…"); });
+    }
+
+    // Sem esse estilo, o Windows também deixa de maximizar pelo clique duplo na barra de título.
+    void SemMaximizar()
+    {
+        const int Estilo = -16, BotaoMaximizar = 0x10000;
+        var h = new WindowInteropHelper(this).Handle;
+        SetWindowLongW(h, Estilo, GetWindowLongW(h, Estilo) & ~BotaoMaximizar);
     }
 
     void Barra()
@@ -348,11 +361,15 @@ sealed class Painel : Window
     }
 
     // Pelo pincel e não direto: desenhado direto, um elemento dentro da janela sai deslocado pela posição que ocupa nela.
+    // O recorte é a área do próprio elemento, contada a partir do deslocamento dele no quadro de cima: sem recorte,
+    // o pincel usa só a parte desenhada e perde margens e bordas.
     static RenderTargetBitmap Imagem(FrameworkElement e)
     {
         double w = Math.Ceiling(e.ActualWidth), h = Math.Ceiling(e.ActualHeight);
+        var inicio = VisualTreeHelper.GetOffset(e);
         var desenho = new DrawingVisual();
-        using (var d = desenho.RenderOpen()) d.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, w, h));
+        var pincel = new VisualBrush(e) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(inicio.X, inicio.Y, w, h) };
+        using (var d = desenho.RenderOpen()) d.DrawRectangle(pincel, null, new Rect(0, 0, w, h));
         var b = new RenderTargetBitmap((int)w, (int)h, 96, 96, PixelFormats.Pbgra32);
         b.Render(desenho);
         return b;
@@ -418,7 +435,6 @@ sealed class Painel : Window
             {
                 WindowStartupLocation = WindowStartupLocation.Manual;
                 Left = p[0]; Top = p[1]; Width = p[2]; Height = p[3];
-                if (p[4] == 1) WindowState = WindowState.Maximized;
                 if (Left > SystemParameters.VirtualScreenWidth - 100 || Top > SystemParameters.VirtualScreenHeight - 100) WindowStartupLocation = WindowStartupLocation.CenterScreen;
             }
         }

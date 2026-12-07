@@ -186,7 +186,7 @@ sealed partial class Motor
                     n.Luz.Plano = p.Luz.Plano; n.Luz.Ligada = p.Luz.Ligada;
                     if (!n.Luz.Planos.Any(x => x.Nome == p.Luz.Plano)) { var pl = p.Luz.Planos.FirstOrDefault(x => x.Nome == p.Luz.Plano); if (pl is not null) n.Luz.Planos.Add(Json.Copia(pl)); }
                     break;
-                // Campo travado agora fica de fora; o perfil continua com ele para a próxima vez.
+                // Campo travado neste hardware fica de fora; o perfil continua com ele para quando voltar a valer.
                 case "processador" when p.Processador is not null:
                     n.Processador = Validacao.SemTravados(p.Processador, faixas, "processador");
                     n.Processador.Ppt = Padroes.Ppt(faixas, n.Processador.Ppt);

@@ -235,7 +235,7 @@ public static partial class Validacao
 
     static bool AreaLida(Faixas f, string chave) => f.AreasLidas.Contains(chave[..Math.Max(0, chave.IndexOf('.'))]);
 
-    // Campo travado agora sai da cópia (com "iguaisA", só se não mudou): o valor guardado não se perde nem bloqueia outras mudanças.
+    // Campo travado neste hardware sai da cópia (com "iguaisA", só se não mudou): o valor guardado não se perde nem bloqueia outras mudanças.
     public static T SemTravados<T>(T valor, Faixas f, string area, T? iguaisA = null) where T : class
     {
         var no = JsonNode.Parse(Json.Texto(valor))!.AsObject();
