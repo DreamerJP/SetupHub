@@ -25,7 +25,6 @@ abstract class Tela
         }
     }
     protected double? ClockMaximoCpu => Fx?.Campos.GetValueOrDefault("processador.fmax") is { Disponivel: true, Atual: double f } && f > 0 ? f : null;
-    protected double? ClockMaximoGpu => Fx?.Campos.GetValueOrDefault("placaDeVideo.clockMax") is { Disponivel: true, Max: double f } && f > 0 ? f : null;
     protected double? VramTotalGpu(LeituraGpu gpu)
     {
         if (gpu.VramTotal is double total && total > 0) return total;

@@ -60,6 +60,7 @@ public sealed class LeituraGpu
     public double? ConsumoTotal { get; set; }
     public double? Tensao { get; set; }
     public double? Clock { get; set; }
+    public double? ClockMaiorMedido { get; set; }
     public double? ClockMemoria { get; set; }
     public double? Uso { get; set; }
     public double? VramUsada { get; set; }
@@ -206,6 +207,8 @@ public sealed class EstadoMaquina
     public List<ResultadoCo> Assistente { get; set; } = new();
     public List<Atualizacao> Atualizacoes { get; set; } = new();
     public long AtualizacoesEm { get; set; }
+    // Por nome da placa: trocar de placa começa a medição de novo.
+    public Dictionary<string, double> ClockMaiorGpu { get; set; } = new();
 }
 
 // Em texto e com chaves do próprio chip: só ele sabe ler; o serviço guarda para devolver à BIOS depois de uma queda.

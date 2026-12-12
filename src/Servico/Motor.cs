@@ -246,6 +246,7 @@ sealed partial class Motor
         sensores.Atualizar();
         sensores.Preencher(e);
         MesclarGpu(e);
+        MaiorClockGpu(e.Gpu);
         Config c;
         lock (trava) c = config;
         var l = Plano(e);
@@ -284,6 +285,24 @@ sealed partial class Motor
         if (n % 2 == 0) Automacao(c);
         if (n % 30 == 0) Confirmar();
         Transmitir(e);
+    }
+
+    double? clockGpuAnterior;
+
+    // Vale o menor de duas leituras seguidas, para um pico isolado da leitura não virar o máximo da placa.
+    void MaiorClockGpu(LeituraGpu g)
+    {
+        var candidato = g.Clock is double atual && clockGpuAnterior is double antes ? Math.Min(atual, antes) : (double?)null;
+        clockGpuAnterior = g.Clock;
+        if (g.Nome.Length == 0) return;
+        bool subiu = false;
+        lock (travaMaquina)
+        {
+            maquina.ClockMaiorGpu.TryGetValue(g.Nome, out var maior);
+            if (candidato is double c && c > maior) { maior = Math.Round(c); maquina.ClockMaiorGpu[g.Nome] = maior; subiu = true; }
+            g.ClockMaiorMedido = maior > 0 ? maior : null;
+        }
+        if (subiu) SalvarMaquina();
     }
 
     static Dictionary<string, double> Plano(Estado e)

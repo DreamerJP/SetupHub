@@ -14,6 +14,7 @@ sealed class PlacaDeVideo : Tela
     Run quente = null!;
     TextBlock notaQuente = null!;
     readonly Dictionary<string, (Run v, Run refer, Barra b)> leituras = new();
+    FrameworkElement leituraClock = null!;
     IconeVentoinha fan = null!;
     TextBlock fanTxt = null!;
     Segmentado modo = null!;
@@ -73,7 +74,9 @@ sealed class PlacaDeVideo : Tela
             tx.Inlines.Add(v); tx.Inlines.Add(r);
             var b = new Barra(P.Gpu, 3);
             leituras[id] = (v, r, b);
-            grade.Children.Add(Fluxo.Item(K.Col(4, K.T(nome, 12.5, P.Apagado), tx, b), 120));
+            var coluna = K.Col(4, K.T(nome, 12.5, P.Apagado), tx, b);
+            if (id == "clock") leituraClock = coluna;
+            grade.Children.Add(Fluxo.Item(coluna, 120));
         }
         fan = new IconeVentoinha(40);
         fanTxt = K.T("–", 22, P.Texto, FontWeights.SemiBold, P.Numero);
@@ -270,12 +273,13 @@ sealed class PlacaDeVideo : Tela
         notaQuente.Text = NotaGpu(g);
         medidor.Valor(null, cor);
         var lim = ConsumoMaximoGpu;
-        var clockMaximo = ClockMaximoGpu;
         var vramTotal = VramTotalGpu(g);
         void L(string id, double? v, string refer, double? fracao, int casas = 0) { var x = leituras[id]; x.v.Text = K.N(v, casas); x.refer.Text = " " + refer; x.b.Valor(fracao); }
         L("nucleo", g.Temp, "°C", null);
         L("consumo", g.ConsumoTotal ?? g.Consumo, lim is double limiteConsumo ? $"W de {limiteConsumo:0}" : "W", Proporcao(g.ConsumoTotal ?? g.Consumo, lim));
-        L("clock", g.Clock, clockMaximo is double limiteClock ? $"MHz de {limiteClock:0}" : "MHz", Proporcao(g.Clock, clockMaximo));
+        // O driver não informa o clock máximo real: a faixa do desvio e o teto da leitura não são o boost da placa.
+        L("clock", g.Clock, g.ClockMaiorMedido is double maior ? $"MHz/{K.N(maior)}" : "MHz", Proporcao(g.Clock, g.ClockMaiorMedido));
+        leituraClock.ToolTip = g.ClockMaiorMedido is double m ? $"{K.N(m)} MHz é o maior clock já medido nesta placa" : null;
         L("vram", g.VramUsada, $"GB de {K.N(vramTotal)}", Proporcao(g.VramUsada, vramTotal), 1);
         L("memoria", g.TempMemoria, "°C", null);
         fan.Rpm(g.FanRpm);
