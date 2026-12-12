@@ -375,7 +375,15 @@ sealed class Painel : Window
         return b;
     }
 
-    public void MostrarNovaVersao(VersaoNova v) => Sobrepor(new Telas.NovaVersao(v, () => Sobrepor(null)).Raiz);
+    string? versaoSobreposta;
+
+    // A tela já aberta não é trocada: um download em andamento nela seria perdido.
+    public void MostrarNovaVersao(VersaoNova v)
+    {
+        if (sobreposta is not null && versaoSobreposta == v.Versao) return;
+        versaoSobreposta = v.Versao;
+        Sobrepor(new Telas.NovaVersao(v, () => { versaoSobreposta = null; Sobrepor(null); }).Raiz);
+    }
 
     void Sobrepor(UIElement? e)
     {

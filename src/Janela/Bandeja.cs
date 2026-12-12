@@ -52,11 +52,18 @@ sealed class Bandeja
         barraRecriada = RegisterWindowMessageW("TaskbarCreated");
         janela.AddHook(Mensagem);
         int t = GetSystemMetrics(49);
-        var icone = LoadImageW(IntPtr.Zero, IcoTemporario(), 1, t, t, 0x10);
+        var ico = IcoTemporario();
+        var icone = LoadImageW(IntPtr.Zero, ico, 1, t, t, 0x10);
+        iconeAviso = LoadImageW(IntPtr.Zero, ico, 1, 64, 64, 0x10);
         dados = new NotifyIconData
         {
             cbSize = Marshal.SizeOf<NotifyIconData>(), hWnd = janela.Handle, uID = 1, uFlags = 0x1 | 0x2 | 0x4, uCallbackMessage = WM_ICONE,
             hIcon = icone, szTip = Produto.Nome, szInfo = "", szInfoTitle = "", uVersion = 4,
+        };
+        avisos = new NotifyIconData
+        {
+            cbSize = Marshal.SizeOf<NotifyIconData>(), hWnd = janela.Handle, uID = 4, uCallbackMessage = WM_ICONE,
+            hIcon = icone, szTip = Produto.Nome, szInfo = "", szInfoTitle = "", uVersion = 4, dwState = 0x1, dwStateMask = 0x1,
         };
         Adicionar();
         App.Lig.AoEstado += e => App.Interface(() => { Dica(e); Temperaturas(e); if (menu?.IsVisible == true) PreencherMenu(e); });
@@ -203,6 +210,8 @@ sealed class Bandeja
     {
         if (presente) Shell_NotifyIconW(2, ref dados);
         presente = false;
+        if (avisoPresente) Shell_NotifyIconW(2, ref avisos);
+        avisoPresente = false;
         RemoverNumeros();
         menu?.Close();
     }
@@ -217,22 +226,32 @@ sealed class Bandeja
         Shell_NotifyIconW(1, ref dados);
     }
 
-    // Com o ícone principal escondido, o aviso sai pelo ícone da temperatura do processador.
+    // O topo do aviso usa a imagem do ícone que o enviou: avisos saem por um ícone escondido próprio, nunca pelo da temperatura.
     // aoClicar: o que acontece quando a pessoa clica no próprio aviso.
     public void Notificar(string titulo, string texto, Action? aoClicar = null)
     {
         this.aoClicar = aoClicar;
-        NotifyIconData d;
-        if (presente) d = dados;
-        else if (numeros.TryGetValue(2, out var n)) d = n.d;
-        else return;
-        d.uFlags = 0x10; d.szInfoTitle = titulo.Length > 63 ? titulo[..63] : titulo; d.szInfo = texto.Length > 255 ? texto[..255] : texto; d.dwInfoFlags = 0x1;
+        if (!avisoPresente)
+        {
+            avisos.uFlags = 0x1 | 0x2 | 0x4 | 0x8;
+            avisoPresente = Shell_NotifyIconW(0, ref avisos);
+            Shell_NotifyIconW(4, ref avisos);
+        }
+        NotifyIconData d = avisoPresente ? avisos : presente ? dados : numeros.TryGetValue(2, out var n) ? n.d : default;
+        if (d.cbSize == 0) { RegistroJanela.Erro("Aviso do Windows", new InvalidOperationException("nenhum ícone ao lado do relógio para enviar: " + titulo)); return; }
+        d.uFlags = 0x10; d.szInfoTitle = titulo.Length > 63 ? titulo[..63] : titulo; d.szInfo = texto.Length > 255 ? texto[..255] : texto;
+        d.dwInfoFlags = iconeAviso != IntPtr.Zero ? 0x4 | 0x20 : 0x1;
+        d.hBalloonIcon = iconeAviso;
         Shell_NotifyIconW(1, ref d);
     }
 
+    readonly IntPtr iconeAviso;
+    NotifyIconData avisos;
+    bool avisoPresente;
+
     IntPtr Mensagem(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool tratado)
     {
-        if (msg == barraRecriada) { Adicionar(); foreach (var (_, i, _) in numeros.Values) DestroyIcon(i); numeros.Clear(); return IntPtr.Zero; }
+        if (msg == barraRecriada) { Adicionar(); avisoPresente = false; foreach (var (_, i, _) in numeros.Values) DestroyIcon(i); numeros.Clear(); return IntPtr.Zero; }
         if (msg != WM_ICONE) return IntPtr.Zero;
         int evento = l.ToInt32() & 0xFFFF;
         if (evento == 0x0203) { App.Mostrar(); tratado = true; }

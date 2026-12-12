@@ -207,7 +207,6 @@ public sealed class EstadoMaquina
     public List<ResultadoCo> Assistente { get; set; } = new();
     public List<Atualizacao> Atualizacoes { get; set; } = new();
     public long AtualizacoesEm { get; set; }
-    // Por nome da placa: trocar de placa começa a medição de novo.
     public Dictionary<string, double> ClockMaiorGpu { get; set; } = new();
 }
 

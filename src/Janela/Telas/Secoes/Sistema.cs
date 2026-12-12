@@ -15,6 +15,8 @@ sealed class Sistema : Tela
     protected override string Id => "sistema";
     InfoSistema? info;
     List<Atualizacao> atualizacoes = new();
+    long biosBuscadaEm;
+    string? falhaBios;
     StackPanel chaveBios = null!;
     Border cartaoBios = null!;
     TextBlock biosInstalada = null!, biosNova = null!;
@@ -80,7 +82,7 @@ sealed class Sistema : Tela
         biosInstalada = K.T("–", 14, P.Secundario);
         biosNova = K.T("–", 14, P.Secundario);
         linhaNova = new Border { Child = Par("BIOS mais nova", biosNova) };
-        procurar = Botao.Contorno("Procurar agora", () => _ = Procurar(), 34);
+        procurar = Botao.Contorno("Procurar agora", () => _ = Procurar(true), 34);
         var pagina = Botao.Contorno("Página de downloads", AbrirPagina, 34);
         foreach (var b in new[] { procurar, pagina }) ((TextBlock)b.Child).Foreground = P.Texto;
         var botoes = K.Iguais(2, 8, new UIElement[] { procurar, pagina });
@@ -89,16 +91,19 @@ sealed class Sistema : Tela
         return K.Cartao(K.Col(8, K.Titulo("Atualizações da placa"), Par("BIOS instalada", biosInstalada), linhaNova, botoes));
     }
 
-    async Task Procurar()
+    async Task Procurar(bool pedido)
     {
+        if (!procurar.IsEnabled) return;
         procurar.IsEnabled = false;
         procurar.TextoBotao = "Procurando…";
         try
         {
-            var r = await App.Agente.BuscarAtualizacoes();
-            App.Janela?.Aviso(r);
+            var (resultado, erro) = await App.Agente.BuscarAtualizacoes();
+            falhaBios = erro;
+            if (pedido) App.Janela?.Aviso(resultado ?? "Não foi possível buscar: " + erro, erro is not null);
             await Ler();
         }
+        catch (Exception x) { RegistroJanela.Erro("Tela Sistema: busca de BIOS", x); }
         finally { procurar.IsEnabled = true; procurar.TextoBotao = "Procurar agora"; }
     }
 
@@ -113,8 +118,15 @@ sealed class Sistema : Tela
     {
         biosInstalada.Text = info is { Bios.Length: > 0 } ? info.Bios + (info.BiosData.Length > 0 ? ", de " + info.BiosData : "") : "–";
         var nova = atualizacoes.FirstOrDefault(a => a.Tipo == "BIOS");
-        linhaNova.Visibility = nova is null ? Visibility.Collapsed : Visibility.Visible;
-        if (nova is null) return;
+        linhaNova.Visibility = nova is null && falhaBios is null ? Visibility.Collapsed : Visibility.Visible;
+        if (nova is null)
+        {
+            if (falhaBios is null) return;
+            biosNova.Text = "não deu para procurar: " + falhaBios;
+            biosNova.Foreground = P.Morno;
+            biosNova.FontWeight = FontWeights.Normal;
+            return;
+        }
         biosNova.Text = nova.Nova ? $"{nova.Versao}, de {nova.Data}" : "é a instalada";
         biosNova.Foreground = nova.Nova ? P.Morno : P.Secundario;
         biosNova.FontWeight = nova.Nova ? FontWeights.SemiBold : FontWeights.Normal;
@@ -334,8 +346,8 @@ sealed class Sistema : Tela
     {
         var s = await App.Lig.Pedir("sistema", null, 10000);
         if (s.Ok) info = Json.Ler<InfoSistema>(s.Dados);
-        var a = await App.Lig.Pedir("atualizacoes", null, 10000);
-        if (a.Ok) atualizacoes = Json.Ler<List<Atualizacao>>(a.Dados) ?? new();
+        var m = await App.Lig.Pedir("maquina", null, 10000);
+        if (m.Ok && Json.Ler<EstadoMaquina>(m.Dados) is { } maquina) { atualizacoes = maquina.Atualizacoes; biosBuscadaEm = maquina.AtualizacoesEm; }
         Pintar();
     }
 
@@ -353,7 +365,8 @@ sealed class Sistema : Tela
     {
         base.Mostrada();
         programaLuzInstalado = null;
-        try { await Ler(); } catch (Exception x) { RegistroJanela.Erro("Tela Sistema: leitura", x); }
+        try { await Ler(); } catch (Exception x) { RegistroJanela.Erro("Tela Sistema: leitura", x); return; }
+        if (App.Agente.BuscaDeBiosVencida(biosBuscadaEm)) await Procurar(false);
     }
 
     int ciclos;

@@ -62,7 +62,7 @@ sealed class App : Application
         Lig.AoSaindo += () => Interface(FecharJanela);
         Lig.Iniciar();
         Agente.Iniciar();
-        _ = Atualizador.AoAbrir();
+        Atualizador.AoAbrir();
         ThreadPool.RegisterWaitForSingleObject(sinal, (_, _) => Interface(Mostrar), null, -1, false);
         if (!iniciarEscondido) Mostrar();
         else Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => { Janela ??= new Painel(); });
@@ -108,6 +108,7 @@ sealed class App : Application
     {
         Janela ??= new Painel();
         Janela.Mostrar();
+        Atualizador.MostrarSePendente();
     }
 
     public static async void Sair()

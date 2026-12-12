@@ -11,7 +11,7 @@ sealed class AgenteSessao : IDisposable
     public string? PaginaAtualizacoes => atualizacoes?.Pagina;
     readonly Som som = new();
     Atalhos? atalhos;
-    Timer? relogio, relogioSom, relogioAtualizacoes;
+    Timer? relogio, relogioSom;
     Sobreposicao sobre = new();
     readonly SemaphoreSlim travaAtalho = new(1, 1);
     long proximaNotificacao;
@@ -33,7 +33,6 @@ sealed class AgenteSessao : IDisposable
         _ = Task.Run(() => { videoPronto = video.Abrir(); });
         relogio = new Timer(_ => Ciclo(), null, 1000, 1000);
         relogioSom = new Timer(_ => CicloSom(), null, 1000, 50);
-        relogioAtualizacoes = new Timer(_ => _ = AtualizacoesDoDia(), null, TimeSpan.FromMinutes(3), TimeSpan.FromHours(6));
         lig.AoConfig += c => App.Interface(() => DefinirAtalhos(c));
         lig.AoAviso += (tipo, texto) => { if (tipo == "jogo" && lig.Config?.Windows.NaoPerturbeEmJogo == true) WindowsUsuario.NaoPerturbe(texto.StartsWith("aberto:")); };
         lig.AoEstado += ConferirNaoPerturbe;
@@ -327,36 +326,29 @@ sealed class AgenteSessao : IDisposable
         return new Mensagem { Ok = true, Dados = Json.Elemento(gravar) };
     }
 
-    async Task AtualizacoesDoDia()
-    {
-        if (atualizacoes is null) return;
-        try
-        {
-            var m = await lig.Pedir("maquina", null, 5000);
-            var maq = Json.Ler<EstadoMaquina>(m.Dados);
-            if (maq is not null && Formato.Agora - maq.AtualizacoesEm < 20 * 3600 * 1000) return;
-            await App.InterfaceAsync(BuscarAtualizacoes);
-        }
-        catch (Exception e) { RegistroJanela.Erro("Busca diária de atualizações", e); }
-    }
+    public bool BuscaDeBiosVencida(long buscadaEm) => atualizacoes is not null && Formato.Agora - buscadaEm >= 20 * 3600 * 1000;
 
-    public async Task<string> BuscarAtualizacoes()
+    public async Task<(string? resultado, string? erro)> BuscarAtualizacoes()
     {
-        if (atualizacoes is null) return "A busca de atualizações ainda não tem suporte para esta placa.";
+        if (atualizacoes is null) return (null, "a busca de atualizações ainda não tem suporte para esta placa");
         try
         {
             var s = Json.Ler<InfoSistema>((await lig.Pedir("sistema")).Dados) ?? new InfoSistema();
             var lista = await atualizacoes.Buscar(janela, s.Bios, s.BiosData);
             await lig.Pedir("agente.atualizacoes", Ligacao.Args(("lista", Json.Elemento(lista))));
             var nova = lista.FirstOrDefault(a => a.Tipo == "BIOS" && a.Nova);
-            return nova is null ? "Nenhuma BIOS nova." : $"BIOS nova: {nova.Versao}, de {nova.Data}.";
+            return (nova is null ? "Nenhuma BIOS nova." : $"BIOS nova: {nova.Versao}, de {nova.Data}.", null);
         }
-        catch (Exception e) { return "Não foi possível buscar: " + e.Message; }
+        catch (Exception e)
+        {
+            RegistroJanela.Erro("Busca de BIOS nova", e);
+            return (null, e.Message);
+        }
     }
 
     public void Dispose()
     {
-        relogio?.Dispose(); relogioSom?.Dispose(); relogioAtualizacoes?.Dispose();
+        relogio?.Dispose(); relogioSom?.Dispose();
         try { Rtss.Texto(""); } catch { }
         atalhos?.Dispose();
         som.Dispose();
