@@ -30,6 +30,9 @@ sealed class Telas : Tela
     Border cartaoCor = null!;
     Grid gradeAjustes = null!;
     bool ComDriver => Fx?.AjustesDeVideo == true;
+    readonly Dictionary<string, TextBlock> rotulos = new();
+    string NomeSincronia => Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia ? "G-SYNC compatível" : "FreeSync";
+    bool CartaoCor(bool temCor) => ComDriver && (temCor || Fx?.Pecas.PlacaDeVideo.Fabricante != Fabricante.Nvidia);
 
     static readonly (string Chave, string Nome, string Desc)[] Chaves =
     {
@@ -91,7 +94,7 @@ sealed class Telas : Tela
             var lida = lidas.FirstOrDefault(x => x.Id == t.Id);
             bool? fs = ajuste?.FreeSync ?? lida?.FreeSync;
             var dados = new List<UIElement> { icone, nome, Dado("Resolução", $"{t.Largura} × {t.Altura}"), Dado("Atualização", $"{K.N(ajuste?.Hz ?? t.Hz)} Hz") };
-            if (ComDriver) dados.Add(Dado("FreeSync", !t.Suporta.Contains("freesync") ? "não aceita" : fs is null ? "–" : fs.Value ? "ligado" : "desligado"));
+            if (ComDriver) dados.Add(Dado(NomeSincronia, !t.Suporta.Contains("freesync") ? "não aceita" : fs is null ? "–" : fs.Value ? "ligado" : "desligado"));
             var grade = K.Grade(ComDriver ? "74 * 150 150 150" : "74 * 150 150", 18, dados.ToArray());
             grade.VerticalAlignment = VerticalAlignment.Center;
             var cartao = K.Cartao(grade, new Thickness(16, 14, 16, 14));
@@ -120,8 +123,9 @@ sealed class Telas : Tela
         {
             var c = new Chave();
             var k = chave;
-            c.Mudou += on => _ = Mudar(a => Definir(a, k, on), $"{nome} {(on ? "ligado" : "desligado")}.");
-            var linha = Linha(K.Col(0, K.T(nome), K.T(desc, 12, P.Apagado)), c, 40);
+            c.Mudou += on => _ = Mudar(a => Definir(a, k, on), $"{(k == "freesync" ? NomeSincronia : nome)} {(on ? "ligado" : "desligado")}.");
+            var rotulo = rotulos[chave] = K.T(nome);
+            var linha = Linha(K.Col(0, rotulo, K.T(desc, 12, P.Apagado)), c, 40);
             chaves[chave] = (c, linha);
             corpo.Children.Add(linha);
             if (chave == "escalaGpu")
@@ -315,6 +319,7 @@ sealed class Telas : Tela
             hz.Opcoes(taxas.Select(x => (x.ToString(System.Globalization.CultureInfo.InvariantCulture), $"{K.N(x)} Hz")),
                 taxas.OrderBy(x => Math.Abs(x - atual)).Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)).FirstOrDefault());
         }
+        rotulos["freesync"].Text = NomeSincronia;
         foreach (var (chave, _, _) in Chaves)
         {
             var (c, linha) = chaves[chave];
@@ -335,9 +340,10 @@ sealed class Telas : Tela
         formato.Opcoes(Aceitas(Formatos, info?.Formatos), a?.FormatoPixel ?? lida?.FormatoPixel);
 
         bool temCor = S("cor");
-        cartaoCor.Visibility = V(ComDriver);
-        gradeAjustes.ColumnDefinitions[1].Width = new GridLength(ComDriver ? 12 : 0);
-        gradeAjustes.ColumnDefinitions[2].Width = ComDriver ? new GridLength(1.4, GridUnitType.Star) : new GridLength(0);
+        bool cartao = CartaoCor(temCor);
+        cartaoCor.Visibility = V(cartao);
+        gradeAjustes.ColumnDefinitions[1].Width = new GridLength(cartao ? 12 : 0);
+        gradeAjustes.ColumnDefinitions[2].Width = cartao ? new GridLength(1.4, GridUnitType.Star) : new GridLength(0);
         corpoCor.Visibility = zerar.Visibility = V(temCor);
         semCor.Visibility = V(!temCor && info is not null);
         foreach (var (chave, nome, padrao, un) in Cores)

@@ -85,7 +85,6 @@ sealed class ChipNct6798 : IChipVentoinhas
         {
             Registro.Aviso("O chip ainda tinha valores gravados pelo SetupHub (queda sem reinício); usando os valores da BIOS guardados em disco.");
             var bios = new Dictionary<string, string>(g.Bios);
-            // Saída que não estava assumida na queda continua com o que a BIOS deixou.
             foreach (var (id, v) in atual) bios.TryAdd(id, v);
             return (bios, true);
         }
