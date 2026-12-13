@@ -21,7 +21,7 @@ static class ChipPorModelo
     public static IChipVentoinhas? Para(Placa p, Sensores s) => p.Chip switch
     {
         ChipNct6687.Nome => new ChipNct6687(s, p.Ventoinhas),
-        "NCT6798D" => null,
+        ChipNct6798.Nome => new ChipNct6798(s, p.Ventoinhas),
         _ => null,
     };
 }
