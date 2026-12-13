@@ -171,7 +171,14 @@ sealed partial class ProcessadorAmd : IProcessador
             if (fco.Disponivel) { fco.Min = Math.Max(fco.Min, -50); fco.Max = Math.Min(fco.Max, 30); }
             f.Campos["processador.coTodos"] = fco;
             f.Campos["processador.limiteTemperatura"] = Montar(mmHtc, 1, 95, htc, "°C");
-            f.Campos["processador.fmaxDeslocamento"] = Teto(Montar(mmFmax, 1, 0, fmaxAtual - fmaxFab, "MHz"), 0);
+            var fmax = Teto(Montar(mmFmax, 1, 0, fmaxAtual - fmaxFab, "MHz"), 0);
+            // Há placa em que o kit informa a faixa e recusa toda gravação; regravar o valor atual não muda nada e mostra isso.
+            if (fmax.Disponivel && fmax.Atual is double fmaxDesl)
+            {
+                var r = Resultado(await Chamar("SetAutoOverClockCPU", ((int)fmaxDesl).ToString(Inv)), "SetAutoOverClockCPU");
+                if (Falhou(r)) fmax = new Faixa { Disponivel = false, Motivo = $"o kit da AMD não aceita mudar o clock máximo neste PC ({r})", Padrao = fmax.Padrao, Atual = fmax.Atual, Unidade = "MHz" };
+            }
+            f.Campos["processador.fmaxDeslocamento"] = fmax;
             f.Campos["processador.fmax"] = new Faixa { Disponivel = fmaxAtual is > 0, Motivo = "o kit não informou o clock máximo", Padrao = fmaxFab, Atual = fmaxAtual, Unidade = "MHz" };
             f.Campos["processador.nucleosEstacionados"] = Montar(mmPark, 1, 0, Numero(park, ""), "núcleos");
             f.Campos["processador.pboEscala"] = new Faixa { Disponivel = comPbo && !Falhou(pbo), Motivo = comPbo ? "o kit não aceita a escala do PBO nesta máquina" : semPbo, Atual = pbo.Contains("Enable") ? 1 : 0 };
