@@ -110,7 +110,6 @@ sealed partial class Motor
         Registro.Info($"{Produto.Nome} pronto em {Environment.TickCount64 - inicio} ms.");
     }
 
-    // Os sensores só leem o processador e o chip da placa-mãe pelo PawnIO, e a biblioteca não acusa a falta dele.
     void ConferirAcessoHardware()
     {
         if (AcessoHardware.Presente()) return;

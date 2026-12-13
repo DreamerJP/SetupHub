@@ -5,7 +5,7 @@ using SetupHub.Nucleo;
 
 namespace SetupHub.Servico.Hardware;
 
-// O PawnIO pode ficar com o serviço registrado e "rodando" sem o dispositivo dele, como sobra de uma desinstalação.
+// O PawnIO pode ficar com o serviço registrado e "rodando" sem o dispositivo dele.
 // Nesse estado a biblioteca de sensores lê processador e chip da placa-mãe zerados sem acusar erro; por isso vale
 // a abertura do dispositivo, não o estado do serviço.
 static class AcessoHardware
@@ -30,7 +30,6 @@ static class AcessoHardware
         return erro is not (ArquivoNaoEncontrado or CaminhoNaoEncontrado);
     }
 
-    // Devolve o código de saída do instalador do PawnIO; -1 se passou do tempo, -2 se o instalador não existe.
     public static int Instalar(string instalador, int msLimite)
     {
         if (!File.Exists(instalador)) return -2;

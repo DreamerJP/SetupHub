@@ -141,7 +141,6 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
         ? (uint)Math.Clamp(Math.Round(limitePadrao * (1 + p / 100.0)), limiteMin, limiteMax)
         : limitePadrao;
 
-    // Sem valor pedido vale o padrão do driver.
     public List<string> AplicarGpu(ConfigPlacaDeVideo alvo)
     {
         var falhas = new List<string>();

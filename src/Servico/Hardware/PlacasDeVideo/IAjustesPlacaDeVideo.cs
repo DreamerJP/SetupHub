@@ -9,10 +9,8 @@ interface IAjustesPlacaDeVideo : IDisposable
     bool Pronto { get; }
     string? Motivo { get; }
     void Abrir();
-    // Preenche só os campos que este lado aplica, e marca a área como lida quando algum deles vale.
     void Faixas(Faixas f);
     List<string> AplicarGpu(ConfigPlacaDeVideo alvo);
-    // Chamado a cada segundo: segue a curva ou devolve a ventoinha ao driver. Devolve a falha atual, se houver.
     string? Ventoinha(VentoinhaGpu v);
     // O driver pode voltar ao padrão sozinho (reinstalação, recarga): confere e reaplica o último pedido.
     void Conferir();
