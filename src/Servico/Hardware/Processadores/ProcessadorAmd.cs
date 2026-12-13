@@ -269,7 +269,13 @@ sealed partial class ProcessadorAmd : IProcessador
         if (Valor(alvo.LimiteTemperatura, Inicial.LimiteTemperatura) is int htc && htc != (Gravado.LimiteTemperatura ?? Inicial.LimiteTemperatura))
             await Passo($"limite de temperatura {htc} °C", async () => { await Chamar("SetcHTCLimit", htc.ToString(Inv)); var v = Numero(await Chamar("GetPMTableData"), "cHTC Current Limit"); bool ok = v is not null && Math.Abs(v.Value - htc) < 1.5; if (ok) Gravado.LimiteTemperatura = htc; return ok; });
         if (Valor(alvo.FmaxDeslocamento, Inicial.FmaxDeslocamento) is int fm && fm != (Gravado.FmaxDeslocamento ?? Inicial.FmaxDeslocamento))
-            await Passo("clock máximo", async () => { var r = await Chamar("SetAutoOverClockCPU", fm.ToString(Inv)); bool ok = !Falhou(Resultado(r, "SetAutoOverClockCPU")); if (ok) Gravado.FmaxDeslocamento = fm; return ok; });
+            await Passo("clock máximo", async () =>
+            {
+                var r = Resultado(await Chamar("SetAutoOverClockCPU", fm.ToString(Inv)), "SetAutoOverClockCPU");
+                if (Falhou(r)) throw new ErroSetupHub("o kit da AMD respondeu: " + (r.Length > 0 ? r : "nada"));
+                Gravado.FmaxDeslocamento = fm;
+                return true;
+            });
         if ((alvo.PboEscala ?? Inicial.PboEscala) is bool pbo && pbo != (Gravado.PboEscala ?? Inicial.PboEscala))
             await Passo("escala do PBO", async () => { await Chamar("EnableDisablePBOScalar", pbo ? "1" : "0"); var r = Resultado(await Chamar("GetPBOScalarStatus"), "GetPBOScalarStatus"); bool ok = r.Contains(pbo ? "Enable" : "Disable"); if (ok) Gravado.PboEscala = pbo; return ok; });
 
