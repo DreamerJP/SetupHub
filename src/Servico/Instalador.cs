@@ -562,13 +562,15 @@ static class Instalador
 
     static void PawnIo()
     {
-        bool tem;
-        try { using var s = new ServiceController("PawnIO"); tem = s.Status != 0; } catch { tem = false; }
-        if (tem) { Log("PawnIO já instalado."); return; }
+        bool registrado = AcessoHardware.ServicoRegistrado();
+        if (registrado && AcessoHardware.Presente()) { Log("PawnIO já instalado."); return; }
+        if (registrado) Log("PawnIO registrado sem o dispositivo de acesso ao hardware: reinstalando.");
         var setup = Path.Combine(Destino, "kits", "PawnIO_setup.exe");
         if (!File.Exists(setup)) { Log("ERRO: PawnIO ausente e o instalador dele não está na pasta do SetupHub."); return; }
         int r = Rodar(setup, "-install -silent", 180000);
-        Log(r == 0 ? "PawnIO instalado." : $"PawnIO: instalador terminou com código {r}.");
+        if (r != 0) Log($"ERRO: PawnIO: instalador terminou com código {r}; processador e chip da placa-mãe ficam sem leitura.");
+        else if (!AcessoHardware.Presente()) Log("ERRO: PawnIO instalado, mas o dispositivo de acesso ao hardware não apareceu; processador e chip da placa-mãe ficam sem leitura.");
+        else Log("PawnIO instalado.");
     }
 
     static void KitDoProcessador(Peca processador)

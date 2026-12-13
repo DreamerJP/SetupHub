@@ -91,6 +91,7 @@ static class Relatorio
         w.WriteString("nome", "PawnIO");
         try { using var s = new ServiceController("PawnIO"); w.WriteString("servico", s.Status.ToString()); }
         catch (InvalidOperationException) { w.WriteString("servico", "não instalado"); }
+        w.WriteBoolean("dispositivoPresente", AcessoHardware.Presente());
         w.WriteEndObject();
         w.WriteStartObject();
         w.WriteString("nome", "Abertura do RivaTuner pela tarefa do Windows");

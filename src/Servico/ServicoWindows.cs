@@ -75,6 +75,7 @@ static unsafe class ServicoWindows
             nucleo = new Motor();
             nucleo.AoSair = () => Informar(SERVICE_STOP_PENDING, 20000);
             nucleo.SairProcesso = () => parado.Set();
+            nucleo.AoDemorar = ms => Informar(SERVICE_START_PENDING, ms);
             nucleo.Iniciar();
             Informar(SERVICE_RUNNING, 0);
             parado.WaitOne();

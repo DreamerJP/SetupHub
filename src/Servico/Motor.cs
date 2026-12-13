@@ -33,6 +33,8 @@ sealed partial class Motor
     string ultimoTextoConfig = "";
     Dictionary<string, double> leituras = new();
     public Action? AoSair;
+    // Partida que vai demorar mais que o previsto avisa o Windows, para o serviço não ser dado como travado.
+    public Action<int>? AoDemorar;
     readonly long inicio = Environment.TickCount64;
     InfoSistema sistema = new();
     bool parado;
@@ -70,6 +72,7 @@ sealed partial class Motor
         servidor.AoFechar = c => { if (ReferenceEquals(c, agente)) AgenteSaiu(); lock (assinantes) assinantes.Remove(c); };
         servidor.Iniciar();
 
+        ConferirAcessoHardware();
         sensores.Abrir();
         bool doCatalogo = placa.Chip.Length > 0;
         Placas.CompletarPelosSensores(placa, sensores);
@@ -96,6 +99,25 @@ sealed partial class Motor
         _ = Task.Run(Preparar);
         Vigiar();
         Registro.Info($"{Produto.Nome} pronto em {Environment.TickCount64 - inicio} ms.");
+    }
+
+    // Os sensores só leem o processador e o chip da placa-mãe pelo PawnIO, e a biblioteca não acusa a falta dele.
+    void ConferirAcessoHardware()
+    {
+        if (AcessoHardware.Presente()) return;
+        const int limite = 120000;
+        int r;
+        if (!Environment.IsPrivilegedProcess) r = -3;
+        else
+        {
+            AoDemorar?.Invoke(limite + 10000);
+            try { r = AcessoHardware.Instalar(AcessoHardware.Instalador, limite); }
+            catch (Exception e) { Registro.Erro("Reinstalar o PawnIO", e); r = -4; }
+        }
+        if (r == 0 && AcessoHardware.Presente()) { Registro.Info("Acesso ao hardware (PawnIO) ausente: reinstalado."); return; }
+        var motivo = r == 0 ? "o PawnIO foi instalado, mas o dispositivo dele não apareceu" : AcessoHardware.DescreverCodigo(r);
+        Registro.Aviso($"Acesso ao hardware (PawnIO) ausente e não reinstalado: {motivo}.");
+        lock (avisos) avisos.Add($"Processador e placa-mãe sem leitura: o acesso ao hardware (PawnIO) não está instalado e a reinstalação falhou ({motivo}). Reinstale o {Produto.Nome}.");
     }
 
     // O que leva segundos fica fora do caminho de partida.
