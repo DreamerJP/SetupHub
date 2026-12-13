@@ -36,7 +36,8 @@ public static partial class Validacao
             Travada("graficos", "Ajustes gráficos", x => x.Jogos.Global, p => p.Graficos);
             Travada("telas", "Telas", x => x.Telas, p => null);
         }
-        Ventoinhas(c.Ventoinhas, f.Placa, m, e, "");
+        var fontesEmUso = anterior is null ? null : FontesEmUso(anterior);
+        Ventoinhas(c.Ventoinhas, f.Placa, m, e, "", fontesEmUso);
         foreach (var k in c.NiveisVentoinhas.Keys) if (!Padroes.Niveis.Contains(k)) e.Add($"Ventoinhas: nível guardado \"{k}\" não existe.");
         Luz(c.Luz, f.Placa, c.Luz.Planos, e, "");
         Processador(SemTravados(c.Processador, f, "processador", anterior?.Processador ?? c.Processador), f, e, "");
@@ -63,7 +64,7 @@ public static partial class Validacao
             if (string.IsNullOrWhiteSpace(p.Nome)) { e.Add("Há um perfil sem nome."); continue; }
             if (!nomes.Add(p.Nome)) e.Add($"Há dois perfis com o nome \"{p.Nome}\".");
             var pre = $"Perfil \"{p.Nome}\": ";
-            if (p.Ventoinhas is not null) Ventoinhas(p.Ventoinhas, f.Placa, m, e, pre);
+            if (p.Ventoinhas is not null) Ventoinhas(p.Ventoinhas, f.Placa, m, e, pre, fontesEmUso);
             if (p.Luz is not null) Luz(p.Luz, f.Placa, c.Luz.Planos.Concat(p.Luz.Planos).ToList(), e, pre);
             if (p.Processador is not null)
             {
@@ -116,7 +117,20 @@ public static partial class Validacao
 
     public static readonly string[] AreasPerfil = { "ventoinhas", "processador", "placaDeVideo", "luz", "energia", "graficos", "sobreposicao" };
 
-    static void Ventoinhas(ConfigVentoinhas v, Placa placa, EstadoMaquina m, List<string> e, string pre)
+    public static bool FonteLida(string fonte, TemperaturasPlaca t) => fonte switch
+    {
+        "sistema" => t.Sistema is not null,
+        "vrm" => t.Vrm is not null,
+        "chipset" => t.Chipset is not null,
+        _ => true,
+    };
+
+    // Só a fonte nova é recusada: a que já estava em uso, recusada, levaria o arquivo inteiro a ser descartado na partida.
+    static HashSet<(string, string)> FontesEmUso(Config c) =>
+        c.Ventoinhas.Saidas.Concat(c.Perfis.Where(p => p.Ventoinhas is not null).SelectMany(p => p.Ventoinhas!.Saidas))
+            .SelectMany(s => s.Fontes.Select(f => (s.Id, f))).ToHashSet();
+
+    static void Ventoinhas(ConfigVentoinhas v, Placa placa, EstadoMaquina m, List<string> e, string pre, HashSet<(string, string)>? fontesEmUso)
     {
         var ids = new HashSet<string>();
         foreach (var s in v.Saidas)
@@ -136,7 +150,10 @@ public static partial class Validacao
                 case "curva":
                     Curva(s.Curva, nome, pre, e, minimo, nuncaPara ? Padroes.CriticaCpu : null, 2, 16);
                     if (s.Fontes.Count == 0) e.Add(pre + $"{nome}: escolha ao menos uma fonte de temperatura.");
-                    foreach (var fo in s.Fontes) if (!FontesTemperatura.Contains(fo)) e.Add(pre + $"{nome}: fonte \"{fo}\" não existe ({string.Join(", ", FontesTemperatura)}).");
+                    foreach (var fo in s.Fontes)
+                        if (!FontesTemperatura.Contains(fo)) e.Add(pre + $"{nome}: fonte \"{fo}\" não existe ({string.Join(", ", FontesTemperatura)}).");
+                        else if (!FonteLida(fo, placa.Temperaturas) && fontesEmUso?.Contains((s.Id, fo)) == false)
+                            e.Add(pre + $"{nome}: a placa não lê a temperatura \"{fo}\", e a ventoinha ficaria em 100%.");
                     if (s.Combinar is not ("maior" or "media")) e.Add(pre + $"{nome}: combinar \"{s.Combinar}\" não existe (maior ou media).");
                     if (s.Suavizacao < 0 || s.Suavizacao > 30) e.Add(pre + $"{nome}: suavização de {s.Suavizacao} s, aceito de 0 a 30 s.");
                     if (s.Histerese < 0 || s.Histerese > 10) e.Add(pre + $"{nome}: histerese de {s.Histerese} °C, aceito de 0 a 10 °C.");

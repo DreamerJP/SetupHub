@@ -82,7 +82,7 @@ static class AcoesVentoinhas
         var usadas = emUso.ToHashSet();
         foreach (var (id, nome, fs) in Fontes)
         {
-            bool lida = fs.All(f => f switch { "sistema" => t?.Sistema is not null, "vrm" => t?.Vrm is not null, "chipset" => t?.Chipset is not null, _ => true });
+            bool lida = fs.All(f => Validacao.FonteLida(f, t ?? new TemperaturasPlaca()));
             if (lida || usadas.Contains(id)) yield return (id, nome);
         }
     }

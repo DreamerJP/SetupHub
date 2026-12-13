@@ -42,6 +42,28 @@ public sealed class ValidacaoTestes
     public void Configuracao_de_fabrica_passa_na_conferencia() => Assert.Empty(Validacao.Conferir(Padrao(Faixas()), Faixas(), Maquina));
 
     [Fact]
+    public void Fonte_que_a_placa_nao_le_e_recusada_quando_nova()
+    {
+        static void Vrm(Config c) { var s = Saida(c, "sys1"); s.Modo = "curva"; s.Fontes = new() { "vrm" }; }
+        Assert.NotEmpty(Conferir(Faixas(), Vrm, comAnterior: true));
+        var comSensor = Faixas();
+        comSensor.Placa.Temperaturas.Vrm = "VRM MOS";
+        Assert.Empty(Conferir(comSensor, Vrm, comAnterior: true));
+    }
+
+    [Fact]
+    public void Fonte_sem_leitura_que_ja_estava_em_uso_continua_aceita()
+    {
+        var f = Faixas();
+        var anterior = Padrao(f);
+        var s = Saida(anterior, "sys1"); s.Modo = "curva"; s.Fontes = new() { "vrm" };
+        var novo = Json.Copia(anterior);
+        Saida(novo, "sys1").Histerese = 3;
+        Assert.Empty(Validacao.Conferir(novo, f, Maquina, anterior));
+        Assert.Empty(Validacao.Conferir(anterior, f, Maquina));
+    }
+
+    [Fact]
     public void Ventoinha_do_processador_nao_pode_ficar_parada()
     {
         Assert.NotEmpty(Conferir(Faixas(), c => { Saida(c, "cpu").Modo = "fixo"; Saida(c, "cpu").Fixo = 0; }));
