@@ -180,7 +180,7 @@ sealed class Sensores : IDisposable
                 g.Clock ??= V(gpu, SensorType.Clock, "GPU Core");
                 g.ClockMemoria ??= V(gpu, SensorType.Clock, "GPU Memory");
                 g.Uso ??= V(gpu, SensorType.Load, "GPU Core");
-                g.Tensao ??= V(gpu, SensorType.Voltage, "GPU Core");
+                g.Tensao ??= V(gpu, SensorType.Voltage, "GPU Core") ?? V(gpu, SensorType.Voltage, "GPU Core Voltage");
                 // O nome do sensor de rotação muda com o fabricante: na NVIDIA ele se chama só "GPU".
                 g.FanRpm ??= V(gpu, SensorType.Fan, "GPU Fan") ?? Comeca(gpu, SensorType.Fan, "GPU");
                 g.FanPorcentagem ??= V(gpu, SensorType.Control, "GPU Fan");

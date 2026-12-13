@@ -76,6 +76,17 @@ static class AcoesVentoinhas
         ("ssd", "SSD", new[] { "ssd" }),
     };
 
+    // Fonte que a placa não lê deixaria a ventoinha em 100% sem parar: só aparece se já estiver em uso.
+    public static IEnumerable<(string Id, string Nome)> FontesDaPlaca(TemperaturasPlaca? t, IEnumerable<string> emUso)
+    {
+        var usadas = emUso.ToHashSet();
+        foreach (var (id, nome, fs) in Fontes)
+        {
+            bool lida = fs.All(f => f switch { "sistema" => t?.Sistema is not null, "vrm" => t?.Vrm is not null, "chipset" => t?.Chipset is not null, _ => true });
+            if (lida || usadas.Contains(id)) yield return (id, nome);
+        }
+    }
+
     public static string FonteId(SaidaVentoinha s)
     {
         var f = s.Fontes.OrderBy(x => x).ToArray();

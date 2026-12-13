@@ -6,5 +6,6 @@
   "ventoinhas": [
     { "id": "cpu", "nome": "Fan CPU", "conector": "CPU_FAN", "saida": 1 },
     { "id": "sys1", "nome": "Fan 1", "conector": "CHA_FAN", "saida": 0 }
-  ]
+  ],
+  "temperaturas": { "sistema": "Temperature #2", "soquete": "Temperature #1" }
 }

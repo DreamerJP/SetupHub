@@ -362,7 +362,7 @@ sealed class Ventoinhas : Tela
         var primeira = saidas[0];
         var curvaComum = saidas.All(s => Json.Texto(s.Curva) == Json.Texto(primeira.Curva));
         var fontes = saidas.Select(AcoesVentoinhas.FonteId).Distinct().ToList();
-        fonte.Selecionar(fontes.Count == 1 ? fontes[0] : null);
+        fonte.Opcoes(AcoesVentoinhas.FontesDaPlaca(Fx?.Placa.Temperaturas, fontes), fontes.Count == 1 ? fontes[0] : null);
         double? agora = Temperatura(primeira, Est);
         curva.Mostrar(curvaComum ? primeira.Curva : new List<Ponto>(), agora, CorCpu(Est?.Cpu.TempMaisQuente));
         for (int i = 0; i < 5; i++)
