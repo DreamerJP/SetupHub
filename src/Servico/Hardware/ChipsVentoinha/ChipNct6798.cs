@@ -27,6 +27,8 @@ sealed class ChipNct6798 : IChipVentoinhas
     {
         sensores = s;
         this.ventoinhas = ventoinhas.ToList();
+        // A configuração é carregada antes de o chip abrir: as saídas do catálogo já valem para ela.
+        Saidas = this.ventoinhas.Select(v => v.Id).ToList();
     }
 
     public void Abrir()

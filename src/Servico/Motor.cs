@@ -377,10 +377,16 @@ sealed partial class Motor
             {
                 var texto = File.ReadAllText(Caminhos.Config);
                 var c = Json.DeTexto<Config>(texto) ?? throw new ErroSetupHub("arquivo vazio");
+                bool completou = Padroes.CompletarSaidas(c, Controlaveis());
                 Padroes.AjustarAoHardware(c, faixas);
                 Padroes.AjustarMinimos(c, Minimo);
                 var erros = Validacao.Conferir(c, faixas, maquina);
-                if (erros.Count == 0) { config = c; ultimoTextoConfig = texto; return; }
+                if (erros.Count == 0)
+                {
+                    config = c; ultimoTextoConfig = texto;
+                    if (completou) { GravarConfig(c); Registro.Info("Ventoinhas com controle novo entraram na configuração, mandadas pela BIOS até serem ajustadas."); }
+                    return;
+                }
                 avisoConfig = "O arquivo de configuração tinha erros e não foi usado: " + string.Join(" ", erros.Take(3));
             }
             catch (Exception e) { avisoConfig = "O arquivo de configuração não pôde ser lido e não foi usado: " + e.Message; }

@@ -88,6 +88,23 @@ public static class Padroes
         if (alvo is null) v.Nivel = nivel;
     }
 
+    // Saída que ganhou controle depois de a configuração existir entra mandada pela BIOS: quem decide assumir é o usuário.
+    public static bool CompletarSaidas(Config c, IEnumerable<VentoinhaPlaca> controlaveis)
+    {
+        bool mudou = false;
+        foreach (var v in controlaveis)
+        {
+            if (c.Ventoinhas.Saidas.Any(s => s.Id == v.Id)) continue;
+            var s = new SaidaVentoinha { Id = v.Id, Nome = v.Nome };
+            var nivel = c.Ventoinhas.Nivel is { Length: > 0 } n && n != "maximo" ? n : "equilibrado";
+            AplicarNivel(new ConfigVentoinhas { Saidas = { s } }, nivel, new[] { v.Id });
+            s.Modo = "bios";
+            c.Ventoinhas.Saidas.Add(s);
+            mudou = true;
+        }
+        return mudou;
+    }
+
     public static NivelVentoinhas Guardar(ConfigVentoinhas v) => new() { Saidas = v.Saidas.Select(Json.Copia).ToList(), Gpu = Json.Copia(v.Gpu) };
 
     // O nível guardado manda; sem ele (nível nunca usado) valem as curvas de fábrica.
