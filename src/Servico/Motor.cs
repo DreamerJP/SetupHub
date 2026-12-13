@@ -58,6 +58,7 @@ sealed partial class Motor
         foreach (var (peca, erro) in faixas.Pecas.Falhas) Registro.Erro($"Identificação: {peca}", erro);
         faixas.Gpu = new InfoGpu { Nome = faixas.Pecas.PlacaDeVideo.Modelo, Driver = faixas.Pecas.DriverDeVideo, VramMb = faixas.Pecas.MemoriaDeVideoMb };
         cpu = ProcessadorPorFabricante.Para(faixas.Pecas.Processador);
+        cpu.Recusou += RegistrarRecusa;
         ajustesVideo = AjustesPlacaDeVideoPorFabricante.Para(faixas.Pecas.PlacaDeVideo);
         if (ajustesVideo is not null)
         {
@@ -214,10 +215,37 @@ sealed partial class Motor
         long boot = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Environment.TickCount64 / 1000;
         bool mesma = Math.Abs(maquina.PartidaWindows - boot) < 120 && maquina.ProcessadorPartida is not null;
         cpu.PartidaGuardada = mesma ? (maquina.ProcessadorPartida!, maquina.CoPartida) : null;
+        lock (travaMaquina)
+            foreach (var (campo, onde) in maquina.RecusasProcessador)
+                if (onde == OndeProcessador) cpu.Recusados.Add(campo);
         await cpu.LerFaixas(faixas);
+        MarcarRecusados();
         if (mesma || !faixas.AreasLidas.Contains("processador")) return;
         lock (travaMaquina) { maquina.PartidaWindows = boot; maquina.ProcessadorPartida = Json.Copia(cpu.Inicial); maquina.CoPartida = cpu.CoInicial.ToList(); }
         SalvarMaquina();
+    }
+
+    string OndeProcessador => $"{sensores.NomeCpu} | BIOS {sistema.Bios}";
+
+    void MarcarRecusados()
+    {
+        foreach (var campo in cpu.Recusados)
+            if (faixas.Campos.TryGetValue("processador." + campo, out var x) && x.Disponivel)
+            {
+                x.Disponivel = false;
+                x.Motivo = "o processador recusou esta mudança com a BIOS atual";
+                faixas.OpcoesProcessador.Remove(campo);
+            }
+    }
+
+    void RegistrarRecusa(string campo)
+    {
+        lock (travaMaquina) maquina.RecusasProcessador[campo] = OndeProcessador;
+        SalvarMaquina();
+        Registro.Aviso($"Processador: \"{campo}\" recusado como não suportado em {OndeProcessador}; sai da tela até trocar a BIOS ou o processador.");
+        MarcarRecusados();
+        SalvarFaixas();
+        _ = Evento("faixas", null);
     }
 
     async Task LerMemoria()

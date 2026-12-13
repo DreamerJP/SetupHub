@@ -13,6 +13,8 @@ sealed class ProcessadorSemAjustes : IProcessador
     public ConfigProcessador Inicial { get; } = new();
     public List<int?> CoInicial { get; } = new();
     public (ConfigProcessador cfg, List<int?> co)? PartidaGuardada { get; set; }
+    public HashSet<string> Recusados { get; } = new();
+    public event Action<string>? Recusou { add { } remove { } }
 
     public Task LerFaixas(Faixas f) { IProcessador.Marcar(f, Motivo); return Task.CompletedTask; }
     public Task<List<string>> Aplicar(ConfigProcessador alvo) => Task.FromResult(new List<string> { "processador: " + Motivo });

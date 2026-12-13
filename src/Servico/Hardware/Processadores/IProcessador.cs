@@ -13,6 +13,8 @@ interface IProcessador
     ConfigProcessador Inicial { get; }
     List<int?> CoInicial { get; }
     (ConfigProcessador cfg, List<int?> co)? PartidaGuardada { get; set; }
+    HashSet<string> Recusados { get; }
+    event Action<string>? Recusou;
     Task LerFaixas(Faixas f);
     // Nulo devolve o valor que a BIOS deixou ao ligar.
     Task<List<string>> Aplicar(ConfigProcessador alvo);

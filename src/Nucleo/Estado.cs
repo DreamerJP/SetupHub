@@ -208,6 +208,8 @@ public sealed class EstadoMaquina
     public List<Atualizacao> Atualizacoes { get; set; } = new();
     public long AtualizacoesEm { get; set; }
     public Dictionary<string, double> ClockMaiorGpu { get; set; } = new();
+    // O SDK da AMD põe a gravação do clock máximo entre as que dependem da BIOS: a recusa vale só para o processador e a BIOS em que ocorreu.
+    public Dictionary<string, string> RecusasProcessador { get; set; } = new();
 }
 
 // Em texto e com chaves do próprio chip: só ele sabe ler; o serviço guarda para devolver à BIOS depois de uma queda.

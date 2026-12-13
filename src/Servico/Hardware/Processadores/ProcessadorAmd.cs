@@ -20,6 +20,8 @@ sealed partial class ProcessadorAmd : IProcessador
     public (ConfigProcessador cfg, List<int?> co)? PartidaGuardada { get; set; }
     public int Nucleos { get; private set; }
     public List<int?> CoInicial { get; private set; } = new();
+    public HashSet<string> Recusados { get; } = new();
+    public event Action<string>? Recusou;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     public ProcessadorAmd()
@@ -171,14 +173,7 @@ sealed partial class ProcessadorAmd : IProcessador
             if (fco.Disponivel) { fco.Min = Math.Max(fco.Min, -50); fco.Max = Math.Min(fco.Max, 30); }
             f.Campos["processador.coTodos"] = fco;
             f.Campos["processador.limiteTemperatura"] = Montar(mmHtc, 1, 95, htc, "°C");
-            var fmax = Teto(Montar(mmFmax, 1, 0, fmaxAtual - fmaxFab, "MHz"), 0);
-            // Há placa em que o kit informa a faixa e recusa toda gravação; regravar o valor atual não muda nada e mostra isso.
-            if (fmax.Disponivel && fmax.Atual is double fmaxDesl)
-            {
-                var r = Resultado(await Chamar("SetAutoOverClockCPU", ((int)fmaxDesl).ToString(Inv)), "SetAutoOverClockCPU");
-                if (Falhou(r)) fmax = new Faixa { Disponivel = false, Motivo = $"o kit da AMD não aceita mudar o clock máximo neste PC ({r})", Padrao = fmax.Padrao, Atual = fmax.Atual, Unidade = "MHz" };
-            }
-            f.Campos["processador.fmaxDeslocamento"] = fmax;
+            f.Campos["processador.fmaxDeslocamento"] = Teto(Montar(mmFmax, 1, 0, fmaxAtual - fmaxFab, "MHz"), 0);
             f.Campos["processador.fmax"] = new Faixa { Disponivel = fmaxAtual is > 0, Motivo = "o kit não informou o clock máximo", Padrao = fmaxFab, Atual = fmaxAtual, Unidade = "MHz" };
             f.Campos["processador.nucleosEstacionados"] = Montar(mmPark, 1, 0, Numero(park, ""), "núcleos");
             f.Campos["processador.pboEscala"] = new Faixa { Disponivel = comPbo && !Falhou(pbo), Motivo = comPbo ? "o kit não aceita a escala do PBO nesta máquina" : semPbo, Atual = pbo.Contains("Enable") ? 1 : 0 };
@@ -275,11 +270,16 @@ sealed partial class ProcessadorAmd : IProcessador
             await Passo($"limite EDC {edc} A", async () => { await Chamar("SetEDCLimit", edc.ToString(Inv)); var v = Numero(await Chamar("GetPMTableData"), "EDC Current Limit"); bool ok = v is not null && Math.Abs(v.Value - edc) < 1.5; if (ok) Gravado.Edc = edc; return ok; });
         if (Valor(alvo.LimiteTemperatura, Inicial.LimiteTemperatura) is int htc && htc != (Gravado.LimiteTemperatura ?? Inicial.LimiteTemperatura))
             await Passo($"limite de temperatura {htc} °C", async () => { await Chamar("SetcHTCLimit", htc.ToString(Inv)); var v = Numero(await Chamar("GetPMTableData"), "cHTC Current Limit"); bool ok = v is not null && Math.Abs(v.Value - htc) < 1.5; if (ok) Gravado.LimiteTemperatura = htc; return ok; });
-        if (Valor(alvo.FmaxDeslocamento, Inicial.FmaxDeslocamento) is int fm && fm != (Gravado.FmaxDeslocamento ?? Inicial.FmaxDeslocamento))
+        if (!Recusados.Contains("fmaxDeslocamento") && Valor(alvo.FmaxDeslocamento, Inicial.FmaxDeslocamento) is int fm && fm != (Gravado.FmaxDeslocamento ?? Inicial.FmaxDeslocamento))
             await Passo("clock máximo", async () =>
             {
                 var r = Resultado(await Chamar("SetAutoOverClockCPU", fm.ToString(Inv)), "SetAutoOverClockCPU");
-                if (Falhou(r)) throw new ErroSetupHub("o kit da AMD respondeu: " + (r.Length > 0 ? r : "nada"));
+                if (Falhou(r))
+                {
+                    // Só "Unsupported Function" vale como recusa permanente; as outras falhas podem ser passageiras.
+                    if (r.Contains("Unsupported", StringComparison.OrdinalIgnoreCase) && Recusados.Add("fmaxDeslocamento")) Recusou?.Invoke("fmaxDeslocamento");
+                    throw new ErroSetupHub("o kit da AMD respondeu: " + (r.Length > 0 ? r : "nada"));
+                }
                 Gravado.FmaxDeslocamento = fm;
                 return true;
             });
