@@ -329,10 +329,15 @@ public sealed class Interprete
                     foreach (var s in c.Ventoinhas.Saidas)
                     {
                         var l = e.Ventoinhas.FirstOrDefault(x => x.Id == s.Id);
-                        string modo = s.Modo switch { "fixo" => $"fixo em {s.Fixo}%", "curva" => $"curva por {string.Join(" e ", s.Fontes)} ({string.Join(" ", s.Curva.Select(p => $"{p.T:0}°C→{p.P:0}%"))})", _ => "curva da BIOS" };
-                        o.WriteLine($"{s.Nome,-9} {(l?.Conectada == true ? Formato.Rpm(l.Rpm) : "sem ventoinha"),-11} aplicando {Formato.Pct(l?.Porcentagem),-5} {modo}{(l?.Defeito == true ? "  DEFEITO" : "")}");
+                        string modo = s.Modo switch
+                        {
+                            "fixo" => $"aplicando {Formato.Pct(l?.Porcentagem),-5} fixo em {s.Fixo}%",
+                            "curva" => $"aplicando {Formato.Pct(l?.Porcentagem),-5} curva por {string.Join(" e ", s.Fontes)} ({string.Join(" ", s.Curva.Select(p => $"{p.T:0}°C→{p.P:0}%"))})",
+                            _ => $"pela BIOS, em {Formato.Pct(l?.Porcentagem)}",
+                        };
+                        o.WriteLine($"{s.Nome,-9} {(l?.Conectada == true ? Formato.Rpm(l.Rpm) : "sem ventoinha"),-13} {modo}{(l?.Defeito == true ? "  DEFEITO" : "")}");
                     }
-                    o.WriteLine($"{"Fan GPU",-9} {Formato.Rpm(e.Gpu.FanRpm),-11} {(c.Ventoinhas.Gpu.Modo == "curva" ? "curva " + string.Join(" ", c.Ventoinhas.Gpu.Curva.Select(p => $"{p.T:0}°C→{p.P:0}%")) : "automática pelo driver")}");
+                    o.WriteLine($"{"Fan GPU",-9} {Formato.Rpm(e.Gpu.FanRpm),-13} {(c.Ventoinhas.Gpu.Modo == "curva" ? "curva " + string.Join(" ", c.Ventoinhas.Gpu.Curva.Select(p => $"{p.T:0}°C→{p.P:0}%")) : "automática pelo driver")}");
                     foreach (var g in c.Ventoinhas.Grupos) o.WriteLine($"Grupo \"{g.Nome}\": {string.Join(", ", g.Itens.Select(i => c.Ventoinhas.Saidas.FirstOrDefault(s => s.Id == i)?.Nome ?? i))}");
                 });
             }
@@ -375,8 +380,13 @@ public sealed class Interprete
                 var f = await Pedir("faixas"); var c = Ler<Config>(await Pedir("config"));
                 return Saida(f, () =>
                 {
-                    foreach (var t in Ler<Faixas>(f).Telas) o.WriteLine($"{t.Nome} ({t.Id}): {t.Largura}x{t.Altura} {t.Hz} Hz; aceita {string.Join(", ", t.Suporta)}" + (t.Taxas.Count > 0 ? $"; taxas {string.Join(", ", t.Taxas)} Hz" : ""));
-                    foreach (var t in c.Telas.Lista) o.WriteLine($"Ajustes de {t.Nome}: {Json.Texto(t)}");
+                    foreach (var t in Ler<Faixas>(f).Telas)
+                    {
+                        o.WriteLine($"{t.Nome}: {t.Largura} × {t.Altura}, {Validacao.Numero(t.Hz)} Hz" + (t.Taxas.Count > 0 ? $"; aceita {string.Join(", ", t.Taxas.Select(Validacao.Numero))} Hz" : ""));
+                        o.WriteLine($"  ajustes em telas.lista[{t.Id}]");
+                        var ajuste = c.Telas.Lista.FirstOrDefault(x => x.Id == t.Id) ?? new AjusteTela { Id = t.Id };
+                        Tabela(JsonDocument.Parse(Json.Texto(ajuste)).RootElement, "  ", campo => AceitaNaTela(t, campo));
+                    }
                 });
             }
             case "perfis":
@@ -391,7 +401,28 @@ public sealed class Interprete
             case "jogos":
             {
                 var c = await Pedir("config", Args(("caminho", "jogos")));
-                return Saida(c, () => o.WriteLine(Ler<string>(c)));
+                return Saida(c, () =>
+                {
+                    var j = JsonDocument.Parse(Ler<string>(c)).RootElement;
+                    o.WriteLine("Ajustes gráficos de todos os jogos (jogos.global)");
+                    if (j.TryGetProperty("global", out var g) && Preenchidos(g).ToList() is { Count: > 0 } ajustes)
+                        foreach (var (k, v) in ajustes) o.WriteLine($"  {k,-20} {v}");
+                    else o.WriteLine("  nenhum: valem os do driver");
+                    o.WriteLine("Limite de quadros (jogos.limiteQuadros): " + (j.TryGetProperty("limiteQuadros", out var lq) && lq.ValueKind == JsonValueKind.Number ? $"{lq.GetRawText()} fps" : "sem limite"));
+                    if (j.TryGetProperty("sobreposicao", out var so))
+                    {
+                        o.WriteLine("Sobreposição (jogos.sobreposicao)");
+                        Tabela(so, "  ");
+                    }
+                    o.WriteLine("Jogos (jogos.lista)");
+                    var lista = j.TryGetProperty("lista", out var l) ? l.EnumerateArray().ToList() : new();
+                    if (lista.Count == 0) o.WriteLine("  nenhum");
+                    foreach (var jogo in lista)
+                    {
+                        o.WriteLine($"  {Texto(jogo, "nome")}: {Texto(jogo, "executavel")}");
+                        foreach (var (k, v) in Preenchidos(jogo).Where(x => x.Campo is not ("nome" or "executavel"))) o.WriteLine($"    {k,-18} {v}");
+                    }
+                });
             }
             case "energia":
             {
@@ -444,7 +475,8 @@ public sealed class Interprete
                     var f = Ler<Faixas>(d);
                     var pre = a.Count > 1 ? a[1] : "";
                     foreach (var (k, x) in f.Campos.Where(kv => kv.Key.StartsWith(pre, StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key))
-                        o.WriteLine($"{k}: " + (x.Disponivel ? $"{Validacao.Numero(x.Min)} a {Validacao.Numero(x.Max)} {x.Unidade}, passo {Validacao.Numero(x.Passo)}" + (x.Padrao is double p ? $", padrão {Validacao.Numero(p)}" : "") + (x.Atual is double at ? $", agora {Validacao.Numero(at)}" : "") : "travado (" + x.Motivo + ")"));
+                        o.WriteLine($"{k}: " + (!x.Disponivel ? "travado (" + x.Motivo + ")" : k.EndsWith(".ajustes", StringComparison.Ordinal) ? "disponível"
+                            : $"{Validacao.Numero(x.Min)} a {Validacao.Numero(x.Max)}{Validacao.Unidade(x.Unidade)}, passo {Validacao.Numero(x.Passo)}" + (x.Padrao is double p ? $", padrão {Validacao.Numero(p)}" : "") + (x.Atual is double at ? $", agora {Validacao.Numero(at)}" : "")));
                 });
             }
             case "sistema":
@@ -512,14 +544,50 @@ public sealed class Interprete
 
     void Campos(Faixas f, string prefixo, object atual)
     {
+        if (f.Campos.GetValueOrDefault(prefixo + "ajustes") is { Disponivel: false } travada) { o.WriteLine("  Ajustes travados: " + travada.Motivo); return; }
         var cfg = JsonDocument.Parse(atual switch { ConfigProcessador p => Json.Texto(p), ConfigPlacaDeVideo g => Json.Texto(g), _ => "{}" }).RootElement;
-        foreach (var (k, x) in f.Campos.Where(kv => kv.Key.StartsWith(prefixo)).OrderBy(kv => kv.Key))
+        // Só o que o "definir" aceita: as demais faixas são leituras ou marcas internas.
+        foreach (var (k, x) in f.Campos.Where(kv => kv.Key.StartsWith(prefixo) && cfg.TryGetProperty(kv.Key[prefixo.Length..], out _)).OrderBy(kv => kv.Key))
         {
             var campo = k[prefixo.Length..];
             string valor = cfg.TryGetProperty(campo, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetRawText() : "padrão";
-            o.WriteLine($"  {campo,-20} {valor,-8} " + (x.Disponivel ? (x.Max > 1 || x.Min < 0 ? $"faixa {Validacao.Numero(x.Min)} a {Validacao.Numero(x.Max)} {x.Unidade}" : "disponível") + (x.Padrao is double p ? $", fábrica {Validacao.Numero(p)}" : "") + (x.Atual is double at ? $", agora {Validacao.Numero(at)}" : "") : "travado: " + x.Motivo));
+            o.WriteLine($"  {campo,-20} {valor,-8} " + (x.Disponivel ? (x.Max > 1 || x.Min < 0 ? $"faixa {Validacao.Numero(x.Min)} a {Validacao.Numero(x.Max)}{Validacao.Unidade(x.Unidade)}" : "disponível") + (x.Padrao is double p ? $", fábrica {Validacao.Numero(p)}" : "") + (x.Atual is double at ? $", agora {Validacao.Numero(at)}" : "") : "travado: " + x.Motivo));
         }
     }
+
+    void Tabela(JsonElement obj, string recuo, Func<string, bool>? mostrar = null)
+    {
+        foreach (var p in obj.EnumerateObject())
+            if (mostrar?.Invoke(p.Name) != false) o.WriteLine($"{recuo}{p.Name,-20} {Valor(p.Value)}");
+    }
+
+    static IEnumerable<(string Campo, string Valor)> Preenchidos(JsonElement obj, string prefixo = "")
+    {
+        foreach (var p in obj.EnumerateObject())
+        {
+            if (p.Value.ValueKind == JsonValueKind.Null) continue;
+            if (p.Value.ValueKind == JsonValueKind.Object) { foreach (var x in Preenchidos(p.Value, prefixo + p.Name + ".")) yield return x; continue; }
+            yield return (prefixo + p.Name, Valor(p.Value));
+        }
+    }
+
+    static string Valor(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.Null => "padrão",
+        JsonValueKind.String => v.GetString() ?? "",
+        JsonValueKind.Array => v.GetArrayLength() == 0 ? "nenhum" : string.Join(", ", v.EnumerateArray().Select(Valor)),
+        _ => v.GetRawText(),
+    };
+
+    static string Texto(JsonElement obj, string nome) => obj.TryGetProperty(nome, out var v) ? Valor(v) : "";
+
+    static bool AceitaNaTela(InfoTela t, string campo) => t.Suporta.Contains(campo switch
+    {
+        "freeSync" => "freesync",
+        "corPersonalizada" or "brilho" or "contraste" or "saturacao" or "matiz" or "temperatura" => "cor",
+        "variBrightNivel" => "variBright",
+        _ => campo,
+    });
 
     async Task<int> Listar(string qual)
     {

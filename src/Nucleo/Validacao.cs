@@ -89,6 +89,10 @@ public static partial class Validacao
             if (a.Tipo == "queda-clock" && (a.Acima < 50 || a.Acima > 110)) e.Add($"Alerta de queda de clock com {a.Acima} °C: aceito de 50 a 110 °C.");
         }
         Aparencia(c.Aparencia, e);
+        // O perfil ativo guarda uma cópia dos ajustes atuais: o mesmo erro nele é a mesma causa.
+        var doAtivo = $"Perfil \"{c.PerfilAtivo}\": ";
+        var gerais = e.Where(x => !x.StartsWith("Perfil \"", StringComparison.Ordinal)).ToHashSet();
+        e.RemoveAll(x => x.StartsWith(doAtivo, StringComparison.Ordinal) && gerais.Contains(x[doAtivo.Length..]));
         return e;
     }
 
@@ -278,7 +282,7 @@ public static partial class Validacao
             return;
         }
         if (v < x.Min - 1e-9 || v > x.Max + 1e-9)
-            e.Add(pre + $"{nome} {Numero(v)} {x.Unidade}: fora da faixa do hardware, de {Numero(x.Min)} a {Numero(x.Max)} {x.Unidade}.".Replace("  ", " "));
+            e.Add(pre + $"{nome} {Numero(v)}{Unidade(x.Unidade)}: fora da faixa do hardware, de {Numero(x.Min)} a {Numero(x.Max)}{Unidade(x.Unidade)}.");
         else if (x.Passo > 0 && Math.Abs((v - x.Min) / x.Passo - Math.Round((v - x.Min) / x.Passo)) > 1e-6)
             e.Add(pre + $"{nome} {Numero(v)}: tem que andar de {Numero(x.Passo)} em {Numero(x.Passo)}.");
     }
@@ -449,6 +453,8 @@ public static partial class Validacao
         var tecla = partes[^1];
         return tecla.Length == 1 && char.IsLetterOrDigit(tecla[0]) || TeclaRegex().IsMatch(tecla);
     }
+
+    public static string Unidade(string? u) => string.IsNullOrEmpty(u) ? "" : " " + u;
 
     public static string Numero(double v) => v.ToString(Math.Abs(v - Math.Round(v)) < 1e-9 ? "0" : "0.##", CultureInfo.GetCultureInfo("pt-BR"));
 

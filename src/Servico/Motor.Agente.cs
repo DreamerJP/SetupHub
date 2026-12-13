@@ -20,6 +20,9 @@ sealed partial class Motor
         var r = await c.PedirAsync("agente.faixas", null, 30000);
         if (r.Ok && Json.Ler<Faixas>(r.Dados) is { } fg)
         {
+            // As faixas guardadas em disco podem ser de outra versão: área que a janela relê perde o que ela não informa mais.
+            var areas = fg.Campos.Keys.Where(k => k.Contains('.')).Select(k => k[..(k.IndexOf('.') + 1)]).ToHashSet();
+            foreach (var k in faixas.Campos.Keys.Where(k => areas.Any(a => k.StartsWith(a, StringComparison.Ordinal))).ToList()) faixas.Campos.Remove(k);
             foreach (var (k, v) in fg.Campos) faixas.Campos[k] = v;
             foreach (var a in fg.AreasLidas) if (!faixas.AreasLidas.Contains(a)) faixas.AreasLidas.Add(a);
             faixas.Telas = fg.Telas; faixas.Gpu = fg.Gpu ?? faixas.Gpu; faixas.AjustesDeVideo = fg.AjustesDeVideo; faixas.RivaTuner = fg.RivaTuner;
