@@ -375,7 +375,7 @@ public sealed class Interprete
                 var f = await Pedir("faixas"); var c = Ler<Config>(await Pedir("config"));
                 return Saida(f, () =>
                 {
-                    foreach (var t in Ler<Faixas>(f).Telas) o.WriteLine($"{t.Nome} ({t.Id}): {t.Largura}x{t.Altura} {t.Hz} Hz; aceita {string.Join(", ", t.Suporta)}");
+                    foreach (var t in Ler<Faixas>(f).Telas) o.WriteLine($"{t.Nome} ({t.Id}): {t.Largura}x{t.Altura} {t.Hz} Hz; aceita {string.Join(", ", t.Suporta)}" + (t.Taxas.Count > 0 ? $"; taxas {string.Join(", ", t.Taxas)} Hz" : ""));
                     foreach (var t in c.Telas.Lista) o.WriteLine($"Ajustes de {t.Nome}: {Json.Texto(t)}");
                 });
             }

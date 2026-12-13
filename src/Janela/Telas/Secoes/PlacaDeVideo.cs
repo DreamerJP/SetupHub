@@ -34,6 +34,7 @@ sealed class PlacaDeVideo : Tela
     Botao assistBotao = null!;
     Fluxo ajustes = null!;
     TextBlock soLeitura = null!;
+    Border linhaZero = null!, cartaoVentoinhas = null!, cartaoAssistente = null!;
 
     static readonly (string Campo, string Nome, string Un)[] Campos =
     {
@@ -165,14 +166,14 @@ sealed class PlacaDeVideo : Tela
         foreach (var (campo, nome, un, d, valor, rot, linha) in campos)
         {
             var f = Fx?.Campos.GetValueOrDefault("placaDeVideo." + campo);
-            linha.Visibility = f is null || !f.Disponivel && campo == "clockMin" ? Visibility.Collapsed : Visibility.Visible;
-            if (f is null) continue;
-            if (f.Disponivel) { d.Min = f.Min; d.Max = f.Max; d.Passo = Math.Max(1, f.Passo); }
+            linha.Visibility = f is { Disponivel: true } ? Visibility.Visible : Visibility.Collapsed;
+            if (f is not { Disponivel: true }) continue;
+            d.Min = f.Min; d.Max = f.Max; d.Passo = Math.Max(1, f.Passo);
             double v = Valor(rascunho, campo) ?? f.Atual ?? f.Padrao ?? 0;
             d.Valor = v;
             valor.Text = Texto(campo, v) + " " + un;
-            rot.Text = f.Disponivel ? $"padrão {Validacao.Numero(f.Padrao ?? 0)}, de {Validacao.Numero(f.Min)} a {Validacao.Numero(f.Max)} {un}" : "travado: " + f.Motivo;
-            d.IsEnabled = manual && f.Disponivel;
+            rot.Text = $"padrão {Validacao.Numero(f.Padrao ?? 0)}, de {Validacao.Numero(f.Min)} a {Validacao.Numero(f.Max)} {un}";
+            d.IsEnabled = manual;
             linha.Opacity = manual ? 1 : 0.55;
         }
         var fr = Fx?.Campos.GetValueOrDefault("placaDeVideo.memoriaRapida");
@@ -181,6 +182,10 @@ sealed class PlacaDeVideo : Tela
         rapidaMem.IsEnabled = manual;
         modo.Selecionar(manual ? "manual" : "auto");
         aplicar.IsEnabled = manual && c is not null && Json.Texto(rascunho) != Json.Texto(c.PlacaDeVideo);
+        bool Vale(string k) => Fx?.Campos.GetValueOrDefault(k) is { Disponivel: true };
+        linhaZero.Visibility = Vale("ventoinhas.gpu.paradaEmRepouso") ? Visibility.Visible : Visibility.Collapsed;
+        cartaoVentoinhas.Visibility = Vale("ventoinhas.gpu.velocidade") ? Visibility.Visible : Visibility.Collapsed;
+        cartaoAssistente.Visibility = Vale("placaDeVideo.tensao") ? Visibility.Visible : Visibility.Collapsed;
     }
 
     Border MontarVentoinhas()
@@ -204,8 +209,9 @@ sealed class PlacaDeVideo : Tela
             cols.Add(K.Col(4, t, p));
         }
         gradePontos.Children.Add(K.Iguais(5, 6, cols));
-        return K.Cartao(K.Col(10, K.Titulo("Ventoinhas da placa"),
-            K.LinhaAjuste("Parar em repouso", zero, 40, 40),
+        linhaZero = K.LinhaAjuste("Parar em repouso", zero, 40, 40);
+        return cartaoVentoinhas = K.Cartao(K.Col(10, K.Titulo("Ventoinhas da placa"),
+            linhaZero,
             K.LinhaAjuste("Curva", curvaModo, 196, 40),
             fundo, gradePontos));
     }
@@ -237,7 +243,7 @@ sealed class PlacaDeVideo : Tela
         assistTxt = new TextBlock { Text = "Clock mais alto sustentado, com menos calor e ruído no mesmo consumo. Reduz a tensão em etapas de 10 mV, testa a estabilidade em cada uma e grava uma etapa acima da última aprovada, como margem de segurança.", Foreground = P.Secundario, TextWrapping = TextWrapping.Wrap, FontSize = P.F(14), LineHeight = P.F(19.6) };
         assistBotao = Botao.Cheio("Começar", () => _ = Assistente(), 36);
         assistBotao.Width = 200; assistBotao.HorizontalAlignment = HorizontalAlignment.Left;
-        return K.Cartao(K.Col(8, K.Titulo("Assistente de redução de tensão"), assistTxt, assistBotao));
+        return cartaoAssistente = K.Cartao(K.Col(8, K.Titulo("Assistente de redução de tensão"), assistTxt, assistBotao));
     }
 
     async Task Assistente()
