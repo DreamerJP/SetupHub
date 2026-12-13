@@ -32,7 +32,7 @@ public sealed class TelasNvidiaAceitacao
     }
 
     [Fact]
-    public void Taxa_variavel_so_aparece_quando_o_driver_aceita_gravar()
+    public void Taxa_variavel_liga_desliga_e_volta_ao_que_a_tela_tinha()
     {
         using var placa = new PlacaDeVideoNvidia();
         placa.Abrir();
