@@ -37,7 +37,7 @@ static class PlacaDeVideoPorFabricante
     public static IPlacaDeVideo Para(Peca placa) => placa.Fabricante switch
     {
         Fabricante.Amd => new PlacaDeVideoAmd(),
-        Fabricante.Nvidia => new PlacaDeVideoSemAjustes("os ajustes de placa de vídeo NVIDIA ainda não têm suporte"),
+        Fabricante.Nvidia => new PlacaDeVideoNvidia(),
         Fabricante.Intel => new PlacaDeVideoSemAjustes("os ajustes de placa de vídeo Intel ainda não têm suporte"),
         _ => new PlacaDeVideoSemAjustes("o fabricante da placa de vídeo não foi reconhecido"),
     };

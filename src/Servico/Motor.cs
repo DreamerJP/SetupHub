@@ -6,6 +6,7 @@ using SetupHub.Nucleo;
 using SetupHub.Servico.Hardware;
 using SetupHub.Servico.Hardware.ChipsVentoinha;
 using SetupHub.Servico.Hardware.LeitoresBios;
+using SetupHub.Servico.Hardware.PlacasDeVideo;
 using SetupHub.Servico.Hardware.Processadores;
 
 namespace SetupHub.Servico;
@@ -23,6 +24,7 @@ sealed partial class Motor
     Ventoinhas ventoinhas = null!;
     Luz luz = null!;
     IProcessador cpu = null!;
+    IAjustesPlacaDeVideo? ajustesVideo;
     ILeitorBios? leitorBios;
     Estabilidade estabilidade = null!;
     Historico? historico;
@@ -56,6 +58,13 @@ sealed partial class Motor
         foreach (var (peca, erro) in faixas.Pecas.Falhas) Registro.Erro($"Identificação: {peca}", erro);
         faixas.Gpu = new InfoGpu { Nome = faixas.Pecas.PlacaDeVideo.Modelo, Driver = faixas.Pecas.DriverDeVideo, VramMb = faixas.Pecas.MemoriaDeVideoMb };
         cpu = ProcessadorPorFabricante.Para(faixas.Pecas.Processador);
+        ajustesVideo = AjustesPlacaDeVideoPorFabricante.Para(faixas.Pecas.PlacaDeVideo);
+        if (ajustesVideo is not null)
+        {
+            try { ajustesVideo.Abrir(); } catch (Exception e) { Registro.Erro("Abrir os ajustes da placa de vídeo", e); }
+            ajustesVideo.Faixas(faixas);
+            Registro.Info(ajustesVideo.Pronto ? "Placa de vídeo: limite de energia e ventoinha pelo serviço." : "Placa de vídeo sem ajustes pelo serviço: " + ajustesVideo.Motivo + ".");
+        }
         leitorBios = LeitorBiosPorFabricante.Para(faixas.Pecas);
         faixas.Campos["sistema.bios"] = new Faixa { Disponivel = leitorBios is not null, Motivo = leitorBios is null ? "a leitura das opções desta BIOS ainda não tem suporte" : null };
         if (leitorBios is null) Registro.Info("BIOS: " + faixas.Campos["sistema.bios"].Motivo + ".");
@@ -276,6 +285,16 @@ sealed partial class Motor
         bool noite = c.Ventoinhas.Noite.Ligado && Horario.Dentro(c.Ventoinhas.Noite.Inicio, c.Ventoinhas.Noite.Fim, DateTime.Now);
         ventoinhas.NoiteMax = c.Ventoinhas.Noite.Maximo;
         if (!parado) ventoinhas.Ciclo(VentoinhasEfetivas(c), e, l, noite);
+        string? falhaVentoinhaGpu = null;
+        if (!parado && ajustesVideo is { Pronto: true } av)
+        {
+            try
+            {
+                falhaVentoinhaGpu = av.Ventoinha(VentoinhasEfetivas(c).Gpu);
+                if (n % 30 == 10) av.Conferir();
+            }
+            catch (Exception x) { Registro.Erro("Ajustes da placa de vídeo no ciclo", x); }
+        }
         foreach (var v in e.Ventoinhas)
         {
             if (v.Rpm is double r) l["fan." + v.Id] = r;
@@ -301,6 +320,7 @@ sealed partial class Motor
         lock (avisos) e.Avisos = avisos.ToList();
         if (!ventoinhas.Disponivel && ventoinhas.TemTradutor) e.Avisos.Add("Ventoinhas sem controle: " + ventoinhas.Motivo);
         else if (ventoinhas.Falha is string vf) e.Avisos.Add(vf);
+        if (falhaVentoinhaGpu is not null) e.Avisos.Add(falhaVentoinhaGpu);
         Alertas(c, e, l);
         estado = e;
         historico?.Adicionar(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), l);
@@ -537,6 +557,12 @@ sealed partial class Motor
         rodando = false;
         laco?.Join(3000);
         try { ventoinhas?.DevolverTudo(); } catch (Exception e) { Registro.Erro("Devolver ventoinhas", e); }
+        try
+        {
+            if (ajustesVideo?.Devolver() is { Count: > 0 } falhasVideo) Registro.Aviso("Placa de vídeo não voltou ao padrão do driver: " + string.Join(", ", falhasVideo));
+            ajustesVideo?.Dispose();
+        }
+        catch (Exception e) { Registro.Erro("Devolver a placa de vídeo ao driver", e); }
         try { luz.Encerrar(); } catch (Exception e) { Registro.Erro("Encerrar luz", e); }
         try { historico?.Dispose(); } catch { }
         try { vigia?.Dispose(); } catch { }

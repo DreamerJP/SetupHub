@@ -43,11 +43,17 @@ sealed partial class Motor
         }
         if (Mudou(c => c.Energia)) Area("energia", () => Task.FromResult(Energia.Aplicar(novo.Energia)));
         if (Mudou(c => c.Windows)) Area("windows", () => Task.FromResult(WindowsSistema(novo.Windows)));
+        bool videoNoServico = ajustesVideo is { Pronto: true };
+        if (videoNoServico && Mudou(c => c.PlacaDeVideo))
+        {
+            MarcarPendenteGpu(novo.PlacaDeVideo);
+            Area("placa de vídeo", () => Task.FromResult(ajustesVideo!.AplicarGpu(novo.PlacaDeVideo)));
+        }
         if (agente is not null)
         {
             var p = new PedidoAgente();
             bool algo = false;
-            if (Mudou(c => c.PlacaDeVideo)) { p.PlacaDeVideo = novo.PlacaDeVideo; algo = true; MarcarPendenteGpu(novo.PlacaDeVideo); }
+            if (!videoNoServico && Mudou(c => c.PlacaDeVideo)) { p.PlacaDeVideo = novo.PlacaDeVideo; algo = true; MarcarPendenteGpu(novo.PlacaDeVideo); }
             if (Mudou(c => c.Ventoinhas.Gpu) || jogo) { p.Ventoinha = VentoinhasEfetivas(novo).Gpu; algo = true; }
             if (Mudou(c => c.Jogos.Global) || jogo) { p.Graficos = GraficosEfetivos(novo); algo = true; }
             if (Mudou(c => c.Telas)) { p.Telas = novo.Telas; algo = true; }
@@ -56,7 +62,7 @@ sealed partial class Motor
             if (Mudou(c => c.Windows)) { p.Windows = novo.Windows; algo = true; }
             if (algo) Area("placa de vídeo e telas", () => PedirAgente(p));
         }
-        else if (Mudou(c => c.PlacaDeVideo) || Mudou(c => c.Jogos) || Mudou(c => c.Telas) || Mudou(c => c.Ventoinhas.Gpu))
+        else if ((!videoNoServico && (Mudou(c => c.PlacaDeVideo) || Mudou(c => c.Ventoinhas.Gpu))) || Mudou(c => c.Jogos) || Mudou(c => c.Telas))
             lock (r) r.Areas["placa de vídeo e telas"] = "aplica quando a janela do SetupHub abrir nesta sessão";
         await Task.WhenAll(tarefas);
         if (r.Falhas.Count > 0) Registro.Aviso("Falhas ao aplicar: " + string.Join(" | ", r.Falhas));
