@@ -30,7 +30,7 @@ sealed class AgenteSessao : IDisposable
     public void Iniciar()
     {
         lig.Agente = Tratar;
-        _ = Task.Run(() => { videoPronto = video.Abrir(); });
+        _ = Task.Run(() => { monitoresAbertos = TelasWindows.Ligacoes(); videoPronto = video.Abrir(); });
         relogio = new Timer(_ => Ciclo(), null, 1000, 1000);
         relogioSom = new Timer(_ => CicloSom(), null, 1000, 50);
         lig.AoConfig += c => App.Interface(() => DefinirAtalhos(c));
@@ -71,8 +71,32 @@ sealed class AgenteSessao : IDisposable
                 Rtss.Texto(texto.Length > 0 ? texto : " ");
             }
             if (voltas % 5 == 0 && Rtss.Rodando) Rtss.Mostrar(sobre.Ligada);
+            if (voltas % 5 == 0) ConferirMonitores();
         }
         catch (Exception e) { RegistroJanela.Erro("Leitura da placa de vídeo e sobreposição", e); }
+    }
+
+    string monitoresVistos = "", monitoresAbertos = "";
+
+    // Só reabre quando duas conferências seguidas coincidem: o monitor pode ir e voltar mais de uma vez até firmar a ligação.
+    void ConferirMonitores()
+    {
+        if (!videoPronto) return;
+        var agora = TelasWindows.Ligacoes();
+        bool firme = agora == monitoresVistos;
+        monitoresVistos = agora;
+        if (!firme || agora == monitoresAbertos) return;
+        monitoresAbertos = agora;
+        _ = Task.Run(ReabrirVideo);
+    }
+
+    async Task ReabrirVideo()
+    {
+        await travaVideo.WaitAsync();
+        try { if (!video.Reabrir()) monitoresAbertos = ""; }
+        catch (Exception e) { RegistroJanela.Erro("Reabrir a placa de vídeo depois de mudança no monitor", e); }
+        finally { travaVideo.Release(); }
+        await lig.RelerFaixas();
     }
 
     // O efeito Música precisa do volume 20 vezes por segundo; só mede quando alguma saída usa o efeito.
@@ -155,7 +179,8 @@ sealed class AgenteSessao : IDisposable
                 var telas = TelasWindows.Listar();
                 // Sem driver que liste as telas, elas vêm do Windows, só com a taxa de atualização. Essa já é a leitura
                 // completa do que dá para mudar nelas: sem marcar a área como lida, a troca de taxa seria recusada.
-                if (f.Telas.Count == 0 && telas.Count > 0)
+                bool peloDriver = f.Telas.Count > 0;
+                if (!peloDriver && telas.Count > 0)
                 {
                     f.Telas = telas.Select(w => new InfoTela { Id = w.dispositivo, Nome = w.monitor.Length > 0 ? w.monitor : w.dispositivo, Largura = w.w, Altura = w.h }).ToList();
                     if (!f.AreasLidas.Contains("telas")) f.AreasLidas.Add("telas");
@@ -174,6 +199,14 @@ sealed class AgenteSessao : IDisposable
                     t.Taxas = w.taxas;
                     t.Hz = w.hz;
                     t.Suporta.Add("hz");
+                    // O driver também responde que a tela não aceita quando o recurso está só desligado no menu do monitor.
+                    if (!peloDriver || t.Suporta.Contains("freesync")) continue;
+                    t.InformaSincronia = TelasWindows.InformaSincroniaVariavel(w.dispositivo);
+                    f.Campos[$"telas.{t.Id}.freesync"] = new Faixa
+                    {
+                        Disponivel = false,
+                        Motivo = t.InformaSincronia ? "está desligado no monitor: ligue no menu dele" : "não foi detectado: confira no menu do monitor",
+                    };
                 }
                 return new Mensagem { Ok = true, Dados = Json.Elemento(f) };
             }
@@ -190,6 +223,15 @@ sealed class AgenteSessao : IDisposable
                 await travaVideo.WaitAsync();
                 try { ok = video.VoltarFabrica(); } finally { travaVideo.Release(); }
                 return new Mensagem { Ok = ok, Erro = ok ? null : "O driver não confirmou a volta aos ajustes de fábrica." };
+            }
+            case "agente.resolucao":
+            {
+                var p = Json.Ler<PedidoResolucao>(m.Args) ?? new PedidoResolucao();
+                await EsperarVideo();
+                string? erro;
+                await travaVideo.WaitAsync();
+                try { erro = p.Criar ? video.CriarResolucao(p.Tela, p.Largura, p.Altura, p.Hz) : video.ExcluirResolucao(p.Tela, p.Largura, p.Altura, p.Hz); } finally { travaVideo.Release(); }
+                return new Mensagem { Ok = erro is null, Erro = erro };
             }
             case "agente.limparCache":
             {
@@ -228,12 +270,12 @@ sealed class AgenteSessao : IDisposable
                 if (Rtss.Instalado)
                 {
                     f.AddRange(Rtss.Perfil(new() { ["FramerateLimit"] = Math.Max(0, lim) }));
-                    graficos ??= new Ajustes3D();
+                    graficos ??= GraficosGuardados();
                     graficos.Frtc = false;
                 }
                 else
                 {
-                    graficos ??= new Ajustes3D();
+                    graficos ??= GraficosGuardados();
                     graficos.Frtc = lim > 0;
                     if (lim > 0) graficos.FrtcFps = lim;
                 }
@@ -273,6 +315,16 @@ sealed class AgenteSessao : IDisposable
         return f;
     }
 
+    Ajustes3D GraficosGuardados() => Json.Copia(lig.Config?.Jogos.Global ?? new Ajustes3D());
+
+    // Só a tensão muda no teste: campo vazio no pedido devolveria os outros ajustes da placa ao padrão.
+    ConfigPlacaDeVideo ComTensao(int tensao)
+    {
+        var p = Json.Copia(lig.Config?.PlacaDeVideo ?? new ConfigPlacaDeVideo());
+        p.Tensao = tensao;
+        return p;
+    }
+
     // Um passo de folga: 60 s de teste não pegam os picos de um jogo longo.
     async Task<Mensagem> AssistenteGpu(Mensagem m)
     {
@@ -298,7 +350,7 @@ sealed class AgenteSessao : IDisposable
                 Progresso($"Testando {v} mV por {segundos} s", (double)(inicio - v) / Math.Max(passo, inicio - piso));
                 List<string> falhas;
                 await travaVideo.WaitAsync();
-                try { falhas = video.AplicarGpu(new ConfigPlacaDeVideo { Tensao = v }); } finally { travaVideo.Release(); }
+                try { falhas = video.AplicarGpu(ComTensao(v)); } finally { travaVideo.Release(); }
                 if (falhas.Count > 0) break;
                 bool ok = true;
                 var relogioTeste = System.Diagnostics.Stopwatch.StartNew();
@@ -316,12 +368,12 @@ sealed class AgenteSessao : IDisposable
         if (cancelar.IsCancellationRequested)
         {
             await travaVideo.WaitAsync();
-            try { video.AplicarGpu(new ConfigPlacaDeVideo { Tensao = inicio }); } finally { travaVideo.Release(); }
+            try { video.AplicarGpu(ComTensao(inicio)); } finally { travaVideo.Release(); }
             return new Mensagem { Ok = false, Erro = "Assistente cancelado; tensão de volta a " + inicio + " mV." };
         }
         int gravar = estavel < inicio ? Math.Min(inicio, estavel + passo) : inicio;
         await travaVideo.WaitAsync();
-        try { video.AplicarGpu(new ConfigPlacaDeVideo { Tensao = gravar }); } finally { travaVideo.Release(); }
+        try { video.AplicarGpu(ComTensao(gravar)); } finally { travaVideo.Release(); }
         Progresso($"Aprovado até {estavel} mV; gravado {gravar} mV", 1);
         return new Mensagem { Ok = true, Dados = Json.Elemento(gravar) };
     }

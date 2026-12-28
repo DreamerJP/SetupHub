@@ -72,7 +72,9 @@ sealed partial class Motor
         switch (m.Comando)
         {
             case "estado": return Ok(estado);
-            case "faixas": return Ok(faixas);
+            case "faixas":
+                if (B(a, "reler") == true) await RelerFaixas();
+                return Ok(faixas);
             case "config":
                 var cam = S(a, "caminho");
                 if (string.IsNullOrEmpty(cam)) return Ok(Copia());
@@ -110,7 +112,11 @@ sealed partial class Motor
                 var caminho = S(a, "caminho") ?? throw new ErroSetupHub("Falta o caminho do campo.");
                 var valor = S(a, "valor") ?? "";
                 var novo = Caminho.Definir(Copia(), caminho, valor);
-                return Ok(await Trocar(novo, "comando definir " + caminho));
+                var rd = await Trocar(novo, "comando definir " + caminho);
+                const string graficos = "jogos.global.";
+                if (caminho.StartsWith(graficos, StringComparison.OrdinalIgnoreCase) && AjustesGraficos.ValeQuando(novo.Jogos.Global, caminho[graficos.Length..], faixas) is string quando)
+                    rd.Avisos.Add($"Guardado, mas só passa a valer quando {quando}.");
+                return Ok(rd);
             }
             case "config.gravar":
             {
@@ -316,7 +322,8 @@ sealed partial class Motor
             {
                 var n = Copia(); n.PlacaDeVideo = new ConfigPlacaDeVideo(); n.Ventoinhas.Gpu = new VentoinhaGpu();
                 var r = await Trocar(n, "placa de vídeo no padrão");
-                if (agente is not null) await agente.PedirAsync("agente.fabrica", null, 30000);
+                if (agente is not null && await agente.PedirAsync("agente.fabrica", null, 30000) is { Ok: false } semFabrica) r.Falhas.Add(semFabrica.Erro ?? "o driver não respondeu à volta de fábrica");
+                _ = RelerFaixas();
                 return Ok(r);
             }
             case "placaDeVideo.assistente":
@@ -337,6 +344,21 @@ sealed partial class Motor
                     return $"Tensão gravada: {tensao} mV, 10 mV acima do último valor aprovado.";
                 });
                 return Ok(tarefa);
+            }
+            case "tela.resolucao":
+            {
+                var ag = agente ?? throw new ErroSetupHub("Criar ou excluir resolução requer a janela do SetupHub aberta nesta sessão.");
+                var pedida = S(a, "tela");
+                var tela = faixas.Telas.FirstOrDefault(t => pedida is null || t.Id == pedida || string.Equals(t.Nome, pedida, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new ErroSetupHub($"A tela \"{pedida}\" não existe. Telas: {string.Join(", ", faixas.Telas.Select(t => t.Nome))}.");
+                int l = I(a, "largura") ?? 0, h = I(a, "altura") ?? 0, hz = I(a, "hz") ?? 0;
+                bool criar = S(a, "acao") == "criar";
+                if (criar && Temporizacao.Recusa(l, h, hz) is string recusa) throw new ErroSetupHub($"Resolução recusada: {recusa}.");
+                var r = await ag.PedirAsync("agente.resolucao", Json.Elemento(new PedidoResolucao { Tela = tela.Id, Criar = criar, Largura = l, Altura = h, Hz = hz }), 30000);
+                if (!r.Ok) throw new ErroSetupHub($"{l} × {h} a {hz} Hz: {r.Erro ?? "o driver não respondeu"}.");
+                Registro.Info($"Resolução {l} × {h} a {hz} Hz {(criar ? "criada" : "excluída")} na tela {tela.Nome}.");
+                await RelerFaixas();
+                return Ok(criar ? $"{l} × {h} a {hz} Hz criada em {tela.Nome}. Para usar, escolha nas configurações de vídeo do Windows ou no jogo." : $"{l} × {h} a {hz} Hz excluída de {tela.Nome}.");
             }
             case "jogos.limparCache":
             {

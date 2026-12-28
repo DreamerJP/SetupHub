@@ -173,4 +173,60 @@ public sealed class ValidacaoTestes
         var erros = Conferir(f, c => c.Telas.Lista.Add(new AjusteTela { Id = "tela1", Nome = "Tela", Hz = hz }), comAnterior: true);
         Assert.Equal(aceito, erros.Count == 0);
     }
+
+    static Faixas ComVideo()
+    {
+        var f = Faixas();
+        f.AjustesDeVideo = true;
+        f.AreasLidas.Add("graficos"); f.AreasLidas.Add("telas");
+        foreach (var r in AjustesGraficos.Recursos) f.Campos["graficos." + r.Campo] = new Faixa { Max = 1 };
+        foreach (var n in AjustesGraficos.Recursos.SelectMany(r => r.Niveis)) f.Campos["graficos." + n.Campo] = new Faixa { Max = 140 };
+        f.Campos["ventoinhas.gpu.ruidoMinimo"] = new Faixa { Disponivel = false, Motivo = "o driver não oferece" };
+        f.Telas.Add(new InfoTela { Id = "1", Nome = "Tela", Suporta = { "escalaGpu", "modoEscala" } });
+        f.Campos["telas.1.escalaInteira"] = new Faixa { Disponivel = false, Motivo = "requer a escala pela placa de vídeo ligada" };
+        return f;
+    }
+
+    [Fact]
+    public void Sincronia_indisponivel_manda_conferir_o_menu_do_monitor()
+    {
+        var f = ComVideo();
+        f.Campos["telas.1.freesync"] = new Faixa { Disponivel = false, Motivo = "está desligado no monitor: ligue no menu dele" };
+        static void Ligar(Config c) => c.Telas.Lista.Add(new AjusteTela { Id = "1", Nome = "Tela", FreeSync = true });
+        Assert.Contains("Tela \"Tela\": FreeSync está desligado no monitor: ligue no menu dele.", Conferir(f, Ligar));
+    }
+
+    [Fact]
+    public void Graficos_que_nao_funcionam_juntos_sao_recusados_quando_novos()
+    {
+        static void Junto(Config c) { c.Jogos.Global.Chill = true; c.Jogos.Global.AntiLag = true; }
+        var f = ComVideo();
+        Assert.Contains("não funcionam juntos", Assert.Single(Conferir(f, Junto, comAnterior: true)));
+        var anterior = Padrao(f); Junto(anterior);
+        var novo = Json.Copia(anterior); novo.Jogos.Global.Fsr = true;
+        Assert.Empty(Validacao.Conferir(novo, f, Maquina, anterior));
+        Assert.Single(Conferir(f, c => c.Jogos.Global.TesselacaoNivel = 5, comAnterior: true));
+        Assert.Single(Conferir(f, c => { c.Jogos.Global.Rsr = true; c.Telas.Lista.Add(new AjusteTela { Id = "1", EscalaGpu = false }); }, comAnterior: true));
+    }
+
+    [Fact]
+    public void Ruido_minimo_que_a_placa_nao_aceita_e_recusado()
+    {
+        Assert.Contains("ruído", Assert.Single(Conferir(ComVideo(), c => c.Ventoinhas.Gpu.RuidoMinimo = 1000, comAnterior: true)));
+        var g = new VentoinhaGpu { RuidoMinimo = 1000, ParadaEmRepouso = true };
+        Validacao.TirarDaVentoinhaOQueNaoAceita(g, ComVideo());
+        Assert.Null(g.RuidoMinimo);
+        Assert.True(g.ParadaEmRepouso);
+    }
+
+    [Fact]
+    public void Escala_inteira_precisa_da_escala_pela_placa()
+    {
+        static Action<Config> Tela(bool? gpu) => c => c.Telas.Lista.Add(new AjusteTela { Id = "1", EscalaGpu = gpu, EscalaInteira = true });
+        Assert.Contains("requer a escala", Assert.Single(Conferir(ComVideo(), Tela(null), comAnterior: true)));
+        Assert.Empty(Conferir(ComVideo(), Tela(true), comAnterior: true));
+        var anterior = Padrao(ComVideo()); Tela(null)(anterior);
+        var novo = Json.Copia(anterior); novo.Jogos.Global.Fsr = true;
+        Assert.Empty(Validacao.Conferir(novo, ComVideo(), Maquina, anterior));
+    }
 }

@@ -55,7 +55,7 @@ sealed partial class Motor
             bool algo = false;
             if (!videoNoServico && Mudou(c => c.PlacaDeVideo)) { p.PlacaDeVideo = novo.PlacaDeVideo; algo = true; MarcarPendenteGpu(novo.PlacaDeVideo); }
             if (Mudou(c => c.Ventoinhas.Gpu) || jogo) { p.Ventoinha = VentoinhasEfetivas(novo).Gpu; algo = true; }
-            if (Mudou(c => c.Jogos.Global) || jogo) { p.Graficos = GraficosEfetivos(novo); algo = true; }
+            if (Mudou(c => c.Jogos.Global) || Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.Graficos = GraficosEfetivos(novo); algo = true; }
             if (Mudou(c => c.Telas)) { p.Telas = novo.Telas; algo = true; }
             if (Mudou(c => c.Jogos.Sobreposicao)) { p.Sobreposicao = novo.Jogos.Sobreposicao; algo = true; }
             if (Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.LimiteQuadros = LimiteEfetivo(novo); algo = true; }
@@ -65,6 +65,7 @@ sealed partial class Motor
         else if ((!videoNoServico && (Mudou(c => c.PlacaDeVideo) || Mudou(c => c.Ventoinhas.Gpu))) || Mudou(c => c.Jogos) || Mudou(c => c.Telas))
             lock (r) r.Areas["placa de vídeo e telas"] = "aplica quando a janela do SetupHub abrir nesta sessão";
         await Task.WhenAll(tarefas);
+        if (agente is not null && r.Areas.ContainsKey("placa de vídeo e telas")) _ = RelerFaixas();
         if (r.Falhas.Count > 0) Registro.Aviso("Falhas ao aplicar: " + string.Join(" | ", r.Falhas));
         return r;
     }
@@ -206,6 +207,7 @@ sealed partial class Motor
                 case "energia" when p.Energia is not null: n.Energia.Plano = p.Energia.Plano; break;
             }
         }
+        Validacao.TirarDaVentoinhaOQueNaoAceita(n.Ventoinhas.Gpu, faixas);
         n.PerfilAtivo = p.Nome;
         return n;
     }

@@ -53,4 +53,12 @@ public sealed class LeiturasTestes
         Assert.Equal("não informado pelo monitor", m["hdmiVrr"]);
         Assert.Equal("True", m["hdr"]);
     }
+
+    [Fact]
+    public void Sincronia_variavel_vem_da_ficha_do_monitor()
+    {
+        var ficha = Convert.FromHexString(MonitorDisplayPort);
+        Assert.True(Edid.InformaSincroniaVariavel(ficha));
+        Assert.False(Edid.InformaSincroniaVariavel(ficha[..128]));
+    }
 }

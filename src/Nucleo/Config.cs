@@ -181,6 +181,18 @@ public sealed class Ajustes3D
     public bool? Rsr { get; set; }
     public int? RsrNitidez { get; set; }
     public bool? Afmf { get; set; }
+    // automatica, normal, alta.
+    public string? AfmfBusca { get; set; }
+    // automatico, qualidade, desempenho.
+    public string? AfmfDesempenho { get; set; }
+    // repetir, misturar.
+    public string? AfmfResposta { get; set; }
+    public bool? Fsr { get; set; }
+    public bool? FsrQuadros { get; set; }
+    public bool? NitidezAreaTrabalho { get; set; }
+    public bool? AmpliacaoVideo { get; set; }
+    public int? AmpliacaoVideoNivel { get; set; }
+    public bool? Morfologica { get; set; }
     // sempre-desligado, desligado-salvo-app, ligado-salvo-app, sempre-ligado.
     public string? Vsync { get; set; }
     public string? Suavizacao { get; set; }
@@ -250,7 +262,6 @@ public sealed class AjusteTela
     public bool? EscalaInteira { get; set; }
     public int? ProfundidadeCor { get; set; }
     public string? FormatoPixel { get; set; }
-    public bool? CorPersonalizada { get; set; }
     public int? Brilho { get; set; }
     public int? Contraste { get; set; }
     public int? Saturacao { get; set; }

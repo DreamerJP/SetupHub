@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
+using SetupHub.Nucleo;
 
 namespace SetupHub.Servico.Hardware;
 
@@ -89,73 +90,4 @@ static class DispositivosWindows
         }
         w.WriteEndArray();
     }
-}
-
-// Ficha que o monitor envia pelo cabo (padrão VESA EDID, com as extensões CTA-861).
-static class Edid
-{
-    public static void Escrever(Utf8JsonWriter w, byte[] e)
-    {
-        int fab = e[8] << 8 | e[9];
-        w.WriteString("fabricante", new string(new[] { (char)('A' - 1 + (fab >> 10 & 31)), (char)('A' - 1 + (fab >> 5 & 31)), (char)('A' - 1 + (fab & 31)) }));
-        w.WriteString("produto", $"{e[11]:X2}{e[10]:X2}");
-        w.WriteNumber("ano", 1990 + e[17]);
-        w.WriteString("versaoEdid", $"{e[18]}.{e[19]}");
-        for (int d = 54; d <= 108; d += 18)
-        {
-            if (e[d] != 0 || e[d + 1] != 0) continue;
-            switch (e[d + 3])
-            {
-                case 0xFC: w.WriteString("modelo", Ascii(e, d + 5)); break;
-                // Taxas aceitas pelo monitor; com faixa larga, costuma indicar sincronia variável.
-                case 0xFD:
-                    w.WriteString("faixaVerticalHz", $"{e[d + 5] + ((e[d + 4] & 1) != 0 ? 255 : 0)} a {e[d + 6] + ((e[d + 4] & 2) != 0 ? 255 : 0)}");
-                    w.WriteString("faixaHorizontalKhz", $"{e[d + 7]} a {e[d + 8]}");
-                    break;
-            }
-        }
-        int extensoes = Math.Min(e[126], (e.Length - 128) / 128);
-        for (int x = 1; x <= extensoes; x++) Extensao(w, e, x * 128);
-        w.WriteString("edidSemSerie", Convert.ToHexString(SemSerie(e)));
-    }
-
-    static void Extensao(Utf8JsonWriter w, byte[] e, int b)
-    {
-        if (e[b] != 0x02) return;
-        int fim = b + Math.Min((int)e[b + 2], 127);
-        for (int i = b + 4; i < fim;)
-        {
-            int tag = e[i] >> 5, n = e[i] & 31;
-            if (i + n >= e.Length) break;
-            if (tag == 3 && n >= 3)
-            {
-                int oui = e[i + 1] | e[i + 2] << 8 | e[i + 3] << 16;
-                switch (oui)
-                {
-                    // Bloco da AMD: a faixa do FreeSync vem nos bytes 6 e 7 a partir do cabeçalho.
-                    case 0x00001A: w.WriteString("freeSync", n >= 7 ? $"de {e[i + 6]} a {e[i + 7]} Hz" : "informado, sem faixa"); break;
-                    // Bloco do HDMI Forum: a faixa de taxa variável (VRR) vem nos bytes 9 e 10; máximo zero é monitor sem ela.
-                    case 0xC45DD8:
-                        int minimo = n >= 10 ? e[i + 9] & 63 : 0, maximo = n >= 10 ? (e[i + 9] & 0xC0) << 2 | e[i + 10] : 0;
-                        w.WriteString("hdmiVrr", maximo > 0 ? $"de {minimo} a {maximo} Hz" : "não informado pelo monitor");
-                        break;
-                }
-            }
-            if (tag == 7 && n >= 1 && e[i + 1] == 6) w.WriteBoolean("hdr", true);
-            i += n + 1;
-        }
-    }
-
-    // Número de série zerado na cópia: no bloco principal (bytes 12 a 15) e no texto de série (descritor FF).
-    static byte[] SemSerie(byte[] e)
-    {
-        var c = (byte[])e.Clone();
-        for (int i = 12; i < 16; i++) c[i] = 0;
-        for (int d = 54; d <= 108; d += 18)
-            if (c[d] == 0 && c[d + 1] == 0 && c[d + 3] == 0xFF)
-                for (int i = d + 5; i < d + 18; i++) c[i] = 0;
-        return c;
-    }
-
-    static string Ascii(byte[] e, int inicio) => Encoding.ASCII.GetString(e, inicio, 13).Split('\n')[0].Trim();
 }

@@ -42,6 +42,8 @@ public static class Comandos
         C("Processador e placa de vídeo", "placa padrao", "valores de fábrica"),
         C("Processador e placa de vídeo", "placa assistente", "tensão da placa de vídeo"),
         C("Processador e placa de vídeo", "limpar cache", "cache de sombreadores do driver da placa de vídeo"),
+        C("Telas", "tela resolucao criar <1600x900@60> [tela]", "sem tela: a principal"),
+        C("Telas", "tela resolucao excluir <1600x900@60> [tela]"),
         C("Serviço", "cancelar", "calibração ou assistente"),
         C("Serviço", "sair", "ventoinhas na BIOS, luz no controlador"),
         C("Serviço", "procurar atualizacoes", "versão nova do SetupHub no GitHub"),

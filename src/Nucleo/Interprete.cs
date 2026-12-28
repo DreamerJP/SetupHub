@@ -205,6 +205,16 @@ public sealed class Interprete
                 if (acao == "assistente") { var d = await Pedir("placaDeVideo.assistente"); return Saida(d, () => o.WriteLine("Assistente começou. Acompanhe com: setuphub ler tarefa")); }
                 throw new ErroSetupHub("Uso: setuphub placa padrao | assistente");
             }
+            case "tela":
+            {
+                var acao = Arg(2).ToLowerInvariant();
+                var partes = Arg(3).ToLowerInvariant().Split('x', '@');
+                if (Arg(1).ToLowerInvariant() is not ("resolucao" or "resolução") || acao is not ("criar" or "excluir") || partes.Length != 3
+                    || !int.TryParse(partes[0], out var largura) || !int.TryParse(partes[1], out var altura) || !int.TryParse(partes[2], out var hz))
+                    throw new ErroSetupHub("Uso: setuphub tela resolucao criar | excluir 1600x900@60 [tela]");
+                var d = await Pedir("tela.resolucao", Args(("acao", acao), ("largura", largura), ("altura", altura), ("hz", hz), ("tela", a.Count > 4 ? string.Join(' ', a.Skip(4)) : null)));
+                return Saida(d, () => o.WriteLine(Json.Ler<string>(d)));
+            }
             case "limpar":
             {
                 var d = await Pedir("jogos.limparCache");
@@ -365,7 +375,7 @@ public sealed class Interprete
             }
             case "placa":
             {
-                var d = await Pedir("estado"); var f = Ler<Faixas>(await Pedir("faixas")); var c = Ler<Config>(await Pedir("config"));
+                var d = await Pedir("estado"); var f = Ler<Faixas>(await Pedir("faixas", Args(("reler", true)))); var c = Ler<Config>(await Pedir("config"));
                 return Saida(d, () =>
                 {
                     var e = Ler<Estado>(d);
@@ -377,12 +387,15 @@ public sealed class Interprete
             }
             case "telas":
             {
-                var f = await Pedir("faixas"); var c = Ler<Config>(await Pedir("config"));
+                var f = await Pedir("faixas", Args(("reler", true))); var c = Ler<Config>(await Pedir("config"));
                 return Saida(f, () =>
                 {
-                    foreach (var t in Ler<Faixas>(f).Telas)
+                    var faixas = Ler<Faixas>(f);
+                    foreach (var t in faixas.Telas)
                     {
                         o.WriteLine($"{t.Nome}: {t.Largura} × {t.Altura}, {Validacao.Numero(t.Hz)} Hz" + (t.Taxas.Count > 0 ? $"; aceita {string.Join(", ", t.Taxas.Select(Validacao.Numero))} Hz" : ""));
+                        if (t.Resolucoes.Count > 0) o.WriteLine($"  resoluções criadas: {string.Join(", ", t.Resolucoes.Select(r => $"{r.Largura}x{r.Altura}@{r.Hz}"))}");
+                        if (faixas.Campos.GetValueOrDefault($"telas.{t.Id}.freesync")?.Motivo is { } motivo) o.WriteLine($"  {faixas.NomeSincronia()} {motivo}");
                         o.WriteLine($"  ajustes em telas.lista[{t.Id}]");
                         var ajuste = c.Telas.Lista.FirstOrDefault(x => x.Id == t.Id) ?? new AjusteTela { Id = t.Id };
                         Tabela(JsonDocument.Parse(Json.Texto(ajuste)).RootElement, "  ", campo => AceitaNaTela(t, campo));
@@ -469,7 +482,7 @@ public sealed class Interprete
             }
             case "faixas":
             {
-                var d = await Pedir("faixas");
+                var d = await Pedir("faixas", Args(("reler", true)));
                 return Saida(d, () =>
                 {
                     var f = Ler<Faixas>(d);
@@ -584,7 +597,7 @@ public sealed class Interprete
     static bool AceitaNaTela(InfoTela t, string campo) => t.Suporta.Contains(campo switch
     {
         "freeSync" => "freesync",
-        "corPersonalizada" or "brilho" or "contraste" or "saturacao" or "matiz" or "temperatura" => "cor",
+        "brilho" or "contraste" or "saturacao" or "matiz" or "temperatura" => "cor",
         "variBrightNivel" => "variBright",
         _ => campo,
     });

@@ -497,6 +497,8 @@ sealed partial class Motor
         }
         Padroes.AjustarMinimos(novo, Minimo);
         var erros = Validacao.Conferir(novo, faixas, maquina, anterior);
+        // O que o driver aceita muda com outros ajustes, também os feitos fora do SetupHub.
+        if (erros.Count > 0 && await RelerFaixas()) erros = Validacao.Conferir(novo, faixas, maquina, anterior);
         if (erros.Count > 0)
         {
             Registro.Aviso($"Recusado ({origem}): " + string.Join(" | ", erros));

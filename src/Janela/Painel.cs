@@ -453,8 +453,9 @@ sealed class Painel : Window
     {
         try
         {
-            Directory.CreateDirectory(Caminhos.Usuario);
             var r = RestoreBounds;
+            if (r.IsEmpty) return;
+            Directory.CreateDirectory(Caminhos.Usuario);
             File.WriteAllText(ArquivoPosicao, string.Join(';', r.Left, r.Top, r.Width, r.Height, WindowState == WindowState.Maximized ? 1 : 0));
         }
         catch { }

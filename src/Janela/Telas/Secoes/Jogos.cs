@@ -30,9 +30,11 @@ sealed class Jogos : Tela
     List<string> presetsLimite = new();
     double hzAtalhos = -1;
     readonly Dictionary<string, (Chave c, TextBlock desc)> chaves = new();
-    Deslizante nitidez = null!;
-    TextBlock nitidezTxt = null!;
-    Escolha vsync = null!, texturas = null!, suavizacao = null!, tesselacao = null!;
+    Deslizante nitidez = null!, ampliacao = null!;
+    TextBlock nitidezTxt = null!, ampliacaoTxt = null!, vsyncTxt = null!;
+    Escolha vsync = null!, texturas = null!, suavizacao = null!, metodo = null!, tesselacao = null!;
+    Border linhaMetodo = null!;
+    readonly List<(string Recurso, Border Linha, Action<Ajustes3D, Faixas?> Pintar)> niveis = new();
     Botao limpar = null!;
     Border cartaoAmd = null!;
     Chave sobreLigada = null!;
@@ -219,6 +221,7 @@ sealed class Jogos : Tela
     Border MontarAmd()
     {
         var esq = new StackPanel();
+        var dir = new StackPanel();
         foreach (var (chave, nome, desc) in AcoesJogos.Chaves)
         {
             var c = new Chave();
@@ -228,22 +231,44 @@ sealed class Jogos : Tela
             chaves[chave] = (c, d);
             var g = K.Grade("* 40", 10, K.Col(0, K.T(nome), d), c);
             g.VerticalAlignment = VerticalAlignment.Center;
-            esq.Children.Add(Linha(g));
+            var coluna = chave is "nitidezAreaTrabalho" or "morfologica" ? dir : esq;
+            if (chave == "nitidezAreaTrabalho") MontarNitidez(dir);
+            coluna.Children.Add(Linha(g));
+            switch (chave)
+            {
+                case "boost":
+                    Nivel(esq, chave, "Resolução mínima", "boostResolucaoMin", "%", a => a.BoostResolucaoMin, (a, v) => a.BoostResolucaoMin = v);
+                    break;
+                case "chill":
+                    Nivel(esq, chave, "Mínimo", "chillFps", " fps", a => a.ChillMin, (a, v) => { a.ChillMin = v; if (a.ChillMax < v) a.ChillMax = v; });
+                    Nivel(esq, chave, "Máximo", "chillMax", " fps", a => a.ChillMax, (a, v) => { a.ChillMax = v; if (a.ChillMin > v) a.ChillMin = v; });
+                    break;
+                case "rsr":
+                    Nivel(esq, chave, "Nitidez da ampliação", "rsrNitidez", "%", a => a.RsrNitidez, (a, v) => a.RsrNitidez = v);
+                    break;
+                case "afmf":
+                    Opcoes(esq, "Busca de movimento", "afmfBusca", Validacao.BuscasAfmf, new[] { "Automática", "Normal", "Alta" }, a => a.AfmfBusca, (a, v) => a.AfmfBusca = v);
+                    Opcoes(esq, "Prioridade", "afmfDesempenho", Validacao.DesempenhosAfmf, new[] { "Automática", "Qualidade", "Desempenho" }, a => a.AfmfDesempenho, (a, v) => a.AfmfDesempenho = v);
+                    Opcoes(esq, "Em movimento rápido", "afmfResposta", Validacao.RespostasAfmf, new[] { "Repetir", "Misturar" }, a => a.AfmfResposta, (a, v) => a.AfmfResposta = v);
+                    break;
+            }
         }
-        var dir = new StackPanel();
-        nitidez = new Deslizante(0, 100, 1, 0);
-        nitidezTxt = K.T("", 12, P.Apagado);
-        nitidez.Movendo += v => nitidezTxt.Text = v < 1 ? "desligada" : $"{v:0}%";
-        nitidez.Mudou += v => _ = Nitidez(v);
-        dir.Children.Add(Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Nitidez"), nitidezTxt), nitidez))));
-        vsync = Lista("Sincronia vertical", dir, new[] { ("desligado-salvo-app", "Do jogo"), ("sempre-desligado", "Sempre desligada"), ("sempre-ligado", "Sempre ligada") },
-            v => g => g.Vsync = v);
+        vsync = Lista("Sincronia vertical", dir, new[] { ("desligado-salvo-app", "Do jogo"), ("ligado-salvo-app", "Do jogo ou ligada"), ("sempre-desligado", "Sempre desligada"), ("sempre-ligado", "Sempre ligada") },
+            v => g => g.Vsync = v, vsyncTxt = K.T("substituída pelo Enhanced Sync", 12, P.Apagado));
         texturas = Lista("Filtro de texturas", dir, new[] { ("", "Do jogo"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x") },
             v => g => { g.Anisotropica = v != ""; if (v != "") g.AnisotropicaNivel = int.Parse(v); });
-        suavizacao = Lista("Suavização de bordas", dir, new[] { ("app", "Do jogo"), ("2", "2x"), ("4", "4x"), ("8", "8x") },
-            v => g => { g.Suavizacao = v == "app" ? "app" : "substituir"; if (v != "app") g.SuavizacaoNivel = v; });
-        tesselacao = Lista("Tesselação", dir, new[] { ("app", "Do jogo"), ("amd", "Pela AMD") },
-            v => g => g.Tesselacao = v);
+        suavizacao = Lista("Suavização de bordas", dir, new[] { ("app", "Do jogo"), ("melhorar", "Do jogo, reforçada"), ("substituir 2", "2x"), ("substituir 4", "4x"), ("substituir 8", "8x") },
+            v => g => { var p = v.Split(' '); g.Suavizacao = p[0]; if (p.Length > 1) g.SuavizacaoNivel = p[1]; });
+        metodo = Lista("Método da suavização", dir, new[] { ("multiamostragem", "Múltipla"), ("adaptativa", "Adaptativa"), ("superamostragem", "Super") },
+            v => g => g.SuavizacaoMetodo = v);
+        linhaMetodo = (Border)dir.Children[^1];
+        tesselacao = Lista("Tesselação", dir, new[] { ("amd", "Pela AMD"), ("app", "Do jogo"), ("1", "Desligada"), ("2", "Até 2x"), ("4", "Até 4x"), ("6", "Até 6x"), ("8", "Até 8x"), ("16", "Até 16x"), ("32", "Até 32x"), ("64", "Até 64x") },
+            v => g => { bool nivel = int.TryParse(v, out int n); g.Tesselacao = nivel ? "substituir" : v; if (nivel) g.TesselacaoNivel = n; });
+        ampliacao = new Deslizante(0, 100, 1, 0);
+        ampliacaoTxt = K.T("", 12, P.Apagado);
+        ampliacao.Movendo += v => ampliacaoTxt.Text = Porcento(v);
+        ampliacao.Mudou += v => _ = AcoesJogos.Graficos(exe, g => { g.AmpliacaoVideo = v >= 1; if (v >= 1) g.AmpliacaoVideoNivel = (int)v; }, v < 1 ? "Ampliação de vídeo desligada." : $"Ampliação de vídeo em {v:0}%.");
+        dir.Children.Add(Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Ampliação de vídeo"), ampliacaoTxt), ampliacao))));
         limpar = Botao.Contorno("Limpar", () => _ = Fazer("jogos.limparCache", null, "Cache de sombreadores limpo. Os jogos recompilam o cache na próxima abertura."), 32);
         dir.Children.Add(Linha(Centro(K.Grade("* 120", 10, Rotulo("Cache de sombreadores"), limpar))));
         var colunas = K.Grade("* *", 24, esq, dir);
@@ -251,31 +276,72 @@ sealed class Jogos : Tela
         return cartaoAmd = K.Cartao(K.Col(6, K.Titulo("Ajustes gráficos da AMD"), colunas), new Thickness(16, 14, 16, 6));
     }
 
+    static string Porcento(double v) => v < 1 ? "desligada" : $"{v:0}%";
+
+    void MontarNitidez(Panel destino)
+    {
+        nitidez = new Deslizante(0, 100, 1, 0);
+        nitidezTxt = K.T("", 12, P.Apagado);
+        nitidez.Movendo += v => nitidezTxt.Text = Porcento(v);
+        nitidez.Mudou += v => _ = Nitidez(v);
+        destino.Children.Add(Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Nitidez de imagem"), nitidezTxt), nitidez))));
+    }
+
+    static Border LinhaDeNivel(UIElement rotulo, UIElement controle) => new() { MinHeight = P.E(42), Padding = new Thickness(14, 0, 0, 0), Child = Centro(K.Grade("* 120", 10, rotulo, controle)) };
+
+    void Nivel(Panel destino, string recurso, string nome, string faixa, string unidade, Func<Ajustes3D, int?> ler, Action<Ajustes3D, int> gravar)
+    {
+        var d = new Deslizante(0, 100, 1, 0);
+        var valor = K.T("", 12, P.Apagado);
+        d.Movendo += v => valor.Text = $"{v:0}{unidade}";
+        d.Mudou += v => _ = AcoesJogos.Graficos(exe, g => gravar(g, (int)v), $"{AjustesGraficos.Recurso(recurso).Nome}, {nome.ToLowerInvariant()}: {v:0}{unidade}.");
+        var linha = LinhaDeNivel(K.Col(0, K.T(nome), valor), d);
+        destino.Children.Add(linha);
+        niveis.Add((recurso, linha, (a, f) =>
+        {
+            var fx = f?.Campos.GetValueOrDefault("graficos." + faixa);
+            if (fx is { Disponivel: true }) { d.Min = fx.Min; d.Max = fx.Max; d.Passo = Math.Max(1, fx.Passo); }
+            d.IsEnabled = fx is { Disponivel: true };
+            d.Valor = ler(a) ?? fx?.Atual ?? d.Min;
+            valor.Text = $"{d.Valor:0}{unidade}";
+        }));
+    }
+
+    void Opcoes(Panel destino, string nome, string campo, string[] valores, string[] textos, Func<Ajustes3D, string?> ler, Action<Ajustes3D, string> gravar)
+    {
+        var e = new Escolha(valores.Zip(textos), null, 32);
+        e.Escolheu += v => _ = AcoesJogos.Graficos(exe, g => gravar(g, v), $"{nome}: {textos[Array.IndexOf(valores, v)].ToLowerInvariant()}.");
+        var linha = LinhaDeNivel(Rotulo(nome), e);
+        destino.Children.Add(linha);
+        niveis.Add(("afmf", linha, (a, f) =>
+        {
+            var fx = f?.Campos.GetValueOrDefault("graficos." + campo);
+            e.IsEnabled = fx is { Disponivel: true };
+            e.Selecionar(ler(a) ?? valores.ElementAtOrDefault((int)(fx?.Atual ?? 0)));
+        }));
+    }
+
     static Grid Centro(Grid g) { g.VerticalAlignment = VerticalAlignment.Center; return g; }
 
     static TextBlock Rotulo(string s) { var t = K.T(s); t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.VerticalAlignment = VerticalAlignment.Center; return t; }
 
-    Escolha Lista(string nome, Panel destino, (string, string)[] ops, Func<string, Action<Ajustes3D>> mudar)
+    Escolha Lista(string nome, Panel destino, (string, string)[] ops, Func<string, Action<Ajustes3D>> mudar, TextBlock? nota = null)
     {
+        FrameworkElement rotulo = nota is null ? Rotulo(nome) : K.Col(0, Rotulo(nome), nota);
+        rotulo.VerticalAlignment = VerticalAlignment.Center;
         var e = new Escolha(ops, null, 32);
         e.Escolheu += v => _ = AcoesJogos.Graficos(exe, mudar(v), $"{nome}: {ops.First(o => o.Item1 == v).Item2.ToLowerInvariant()}.");
-        destino.Children.Add(Linha(Centro(K.Grade("* 120", 10, Rotulo(nome), e))));
+        destino.Children.Add(Linha(Centro(K.Grade("* 120", 10, rotulo, e))));
         return e;
     }
 
-    // Chill não convive com Anti-Lag e Boost no driver: ligar um desliga o outro na mesma gravação.
-    Task<bool> Alternar(string chave, bool on) => AcoesJogos.Graficos(exe, g =>
-    {
-        AcoesJogos.Chave(g, chave, on);
-        if (on && chave == "chill") { g.AntiLag = false; g.Boost = false; }
-        if (on && chave is "antiLag" or "boost") g.Chill = false;
-    }, $"{AcoesJogos.Chaves.First(x => x.Chave == chave).Nome} {(on ? "ligado" : "desligado")}.");
+    Task<bool> Alternar(string chave, bool on) => AcoesJogos.Alternar(exe, chave, on, $"{AcoesJogos.Chaves.First(x => x.Chave == chave).Nome}: {(on ? "ligado" : "desligado")}.");
 
     Task<bool> Nitidez(double v)
     {
         var f = Fx?.Campos.GetValueOrDefault("graficos.nitidezNivel");
         int nivel = (int)Math.Round(Math.Max(v, f?.Min ?? 0));
-        return AcoesJogos.Graficos(exe, g => { g.Nitidez = v >= 1; if (v >= 1) g.NitidezNivel = nivel; }, v < 1 ? "Nitidez desligada." : $"Nitidez em {nivel}%.");
+        return AcoesJogos.Alternar(exe, "nitidez", v >= 1, v < 1 ? "Nitidez desligada." : $"Nitidez em {nivel}%.", g => { if (v >= 1) g.NitidezNivel = nivel; });
     }
 
     Border MontarSobreposicao()
@@ -388,6 +454,7 @@ sealed class Jogos : Tela
     {
         windowsLido = AcoesJogos.WindowsAgora();
         if (Cfg is not null) Atualizar();
+        _ = App.Lig.RelerFaixas();
         base.Mostrada();
     }
 
@@ -445,25 +512,42 @@ sealed class Jogos : Tela
             ch.IsEnabled = disp;
             d.Text = disp || f is null ? desc : f.Campos.GetValueOrDefault("graficos." + chave)?.Motivo ?? "o driver não aceita";
         }
-        var g = Efetivos(c, j);
-        var fn = f?.Campos.GetValueOrDefault("graficos.nitidezNivel");
-        nitidez.Max = fn is { Disponivel: true } ? fn.Max : 100;
-        bool nitOn = g.Nitidez ?? f?.Campos.GetValueOrDefault("graficos.nitidez")?.Atual == 1;
-        double nv = nitOn ? g.NitidezNivel ?? fn?.Atual ?? 0 : 0;
-        nitidez.Valor = nv;
-        nitidezTxt.Text = nv < 1 ? "desligada" : $"{nv:0}%";
-        nitidez.IsEnabled = f?.Campos.GetValueOrDefault("graficos.nitidez") is { Disponivel: true };
-        vsync.Selecionar(g.Vsync ?? (f?.Campos.GetValueOrDefault("graficos.vsync")?.Atual switch { 0 => "sempre-desligado", 3 => "sempre-ligado", _ => "desligado-salvo-app" }));
-        vsync.IsEnabled = f?.Campos.GetValueOrDefault("graficos.vsync") is { Disponivel: true };
-        bool af = g.Anisotropica ?? f?.Campos.GetValueOrDefault("graficos.anisotropica")?.Atual == 1;
-        var afNivel = g.AnisotropicaNivel ?? (int?)f?.Campos.GetValueOrDefault("graficos.anisotropicaNivel")?.Atual ?? 16;
-        texturas.Selecionar(af ? afNivel.ToString() : "");
-        texturas.IsEnabled = f?.Campos.GetValueOrDefault("graficos.anisotropica") is { Disponivel: true };
-        var aa = g.Suavizacao ?? (f?.Campos.GetValueOrDefault("graficos.suavizacao")?.Atual is double am && am > 0 ? "substituir" : "app");
-        suavizacao.Selecionar(aa == "app" ? "app" : g.SuavizacaoNivel ?? "4");
-        suavizacao.IsEnabled = f?.Campos.GetValueOrDefault("graficos.suavizacao") is { Disponivel: true };
-        tesselacao.Selecionar(g.Tesselacao ?? (f?.Campos.GetValueOrDefault("graficos.tesselacao")?.Atual == 1 ? "app" : "amd"));
-        tesselacao.IsEnabled = f?.Campos.GetValueOrDefault("graficos.tesselacao") is { Disponivel: true };
+        var g = AjustesGraficos.Efetivos(c.Jogos.Global, j?.Graficos);
+        Faixa? Lida(string campo) => f?.Campos.GetValueOrDefault("graficos." + campo);
+        bool Aceita(string campo) => Lida(campo) is { Disponivel: true };
+        void ComDesligado(Deslizante d, TextBlock t, string campo, bool? ligado, int? nivel)
+        {
+            var fx = Lida(campo + "Nivel");
+            d.Max = fx is { Disponivel: true } ? fx.Max : 100;
+            d.Passo = fx is { Disponivel: true } ? Math.Max(1, fx.Passo) : 1;
+            double v = ligado ?? Lida(campo)?.Atual == 1 ? nivel ?? fx?.Atual ?? 0 : 0;
+            d.Valor = v;
+            t.Text = Porcento(v);
+            d.IsEnabled = Aceita(campo);
+        }
+        ComDesligado(nitidez, nitidezTxt, "nitidez", g.Nitidez, g.NitidezNivel);
+        ComDesligado(ampliacao, ampliacaoTxt, "ampliacaoVideo", g.AmpliacaoVideo, g.AmpliacaoVideoNivel);
+        foreach (var (recurso, linha, pintar) in niveis)
+        {
+            pintar(g, f);
+            linha.Visibility = Aceita(recurso) && AcoesJogos.Efetivo(c, j, recurso, f) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        bool enhanced = Aceita("enhancedSync") && AcoesJogos.Efetivo(c, j, "enhancedSync", f);
+        vsync.Selecionar(g.Vsync ?? Validacao.ModosVsync.ElementAtOrDefault((int)(Lida("vsync")?.Atual ?? 1)));
+        vsync.IsEnabled = Aceita("vsync") && !enhanced;
+        vsyncTxt.Visibility = enhanced ? Visibility.Visible : Visibility.Collapsed;
+        bool af = g.Anisotropica ?? Lida("anisotropica")?.Atual == 1;
+        texturas.Selecionar(af ? (g.AnisotropicaNivel ?? (int?)Lida("anisotropicaNivel")?.Atual ?? 16).ToString() : "");
+        texturas.IsEnabled = Aceita("anisotropica");
+        var aa = g.Suavizacao ?? Validacao.ModosSuavizacao.ElementAtOrDefault((int)(Lida("suavizacao")?.Atual ?? 0)) ?? "app";
+        suavizacao.Selecionar(aa != "substituir" ? aa : $"{aa} {g.SuavizacaoNivel ?? Lida("suavizacaoNivel")?.Atual?.ToString("0") ?? "4"}");
+        suavizacao.IsEnabled = Aceita("suavizacao");
+        linhaMetodo.Visibility = aa == "app" ? Visibility.Collapsed : Visibility.Visible;
+        metodo.Selecionar(g.SuavizacaoMetodo ?? Validacao.MetodosSuavizacao.ElementAtOrDefault((int)(Lida("suavizacaoMetodo")?.Atual ?? 0)));
+        metodo.IsEnabled = Aceita("suavizacaoMetodo");
+        var te = g.Tesselacao ?? Validacao.ModosTesselacao.ElementAtOrDefault((int)(Lida("tesselacao")?.Atual ?? 0)) ?? "amd";
+        tesselacao.Selecionar(te == "substituir" ? (g.TesselacaoNivel ?? Lida("tesselacaoNivel")?.Atual ?? 64).ToString() : te);
+        tesselacao.IsEnabled = Aceita("tesselacao");
         limpar.IsEnabled = f?.Campos.GetValueOrDefault("graficos.limparCache") is { Disponivel: true };
 
         PintarSobre();
@@ -471,18 +555,6 @@ sealed class Jogos : Tela
             windows[campo].Ligada = AcoesJogos.ValorWindows(c.Windows, campo) ?? AcoesJogos.ValorWindows(windowsLido, campo) ?? false;
         // O Windows só oferece a taxa variável em janela com uma tela de taxa variável ligada.
         linhasWindows["vrrJanela"].Visibility = f?.Telas.Any(t => t.Suporta.Contains("freesync")) == true ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    static Ajustes3D Efetivos(Config c, PerfilJogo? j)
-    {
-        var r = Json.Copia(c.Jogos.Global);
-        if (j?.Graficos is not { } g) return r;
-        r.Nitidez = g.Nitidez ?? r.Nitidez; r.NitidezNivel = g.NitidezNivel ?? r.NitidezNivel;
-        r.Vsync = g.Vsync ?? r.Vsync;
-        r.Anisotropica = g.Anisotropica ?? r.Anisotropica; r.AnisotropicaNivel = g.AnisotropicaNivel ?? r.AnisotropicaNivel;
-        r.Suavizacao = g.Suavizacao ?? r.Suavizacao; r.SuavizacaoNivel = g.SuavizacaoNivel ?? r.SuavizacaoNivel;
-        r.Tesselacao = g.Tesselacao ?? r.Tesselacao;
-        return r;
     }
 
     void PintarSobre()

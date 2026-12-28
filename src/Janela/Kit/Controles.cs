@@ -230,6 +230,7 @@ sealed class CampoNum : Border
 {
     readonly TextBox caixa;
     public event Action<double?>? Confirmou;
+    public event Action? Digitou;
     double? ultimo;
     public bool AceitaVazio = true;
 
@@ -250,6 +251,7 @@ sealed class CampoNum : Border
         Definir(valor);
         caixa.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Confirmar(); e.Handled = true; } if (e.Key == Key.Escape) { Definir(ultimo); e.Handled = true; } };
         caixa.LostKeyboardFocus += (_, _) => Confirmar();
+        caixa.TextChanged += (_, _) => Digitou?.Invoke();
         caixa.GotKeyboardFocus += (_, _) => { BorderBrush = K.P.Secundario; caixa.SelectAll(); };
         caixa.LostFocus += (_, _) => BorderBrush = K.P.BordaForte;
         IsEnabledChanged += (_, _) => Opacity = IsEnabled ? 1 : 0.38;
@@ -260,6 +262,8 @@ sealed class CampoNum : Border
         ultimo = v;
         if (!caixa.IsKeyboardFocused) caixa.Text = v is double d ? d.ToString("0.###", K.Br) : "";
     }
+
+    public double? Escrito => double.TryParse(caixa.Text.Trim().Replace('.', ','), NumberStyles.Float, K.Br, out var d) ? d : null;
 
     void Confirmar()
     {

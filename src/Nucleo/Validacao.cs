@@ -7,6 +7,14 @@ namespace SetupHub.Nucleo;
 // Valem para qualquer origem (tela, linha de comando, arquivo); faixa não lida do hardware trava o campo.
 public static partial class Validacao
 {
+    public static readonly string[] ModosVsync = { "sempre-desligado", "desligado-salvo-app", "ligado-salvo-app", "sempre-ligado" };
+    public static readonly string[] ModosSuavizacao = { "app", "melhorar", "substituir" };
+    public static readonly string[] MetodosSuavizacao = { "multiamostragem", "adaptativa", "superamostragem" };
+    public static readonly string[] ModosTesselacao = { "amd", "app", "substituir" };
+    public static readonly string[] BuscasAfmf = { "automatica", "normal", "alta" };
+    public static readonly string[] DesempenhosAfmf = { "automatico", "qualidade", "desempenho" };
+    public static readonly string[] RespostasAfmf = { "repetir", "misturar" };
+
     // Área sem faixas lidas não aceita mudança em relação à anterior; o que já estava gravado continua.
     public static List<string> Conferir(Config c, Faixas f, EstadoMaquina m, Config? anterior = null)
     {
@@ -39,10 +47,12 @@ public static partial class Validacao
         var fontesEmUso = anterior is null ? null : FontesEmUso(anterior);
         Ventoinhas(c.Ventoinhas, f.Placa, m, e, "", fontesEmUso);
         foreach (var k in c.NiveisVentoinhas.Keys) if (!Padroes.Niveis.Contains(k)) e.Add($"Ventoinhas: nível guardado \"{k}\" não existe.");
+        VentoinhaDaPlacaDeVideo(c.Ventoinhas.Gpu, anterior?.Ventoinhas.Gpu ?? c.Ventoinhas.Gpu, f, e);
         Luz(c.Luz, f.Placa, c.Luz.Planos, e, "");
         Processador(SemTravados(c.Processador, f, "processador", anterior?.Processador ?? c.Processador), f, e, "");
         PlacaDeVideo(SemTravados(c.PlacaDeVideo, f, "placaDeVideo", anterior?.PlacaDeVideo ?? c.PlacaDeVideo), f, e, "");
         Graficos(SemTravados(c.Jogos.Global, f, "graficos", anterior?.Jogos.Global ?? c.Jogos.Global), f, e, "jogos.global");
+        NovosConflitos(c, anterior, e);
         if (c.Jogos.LimiteQuadros is int lq && (lq < 20 || lq > 1000)) e.Add($"Limite de quadros {lq}: aceito de 20 a 1000 quadros por segundo, ou vazio para sem limite.");
         foreach (var j in c.Jogos.Lista)
         {
@@ -56,7 +66,11 @@ public static partial class Validacao
             if (j.Cor is not null && !CorValida(j.Cor)) e.Add($"Jogo \"{j.Nome}\": cor \"{j.Cor}\" inválida.");
         }
         Sobreposicao(c.Jogos.Sobreposicao, e);
-        Telas(c.Telas, f, e);
+        var telas = new List<string>();
+        Telas(c.Telas, f, telas);
+        // O que a tela aceita muda fora do SetupHub: um valor já guardado que ela deixou de aceitar barraria qualquer outra mudança.
+        if (anterior is not null) { var velhas = new List<string>(); Telas(anterior.Telas, f, velhas); telas = telas.Except(velhas).ToList(); }
+        e.AddRange(telas);
         Energia(c.Energia, f, e, "");
         var nomes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in c.Perfis)
@@ -94,6 +108,41 @@ public static partial class Validacao
         var gerais = e.Where(x => !x.StartsWith("Perfil \"", StringComparison.Ordinal)).ToHashSet();
         e.RemoveAll(x => x.StartsWith(doAtivo, StringComparison.Ordinal) && gerais.Contains(x[doAtivo.Length..]));
         return e;
+    }
+
+    // Só o conflito novo é recusado: um que já estava guardado barraria qualquer outra mudança.
+    static void NovosConflitos(Config c, Config? anterior, List<string> e)
+    {
+        if (anterior is null) return;
+        e.AddRange(AjustesGraficos.Conflitos(c.Jogos.Global).Except(AjustesGraficos.Conflitos(anterior.Jogos.Global)).Select(x => "jogos.global: " + x));
+        foreach (var j in c.Jogos.Lista.Where(j => j.Graficos is not null))
+        {
+            var velho = anterior.Jogos.Lista.FirstOrDefault(x => x.Executavel == j.Executavel)?.Graficos;
+            e.AddRange(AjustesGraficos.Conflitos(j.Graficos!).Except(velho is null ? new() : AjustesGraficos.Conflitos(velho)).Select(x => $"jogo {j.Nome}: {x}"));
+        }
+        static IEnumerable<string> SemEscala(Config x) => x.Jogos.Global.Rsr == true ? x.Telas.Lista.Where(t => t.EscalaGpu == false).Select(t => t.Nome.Length > 0 ? t.Nome : t.Id) : Enumerable.Empty<string>();
+        foreach (var tela in SemEscala(c).Except(SemEscala(anterior)))
+            e.Add($"o Radeon Super Resolution precisa da escala pela placa de vídeo, desligada na tela \"{tela}\": ligue a escala ou desligue o Radeon Super Resolution.");
+    }
+
+    static void VentoinhaDaPlacaDeVideo(VentoinhaGpu g, VentoinhaGpu antes, Faixas f, List<string> e)
+    {
+        void Um(string campo, double? v, double? velho, string nome)
+        {
+            if (v is not double x || v == velho || !f.Campos.TryGetValue("ventoinhas.gpu." + campo, out var fx)) return;
+            if (!fx.Disponivel) e.Add($"Fan GPU: {nome} não disponível nesta placa ({fx.Motivo}).");
+            else if (x < fx.Min || x > fx.Max) e.Add($"Fan GPU: {nome} {Numero(x)} fora da faixa da placa, de {Numero(fx.Min)} a {Numero(fx.Max)}.");
+        }
+        Um("ruidoMinimo", g.RuidoMinimo, antes.RuidoMinimo, "limite mínimo de ruído");
+        Um("paradaEmRepouso", g.ParadaEmRepouso is bool p ? (p ? 1 : 0) : null, antes.ParadaEmRepouso is bool q ? (q ? 1 : 0) : null, "ventoinha parada em repouso");
+    }
+
+    // Perfil feito em outra placa de vídeo: o que esta não aceita fica guardado nele, sem ir para o driver.
+    public static void TirarDaVentoinhaOQueNaoAceita(VentoinhaGpu g, Faixas f)
+    {
+        bool Nao(string campo) => f.Campos.GetValueOrDefault("ventoinhas.gpu." + campo) is { Disponivel: false };
+        if (Nao("ruidoMinimo")) g.RuidoMinimo = null;
+        if (Nao("paradaEmRepouso")) g.ParadaEmRepouso = null;
     }
 
     // Na partida o arquivo é conferido antes da leitura do hardware: depois dela, valor que a faixa lida não aceita aparece aqui, por área.
@@ -284,7 +333,8 @@ public static partial class Validacao
         if (v < x.Min - 1e-9 || v > x.Max + 1e-9)
             e.Add(pre + $"{nome} {Numero(v)}{Unidade(x.Unidade)}: fora da faixa do hardware, de {Numero(x.Min)} a {Numero(x.Max)}{Unidade(x.Unidade)}.");
         else if (x.Passo > 0 && Math.Abs((v - x.Min) / x.Passo - Math.Round((v - x.Min) / x.Passo)) > 1e-6)
-            e.Add(pre + $"{nome} {Numero(v)}: tem que andar de {Numero(x.Passo)} em {Numero(x.Passo)}.");
+            e.Add(pre + $"{nome} {Numero(v)}: " + ((x.Max - x.Min) / x.Passo is <= 10 and var passos
+                ? $"aceito só {string.Join(", ", Enumerable.Range(0, (int)passos + 1).Select(i => Numero(x.Min + i * x.Passo)))}." : $"tem que andar de {Numero(x.Passo)} em {Numero(x.Passo)}."));
     }
 
     static void Opcao(Faixas f, string chave, object? valor, string nome, string pre, List<string> e)
@@ -340,7 +390,31 @@ public static partial class Validacao
         Opcao(f, "graficos.rsr", a.Rsr, "Radeon Super Resolution", pre, e);
         Campo(f, "graficos.rsrNitidez", a.RsrNitidez, "Nitidez do RSR", pre, e);
         Opcao(f, "graficos.afmf", a.Afmf, "Fluid Motion Frames", pre, e);
-        if (a.Vsync is not null && a.Vsync is not ("sempre-desligado" or "desligado-salvo-app" or "ligado-salvo-app" or "sempre-ligado")) e.Add(pre + $"sincronia vertical \"{a.Vsync}\" não existe.");
+        void Lista(string? v, string[] aceitos, string nome) { if (v is not null && !aceitos.Contains(v)) e.Add(pre + $"{nome} \"{v}\" não existe ({string.Join(", ", aceitos)})."); }
+        void Valores(int? v, string recurso, string nome)
+        {
+            var aceitos = AjustesGraficos.Recurso(recurso).Niveis.First(n => n.Aceitos is not null).Aceitos!;
+            if (v is int x && !aceitos.Contains(x)) e.Add(pre + $"{nome} {x}x não existe ({string.Join(", ", aceitos.Select(y => y + "x"))}).");
+        }
+        Lista(a.Vsync, ModosVsync, "sincronia vertical");
+        Lista(a.Suavizacao, ModosSuavizacao, "suavização de bordas");
+        Lista(a.SuavizacaoNivel, new[] { "2", "4", "8" }, "nível da suavização");
+        Lista(a.SuavizacaoMetodo, MetodosSuavizacao, "método da suavização");
+        Lista(a.Tesselacao, ModosTesselacao, "tesselação");
+        Lista(a.AfmfBusca, BuscasAfmf, "busca do Fluid Motion Frames");
+        Lista(a.AfmfDesempenho, DesempenhosAfmf, "desempenho do Fluid Motion Frames");
+        Lista(a.AfmfResposta, RespostasAfmf, "movimento rápido no Fluid Motion Frames");
+        Valores(a.AnisotropicaNivel, "anisotropica", "nível da filtragem");
+        Valores(a.TesselacaoNivel, "tesselacao", "nível da tesselação");
+        Opcao(f, "graficos.afmfBusca", a.AfmfBusca, "Busca do Fluid Motion Frames", pre, e);
+        Opcao(f, "graficos.afmfDesempenho", a.AfmfDesempenho, "Desempenho do Fluid Motion Frames", pre, e);
+        Opcao(f, "graficos.afmfResposta", a.AfmfResposta, "Movimento rápido no Fluid Motion Frames", pre, e);
+        Opcao(f, "graficos.fsr", a.Fsr, "FidelityFX Super Resolution", pre, e);
+        Opcao(f, "graficos.fsrQuadros", a.FsrQuadros, "FSR Frame Generation", pre, e);
+        Opcao(f, "graficos.nitidezAreaTrabalho", a.NitidezAreaTrabalho, "Nitidez na área de trabalho", pre, e);
+        Opcao(f, "graficos.morfologica", a.Morfologica, "Filtragem morfológica", pre, e);
+        Opcao(f, "graficos.ampliacaoVideo", a.AmpliacaoVideo, "Ampliação de vídeo", pre, e);
+        Campo(f, "graficos.ampliacaoVideoNivel", a.AmpliacaoVideoNivel, "Nitidez da ampliação de vídeo", pre, e);
         Opcao(f, "graficos.vsync", a.Vsync, "Sincronia vertical", pre, e);
         Opcao(f, "graficos.suavizacao", a.Suavizacao, "Suavização de bordas", pre, e);
         Opcao(f, "graficos.anisotropica", a.Anisotropica, "Filtragem de texturas", pre, e);
@@ -373,15 +447,19 @@ public static partial class Validacao
             var info = f.Telas.FirstOrDefault(x => x.Id == d.Id);
             var pre = $"Tela \"{(d.Nome.Length > 0 ? d.Nome : d.Id)}\": ";
             if (info is null) { if (f.AjustesDeVideo) e.Add(pre + "não encontrada."); continue; }
-            void Sup(object? v, string chave, string nome) { if (v is not null && !info.Suporta.Contains(chave)) e.Add(pre + $"{nome} não é aceito por esta tela."); }
-            Sup(d.FreeSync, "freesync", "FreeSync");
+            void Sup(object? v, string chave, string nome)
+            {
+                if (v is null || info.Suporta.Contains(chave)) return;
+                e.Add(pre + (f.Campos.GetValueOrDefault($"telas.{d.Id}.{chave}")?.Motivo is string motivo ? $"{nome} {motivo}." : $"{nome} não é aceito por esta tela."));
+            }
+            Sup(d.FreeSync, "freesync", f.NomeSincronia());
             Sup(d.Vsr, "vsr", "Resolução virtual");
             Sup(d.EscalaGpu, "escalaGpu", "Escala pela placa de vídeo");
             Sup(d.ModoEscala, "modoEscala", "Modo de escala");
-            Sup(d.EscalaInteira, "escalaInteira", "Escala inteira");
+            if (d.EscalaInteira != true || d.EscalaGpu != true || !f.Campos.ContainsKey($"telas.{d.Id}.escalaInteira")) Sup(d.EscalaInteira, "escalaInteira", "Escala inteira");
+            if (d.EscalaInteira == true && d.EscalaGpu == false) e.Add(pre + "Escala inteira precisa da escala pela placa de vídeo ligada.");
             Sup(d.ProfundidadeCor, "profundidadeCor", "Profundidade de cor");
             Sup(d.FormatoPixel, "formatoPixel", "Formato de pixel");
-            Sup(d.CorPersonalizada, "cor", "Cor personalizada");
             Sup(d.VariBright, "variBright", "Vari-Bright");
             Sup(d.AtualizacaoDinamica, "atualizacaoDinamica", "Taxa de atualização dinâmica");
             Sup(d.Gamut, "gamut", "Gamut");
@@ -398,7 +476,7 @@ public static partial class Validacao
             if (d.FormatoPixel is string fa && info.Formatos.Count > 0 && !info.Formatos.Contains(fa)) e.Add(pre + $"formato de cor \"{fa}\" não é aceito por esta tela ({string.Join(", ", info.Formatos)}).");
             if (d.ModoEscala is not null && d.ModoEscala is not ("preservar" or "tela-cheia" or "centralizado")) e.Add(pre + $"modo de escala \"{d.ModoEscala}\" não existe.");
             if (d.FormatoPixel is not null && d.FormatoPixel is not ("rgb-completo" or "rgb-limitado" or "ycbcr444" or "ycbcr422" or "ycbcr420")) e.Add(pre + $"formato de pixel \"{d.FormatoPixel}\" não existe.");
-            if (d.Gama is double g && (g < 0.5 || g > 3.0)) e.Add(pre + $"gama {g} fora de 0,5 a 3,0.");
+            if (d.Gama is double g && (g < 1.5 || g > 3.0)) e.Add(pre + $"gama {Numero(g)} fora de 1,5 a 3 (padrão perto de 2,2).");
             if (d.Gamut is not null && d.Gamut is not ("bt709" or "bt601" or "adobe" or "cie" or "bt2020")) e.Add(pre + $"gamut \"{d.Gamut}\" não existe (bt709, bt601, adobe, cie, bt2020).");
         }
     }

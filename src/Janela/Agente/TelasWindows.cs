@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using SetupHub.Nucleo;
 
 namespace SetupHub.Janela.Agente;
 
@@ -31,7 +33,52 @@ static class TelasWindows
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string dev, int modo, ref DevMode m);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string dev, ref DevMode m, IntPtr h, uint f, IntPtr p);
 
-    public static List<(string dispositivo, string monitor, int w, int h, int hz, List<double> taxas)> Listar()
+    public static string Placa(string dispositivo)
+    {
+        for (uint i = 0; ; i++)
+        {
+            var d = new DisplayDevice { cb = Marshal.SizeOf<DisplayDevice>() };
+            if (!EnumDisplayDevicesW(null, i, ref d, 0)) return "";
+            if (d.DeviceName == dispositivo) return d.DeviceString;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct ChaveDePropriedade { public Guid Grupo; public uint Numero; }
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Locate_DevNodeW(out uint no, string id, uint opcoes);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Get_DevNode_PropertyW(uint no, ref ChaveDePropriedade chave, out uint tipo, out long valor, ref uint tamanho, uint opcoes);
+
+    // Com a opção 1, o Windows devolve o caminho do aparelho: \\?\DISPLAY#modelo#ligação#{classe}.
+    static string? Aparelho(string dispositivo)
+    {
+        var d = new DisplayDevice { cb = Marshal.SizeOf<DisplayDevice>() };
+        return EnumDisplayDevicesW(dispositivo, 0, ref d, 1) && d.DeviceID.Split('#') is { Length: >= 3 } p ? $@"DISPLAY\{p[1]}\{p[2]}" : null;
+    }
+
+    public static bool InformaSincroniaVariavel(string dispositivo)
+    {
+        if (Aparelho(dispositivo) is not { } id) return false;
+        using var k = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{id}\Device Parameters");
+        return k?.GetValue("EDID") is byte[] ficha && Edid.InformaSincroniaVariavel(ficha);
+    }
+
+    // A chave é DEVPKEY_Device_LastArrivalDate.
+    public static string Ligacoes()
+    {
+        var chave = new ChaveDePropriedade { Grupo = new("83da6326-97a6-4088-9453-a1923f573b29"), Numero = 102 };
+        var r = new List<string>();
+        for (uint i = 0; ; i++)
+        {
+            var d = new DisplayDevice { cb = Marshal.SizeOf<DisplayDevice>() };
+            if (!EnumDisplayDevicesW(null, i, ref d, 0)) return string.Join('|', r);
+            if ((d.StateFlags & 1) == 0 || Aparelho(d.DeviceName) is not { } id) continue;
+            uint tamanho = sizeof(long);
+            long chegada = 0;
+            if (CM_Locate_DevNodeW(out uint no, id, 0) == 0) CM_Get_DevNode_PropertyW(no, ref chave, out _, out chegada, ref tamanho, 0);
+            r.Add($"{id}@{chegada}");
+        }
+    }
+
+    public static List<(string dispositivo,string monitor, int w, int h, int hz, List<double> taxas)> Listar()
     {
         var r = new List<(string, string, int, int, int, List<double>)>();
         for (uint i = 0; ; i++)

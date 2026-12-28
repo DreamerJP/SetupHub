@@ -1,16 +1,19 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using SetupHub.Nucleo;
 
 namespace SetupHub.Janela.Agente.PlacasDeVideo;
 
 // Kit ADLX do driver da AMD: chama direto a tabela de funções de cada interface, sem biblioteca intermediária.
-sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
+sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
 {
     [DllImport("kernel32", CharSet = CharSet.Ansi)] static extern IntPtr LoadLibraryA(string f);
     [DllImport("kernel32", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m, string n);
+    [DllImport("kernel32")] static extern bool FreeLibrary(IntPtr m);
     [StructLayout(LayoutKind.Sequential)] struct Faixa { public int Min, Max, Passo; }
 
-    IntPtr dll, sys, gpu, tuning, s3d, s3d1, dsrv, dsrv3, perf;
+    IntPtr dll, sys, gpu, tuning, s3d, dsrv, dsrv3, perf, multimidia;
+    int s3dVersao;
     IntPtr gfx, vram, fan, power;
     int gfxVersao, vramVersao, fanVersao, powerVersao;
     readonly object trava = new();
@@ -20,15 +23,9 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
     public string Driver { get; private set; } = "";
     public int VramMb { get; private set; }
 
-    // Campo nulo na configuração volta ao valor lido na abertura, só se o SetupHub o tiver gravado.
-    public ConfigPlacaDeVideo Inicial { get; private set; } = new();
-    public ConfigPlacaDeVideo Gravado { get; private set; } = new();
-    public Ajustes3D Inicial3D { get; private set; } = new();
-    public Ajustes3D Gravado3D { get; private set; } = new();
-    public VentoinhaGpu InicialFan { get; private set; } = new();
-    bool fanGravada;
-    readonly Dictionary<string, AjusteTela> inicialTelas = new();
-    readonly Dictionary<string, AjusteTela> gravadoTelas = new();
+    OriginaisDeVideo originais = new();
+    Ajustes3D? pedido3D;
+    ConfigTelas? pedidoTelas;
 
     static IntPtr Slot(IntPtr o, int i) => Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), i * IntPtr.Size);
     static int Rel(IntPtr o) => o == IntPtr.Zero ? 0 : ((delegate* unmanaged[Stdcall]<IntPtr, int>)Slot(o, 1))(o);
@@ -75,12 +72,15 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
                 VramMb = Total(gpu);
                 Ptr(sys, 8, out tuning);
                 Ptr(sys, 7, out s3d);
-                if (s3d != IntPtr.Zero) Qi(s3d, "IADLX3DSettingsServices1", out s3d1);
+                for (int v = 3; v >= 1 && s3d != IntPtr.Zero && s3dVersao == 0; v--)
+                    if (Qi(s3d, "IADLX3DSettingsServices" + v, out var novo) == 0) { Rel(s3d); s3d = novo; s3dVersao = v; }
+                if (Qi(sys, "IADLXSystem2", out var sys2) == 0) { Ptr(sys2, 4, out multimidia); Rel(sys2); }
                 Ptr(sys, 3, out dsrv);
                 if (dsrv != IntPtr.Zero) Qi(dsrv, "IADLXDisplayServices3", out dsrv3);
                 Ptr(sys, 9, out perf);
                 AbrirAjustes();
                 Driver = LerDriver();
+                originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, NomeGpu);
                 Aberto = true;
                 Motivo = null;
                 return true;
@@ -254,67 +254,121 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
         return d is 1 or 2;
     }
 
-    IntPtr Obter3D(int slot, bool comGpu)
+    IntPtr Obter3D(int slot, bool comGpu = true)
     {
-        if (s3d1 == IntPtr.Zero && s3d == IntPtr.Zero) return IntPtr.Zero;
-        var srv = slot == 17 ? s3d1 : (s3d1 != IntPtr.Zero ? s3d1 : s3d);
-        if (srv == IntPtr.Zero) return IntPtr.Zero;
-        int r; IntPtr x;
-        if (comGpu) r = PtrDe(srv, slot, gpu, out x); else r = Ptr(srv, slot, out x);
+        int versao = slot >= 19 ? 3 : slot == 18 ? 2 : slot == 17 ? 1 : 0;
+        if (s3d == IntPtr.Zero || s3dVersao < versao) return IntPtr.Zero;
+        IntPtr x;
+        int r = comGpu ? PtrDe(s3d, slot, gpu, out x) : Ptr(s3d, slot, out x);
         return r == 0 ? x : IntPtr.Zero;
+    }
+
+    IntPtr OpcoesAfmf()
+    {
+        var o = Obter3D(17, false);
+        if (o == IntPtr.Zero) return IntPtr.Zero;
+        int r = Qi(o, "IADLX3DAMDFluidMotionFrames1", out var x);
+        Rel(o);
+        return r == 0 ? x : IntPtr.Zero;
+    }
+
+    IntPtr AmpliacaoDeVideo() => multimidia != IntPtr.Zero && PtrDe(multimidia, 4, gpu, out var x) == 0 ? x : IntPtr.Zero;
+
+    sealed record Acesso(Func<PlacaDeVideoAmd, IntPtr> Abrir, int Suporte, int Ler, int Gravar, string[]? Nomes = null, int Faixa = 0, string Unidade = "");
+
+    static readonly string[] Ligavel = { "false", "true" };
+
+    static readonly Dictionary<string, Acesso> Acessos = new()
+    {
+        ["antiLag"] = new(p => p.Obter3D(3), 3, 4, 5, Ligavel),
+        ["chill"] = new(p => p.Obter3D(4), 3, 4, 8, Ligavel),
+        ["chillMin"] = new(p => p.Obter3D(4), 3, 6, 9, null, 5, "fps"),
+        ["chillMax"] = new(p => p.Obter3D(4), 3, 7, 10, null, 5, "fps"),
+        ["boost"] = new(p => p.Obter3D(5), 3, 4, 7, Ligavel),
+        ["boostResolucaoMin"] = new(p => p.Obter3D(5), 3, 6, 8, null, 5, "%"),
+        ["nitidez"] = new(p => p.Obter3D(6), 3, 4, 7, Ligavel),
+        ["nitidezNivel"] = new(p => p.Obter3D(6), 3, 6, 8, null, 5, "%"),
+        ["enhancedSync"] = new(p => p.Obter3D(7), 3, 4, 5, Ligavel),
+        ["vsync"] = new(p => p.Obter3D(8), 3, 5, 6, Validacao.ModosVsync),
+        ["frtc"] = new(p => p.Obter3D(9), 3, 4, 7, Ligavel),
+        ["frtcFps"] = new(p => p.Obter3D(9), 3, 6, 8, null, 5, "fps"),
+        ["suavizacao"] = new(p => p.Obter3D(10), 3, 4, 7, Validacao.ModosSuavizacao),
+        ["suavizacaoNivel"] = new(p => p.Obter3D(10), 3, 5, 8),
+        ["suavizacaoMetodo"] = new(p => p.Obter3D(10), 3, 6, 9, Validacao.MetodosSuavizacao),
+        ["morfologica"] = new(p => p.Obter3D(11), 3, 4, 5, Ligavel),
+        ["anisotropica"] = new(p => p.Obter3D(12), 3, 4, 6, Ligavel),
+        ["anisotropicaNivel"] = new(p => p.Obter3D(12), 3, 5, 7),
+        ["tesselacao"] = new(p => p.Obter3D(13), 3, 4, 6, Validacao.ModosTesselacao),
+        ["tesselacaoNivel"] = new(p => p.Obter3D(13), 3, 5, 7),
+        ["rsr"] = new(p => p.Obter3D(14, false), 3, 4, 5, Ligavel),
+        ["rsrNitidez"] = new(p => p.Obter3D(14, false), 3, 7, 8, null, 6, "%"),
+        ["afmf"] = new(p => p.Obter3D(17, false), 3, 4, 5, Ligavel),
+        ["afmfBusca"] = new(p => p.OpcoesAfmf(), 3, 9, 10, Validacao.BuscasAfmf),
+        ["afmfDesempenho"] = new(p => p.OpcoesAfmf(), 3, 11, 12, Validacao.DesempenhosAfmf),
+        ["afmfResposta"] = new(p => p.OpcoesAfmf(), 3, 13, 14, Validacao.RespostasAfmf),
+        ["nitidezAreaTrabalho"] = new(p => p.Obter3D(18), 3, 4, 5, Ligavel),
+        ["fsr"] = new(p => p.Obter3D(19), 3, 4, 5, Ligavel),
+        ["fsrQuadros"] = new(p => p.Obter3D(20), 5, 6, 7, Ligavel),
+        ["ampliacaoVideo"] = new(p => p.AmpliacaoDeVideo(), 3, 4, 7, Ligavel),
+        ["ampliacaoVideoNivel"] = new(p => p.AmpliacaoDeVideo(), 3, 6, 8, null, 5, "%"),
+    };
+
+    static string Num(int v) => v.ToString(CultureInfo.InvariantCulture);
+
+    static string? Valor(IntPtr o, Acesso a)
+    {
+        if (o == IntPtr.Zero || !Bool(o, a.Suporte)) return null;
+        if (a.Nomes == Ligavel) return Bool(o, a.Ler) ? "true" : "false";
+        if (Int(o, a.Ler) is not int v) return null;
+        return a.Nomes is null ? Num(v) : a.Nomes.ElementAtOrDefault(v);
+    }
+
+    public string? Ler(string campo)
+    {
+        var a = Acessos[campo];
+        var o = a.Abrir(this);
+        try { return Valor(o, a); } finally { Rel(o); }
+    }
+
+    public int Gravar(string campo, string valor)
+    {
+        var a = Acessos[campo];
+        var o = a.Abrir(this);
+        if (o == IntPtr.Zero) return 12;
+        try
+        {
+            if (a.Nomes == Ligavel) return SetBool(o, a.Gravar, valor == "true");
+            int v = a.Nomes is null ? int.Parse(valor, CultureInfo.InvariantCulture) : Array.IndexOf(a.Nomes, valor);
+            return v < 0 ? 4 : SetInt(o, a.Gravar, v);
+        }
+        finally { Rel(o); }
     }
 
     void Faixas3D(Faixas f)
     {
-        void Liga(string chave, int slot, bool comGpu, int suporte, int ligado)
+        const string sem = "o driver não aceita este ajuste nesta placa";
+        foreach (var (campo, a) in Acessos)
         {
-            var o = Obter3D(slot, comGpu);
-            bool sup = o != IntPtr.Zero && Bool(o, suporte);
-            Opcao(f, "graficos." + chave, sup, sup ? (Bool(o, ligado) ? 1 : 0) : null, "o driver não aceita este ajuste nesta placa");
+            var o = a.Abrir(this);
+            var valor = Valor(o, a);
+            if (a.Faixa > 0)
+            {
+                Por(f, "graficos." + (campo == "chillMin" ? "chillFps" : campo), valor is null ? null : Rng(o, a.Faixa), Int(o, a.Ler), null, a.Unidade, sem);
+            }
+            else if (campo is "anisotropicaNivel" or "suavizacaoNivel" or "tesselacaoNivel")
+                f.Campos["graficos." + campo] = valor is null ? new Nucleo.Faixa { Disponivel = false, Motivo = sem }
+                    : new Nucleo.Faixa { Min = campo == "tesselacaoNivel" ? 1 : 2, Max = campo switch { "anisotropicaNivel" => 16, "suavizacaoNivel" => 8, _ => 64 }, Passo = 1, Atual = Int(o, a.Ler), Unidade = "x" };
+            else
+            {
+                Opcao(f, "graficos." + campo, valor is not null, valor is null ? null : Array.IndexOf(a.Nomes!, valor), sem);
+                f.Campos["graficos." + campo].Max = a.Nomes!.Length - 1;
+            }
             Rel(o);
         }
-        Liga("antiLag", 3, true, 3, 4);
-        Liga("enhancedSync", 7, true, 3, 4);
-        Liga("afmf", 17, false, 3, 4);
-        var chill = Obter3D(4, true);
-        Opcao(f, "graficos.chill", chill != IntPtr.Zero && Bool(chill, 3), Bool(chill, 4) ? 1 : 0, "o driver não aceita o Chill");
-        Por(f, "graficos.chillFps", chill != IntPtr.Zero ? Rng(chill, 5) : null, Int(chill, 6), null, "fps", "o driver não informou a faixa do Chill");
-        Rel(chill);
-        var boost = Obter3D(5, true);
-        Opcao(f, "graficos.boost", boost != IntPtr.Zero && Bool(boost, 3), Bool(boost, 4) ? 1 : 0, "o driver não aceita o Boost");
-        Por(f, "graficos.boostResolucaoMin", boost != IntPtr.Zero ? Rng(boost, 5) : null, Int(boost, 6), null, "%", "o driver não informou a faixa do Boost");
-        Rel(boost);
-        var ris = Obter3D(6, true);
-        Opcao(f, "graficos.nitidez", ris != IntPtr.Zero && Bool(ris, 3), Bool(ris, 4) ? 1 : 0, "o driver não aceita a nitidez de imagem");
-        Por(f, "graficos.nitidezNivel", ris != IntPtr.Zero ? Rng(ris, 5) : null, Int(ris, 6), null, "%", "o driver não informou a faixa da nitidez");
-        Rel(ris);
-        var vs = Obter3D(8, true);
-        Opcao(f, "graficos.vsync", vs != IntPtr.Zero && Bool(vs, 3), Int(vs, 5), "o driver não aceita mudar a sincronia vertical");
-        Rel(vs);
-        var frtc = Obter3D(9, true);
-        Opcao(f, "graficos.frtc", frtc != IntPtr.Zero && Bool(frtc, 3), Bool(frtc, 4) ? 1 : 0, "o driver não aceita o limite de quadros próprio");
-        Por(f, "graficos.frtcFps", frtc != IntPtr.Zero ? Rng(frtc, 5) : null, Int(frtc, 6), null, "fps", "o driver não informou a faixa do limite de quadros");
-        Rel(frtc);
-        var aa = Obter3D(10, true);
-        Opcao(f, "graficos.suavizacao", aa != IntPtr.Zero && Bool(aa, 3), Int(aa, 4), "o driver não aceita mudar a suavização de bordas");
-        Rel(aa);
-        var af = Obter3D(12, true);
-        Opcao(f, "graficos.anisotropica", af != IntPtr.Zero && Bool(af, 3), Bool(af, 4) ? 1 : 0, "o driver não aceita a filtragem de texturas");
-        f.Campos["graficos.anisotropicaNivel"] = af != IntPtr.Zero && Bool(af, 3) ? new Nucleo.Faixa { Min = 2, Max = 16, Passo = 2, Atual = Int(af, 5), Unidade = "x" } : new Nucleo.Faixa { Disponivel = false, Motivo = "o driver não aceita a filtragem de texturas" };
-        Rel(af);
-        var tes = Obter3D(13, true);
-        Opcao(f, "graficos.tesselacao", tes != IntPtr.Zero && Bool(tes, 3), Int(tes, 4), "o driver não aceita mudar a tesselação");
-        f.Campos["graficos.tesselacaoNivel"] = tes != IntPtr.Zero && Bool(tes, 3) ? new Nucleo.Faixa { Min = 1, Max = 64, Passo = 1, Atual = Int(tes, 5), Unidade = "x" } : new Nucleo.Faixa { Disponivel = false, Motivo = "o driver não aceita mudar a tesselação" };
-        Rel(tes);
-        var rsr = Obter3D(14, false);
-        Opcao(f, "graficos.rsr", rsr != IntPtr.Zero && Bool(rsr, 3), Bool(rsr, 4) ? 1 : 0, "o driver não aceita o Radeon Super Resolution");
-        Por(f, "graficos.rsrNitidez", rsr != IntPtr.Zero ? Rng(rsr, 6) : null, Int(rsr, 7), null, "%", "o driver não informou a faixa do RSR");
-        Rel(rsr);
-        var cache = Obter3D(15, true);
+        var cache = Obter3D(15);
         Opcao(f, "graficos.limparCache", cache != IntPtr.Zero && Bool(cache, 3), null, "o driver não aceita limpar o cache de sombreadores");
         Rel(cache);
         if (!f.AreasLidas.Contains("graficos")) f.AreasLidas.Add("graficos");
-        Inicial3D = Ler3D();
     }
 
     List<(IntPtr d, string id, string nome)> Telas()
@@ -352,55 +406,58 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
             ((delegate* unmanaged[Stdcall]<IntPtr, int*, int*, int>)Slot(d, 8))(d, &w, &h);
             ((delegate* unmanaged[Stdcall]<IntPtr, double*, int>)Slot(d, 9))(d, &hz);
             info.Largura = w; info.Altura = h; info.Hz = Math.Round(hz, 2);
-            var inicial = new AjusteTela { Id = id, Nome = nome };
-            void Simples(int slot, string chave, Action<bool> guardar)
+            bool Simples(int slot, string chave)
             {
                 var o = DaTela(slot, d);
-                if (o != IntPtr.Zero && Bool(o, 3)) { info.Suporta.Add(chave); guardar(Bool(o, 4)); }
+                bool sup = o != IntPtr.Zero && Bool(o, 3);
+                if (sup) info.Suporta.Add(chave);
                 Rel(o);
+                return sup;
             }
-            Simples(9, "freesync", v => inicial.FreeSync = v);
-            Simples(10, "vsr", v => inicial.Vsr = v);
-            Simples(11, "escalaGpu", v => inicial.EscalaGpu = v);
-            Simples(13, "escalaInteira", v => inicial.EscalaInteira = v);
-            Simples(22, "atualizacaoDinamica", v => inicial.AtualizacaoDinamica = v);
+            Simples(9, "freesync");
+            Simples(10, "vsr");
+            bool comEscala = Simples(11, "escalaGpu");
+            // O driver só diz se aceita a escala inteira com a escala pela placa ligada.
+            if (!Simples(13, "escalaInteira") && comEscala && LigadoNaTela(11, d) == "false")
+                f.Campos[$"telas.{id}.escalaInteira"] = new Nucleo.Faixa { Disponivel = false, Motivo = "requer a escala pela placa de vídeo ligada" };
+            else f.Campos.Remove($"telas.{id}.escalaInteira");
+            Simples(22, "atualizacaoDinamica");
             var esc = DaTela(12, d);
-            if (esc != IntPtr.Zero && Bool(esc, 3)) { info.Suporta.Add("modoEscala"); inicial.ModoEscala = Int(esc, 4) switch { 1 => "tela-cheia", 2 => "centralizado", _ => "preservar" }; }
+            if (esc != IntPtr.Zero && Bool(esc, 3)) info.Suporta.Add("modoEscala");
             Rel(esc);
             var cd = DaTela(14, d);
             if (cd != IntPtr.Zero && Bool(cd, 3))
             {
-                info.Suporta.Add("profundidadeCor"); inicial.ProfundidadeCor = Int(cd, 4) switch { 1 => 6, 2 => 8, 3 => 10, 4 => 12, 5 => 14, 6 => 16, _ => null };
+                info.Suporta.Add("profundidadeCor");
                 foreach (var (bits, cod) in new[] { (6, 1), (8, 2), (10, 3), (12, 4) }) if (BoolDe(cd, 6, (IntPtr)cod)) info.Profundidades.Add(bits);
             }
             Rel(cd);
             var pf = DaTela(15, d);
             if (pf != IntPtr.Zero && Bool(pf, 3))
             {
-                info.Suporta.Add("formatoPixel"); inicial.FormatoPixel = Formato(Int(pf, 4));
+                info.Suporta.Add("formatoPixel");
                 for (int cod = 1; cod <= 5; cod++) if (BoolDe(pf, 6, (IntPtr)cod) && Formato(cod) is string fm) info.Formatos.Add(fm);
             }
             Rel(pf);
             var cc = DaTela(16, d);
             if (cc != IntPtr.Zero)
             {
-                void Cor(string chave, int sup, int faixa, int atual, Action<int?> guardar)
+                void Cor(string chave, int sup, int faixa, int atual)
                 {
-                    if (Bool(cc, sup)) { Por(f, $"telas.{id}.{chave}", Rng(cc, faixa), Int(cc, atual), null, "", ""); guardar(Int(cc, atual)); if (!info.Suporta.Contains("cor")) info.Suporta.Add("cor"); }
+                    if (Bool(cc, sup)) { Por(f, $"telas.{id}.{chave}", Rng(cc, faixa), Int(cc, atual), null, "", ""); if (!info.Suporta.Contains("cor")) info.Suporta.Add("cor"); }
                     else f.Campos[$"telas.{id}.{chave}"] = new Nucleo.Faixa { Disponivel = false, Motivo = "a tela não aceita este ajuste de cor" };
                 }
-                Cor("matiz", 3, 4, 5, v => inicial.Matiz = v);
-                Cor("saturacao", 7, 8, 9, v => inicial.Saturacao = v);
-                Cor("brilho", 11, 12, 13, v => inicial.Brilho = v);
-                Cor("contraste", 15, 16, 17, v => inicial.Contraste = v);
-                Cor("temperatura", 19, 20, 21, v => inicial.Temperatura = v);
+                Cor("matiz", 3, 4, 5);
+                Cor("saturacao", 7, 8, 9);
+                Cor("brilho", 11, 12, 13);
+                Cor("contraste", 15, 16, 17);
+                Cor("temperatura", 19, 20, 21);
             }
             Rel(cc);
             var vb = DaTela(19, d);
             if (vb != IntPtr.Zero && Bool(vb, 3))
             {
                 info.Suporta.Add("variBright");
-                inicial.VariBright = Bool(vb, 4);
                 f.Campos[$"telas.{id}.variBrightNivel"] = new Nucleo.Faixa { Min = 0, Max = 4, Passo = 1, Atual = NivelVb(vb) };
             }
             Rel(vb);
@@ -410,8 +467,14 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
             var ga = DaTela(7, d);
             if (ga != IntPtr.Zero) info.Suporta.Add("gama");
             Rel(ga);
+            var rp = DaTela(18, d);
+            if (rp != IntPtr.Zero && Bool(rp, 3))
+            {
+                info.Suporta.Add("resolucoes");
+                foreach (var (item, r) in Resolucoes(rp)) { info.Resolucoes.Add(new ResolucaoPropria { Largura = r[0], Altura = r[1], Hz = r[2] }); Rel(item); }
+            }
+            Rel(rp);
             f.Telas.Add(info);
-            inicialTelas.TryAdd(id, inicial);
             Rel(d);
         }
         if (!f.AreasLidas.Contains("telas")) f.AreasLidas.Add("telas");
@@ -423,8 +486,18 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
         return null;
     }
 
-    static string? Formato(int? v) => v switch { 1 => "rgb-completo", 2 => "ycbcr444", 3 => "ycbcr422", 4 => "rgb-limitado", 5 => "ycbcr420", _ => null };
-    static int FormatoCodigo(string s) => s switch { "rgb-completo" => 1, "ycbcr444" => 2, "ycbcr422" => 3, "rgb-limitado" => 4, "ycbcr420" => 5, _ => 1 };
+    static string? Formato(int? v) => v is int x and > 0 ? Formatos.ElementAtOrDefault(x) : null;
+
+    static int? Fabrica(IntPtr o, bool temSlot, int slot) => temSlot ? Int(o, slot) : null;
+
+    void GravarOriginais()
+    {
+        try { originais.Gravar(Caminhos.OriginaisDeVideo); }
+        catch (Exception e) { RegistroJanela.Erro("Guardar os valores originais do driver de vídeo", e); }
+    }
+
+    static string? Txt(int? v) => v is int x ? Num(x) : null;
+    static string? Txt(bool? v) => v is bool x ? (x ? "true" : "false") : null;
 
     public List<string> AplicarGpu(ConfigPlacaDeVideo alvo)
     {
@@ -432,38 +505,20 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
         lock (trava)
         {
             if (!Aberto) { falhas.Add("placa de vídeo: " + Motivo); return falhas; }
-            if (Gravado.ClockMin is null && Inicial.ClockMin is null) Inicial = LerGpu();
-            void Campo(string nome, IntPtr o, int? desejado, int? inicial, int? gravado, int set, int get, Action<int> marcar)
-            {
-                if (o == IntPtr.Zero) { if (desejado is not null) falhas.Add(nome + " (não disponível)"); return; }
-                int? valor = desejado ?? (gravado is not null ? inicial : null);
-                if (valor is not int v) return;
-                if (Int(o, get) == v) { if (desejado is not null) marcar(v); return; }
-                int r = SetInt(o, set, v);
-                if (r == 0 && Int(o, get) == v) marcar(v);
-                else falhas.Add($"{nome} (código {r})");
-            }
+            void Campo(string campo, string nome, IntPtr o, int? desejado, int? fabrica, int set, int get) =>
+                originais.Aplicar(falhas, "placaDeVideo." + campo, nome, Txt(desejado), () => Txt(Int(o, get)), v => SetInt(o, set, int.Parse(v, CultureInfo.InvariantCulture)), Txt(fabrica));
             // Ordem do Adrenalin: energia, clock máximo antes do mínimo, tensão, memória.
-            Campo("limite de energia", power, alvo.LimiteEnergia, Inicial.LimiteEnergia, Gravado.LimiteEnergia, 5, 4, v => Gravado.LimiteEnergia = v);
-            Campo("clock máximo", gfx, alvo.ClockMax, Inicial.ClockMax, Gravado.ClockMax, 8, 7, v => Gravado.ClockMax = v);
-            Campo("clock mínimo", gfx, alvo.ClockMin, Inicial.ClockMin, Gravado.ClockMin, 5, 4, v => Gravado.ClockMin = v);
-            Campo("tensão", gfx, alvo.Tensao, Inicial.Tensao, Gravado.Tensao, 11, 10, v => Gravado.Tensao = v);
-            Campo("clock da memória", vram, alvo.ClockMemoria, Inicial.ClockMemoria, Gravado.ClockMemoria, 9, 8, v => Gravado.ClockMemoria = v);
-            if (vram != IntPtr.Zero && (alvo.MemoriaRapida ?? (Gravado.MemoriaRapida is not null ? Inicial.MemoriaRapida : null)) is bool rap && TempoMemoria() != rap)
-            {
-                int r = ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Slot(vram, 6))(vram, rap ? 1 : 0);
-                if (r == 0 && TempoMemoria() == rap) Gravado.MemoriaRapida = rap; else falhas.Add($"tempos da memória (código {r})");
-            }
+            Campo("limiteEnergia", "limite de energia", power, alvo.LimiteEnergia, power == IntPtr.Zero ? null : Fabrica(power, powerVersao == 1, 10) ?? 0, 5, 4);
+            Campo("clockMax", "clock máximo", gfx, alvo.ClockMax, Fabrica(gfx, gfxVersao == 21, 13), 8, 7);
+            Campo("clockMin", "clock mínimo", gfx, alvo.ClockMin, Fabrica(gfx, gfxVersao == 21, 12), 5, 4);
+            Campo("tensao", "tensão", gfx, alvo.Tensao, Fabrica(gfx, gfxVersao == 21, 14), 11, 10);
+            Campo("clockMemoria", "clock da memória", vram, alvo.ClockMemoria, Fabrica(vram, vramVersao == 21, 10), 9, 8);
+            bool tempos = vram != IntPtr.Zero && Bool(vram, 3);
+            originais.Aplicar(falhas, "placaDeVideo.memoriaRapida", "tempos da memória", Txt(alvo.MemoriaRapida), () => tempos ? Txt(TempoMemoria()) : null, v => SetInt(vram, 6, v == "true" ? 1 : 0), "false");
+            GravarOriginais();
         }
         return falhas;
     }
-
-    ConfigPlacaDeVideo LerGpu() => new()
-    {
-        ClockMin = Int(gfx, 4), ClockMax = Int(gfx, 7), Tensao = Int(gfx, 10),
-        LimiteEnergia = Int(power, 4), ClockMemoria = Int(vram, 8),
-        MemoriaRapida = vram != IntPtr.Zero && Bool(vram, 3) ? TempoMemoria() : null,
-    };
 
     public List<string> AplicarVentoinha(VentoinhaGpu v)
     {
@@ -471,71 +526,64 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
         lock (trava)
         {
             if (!Aberto || fan == IntPtr.Zero) { if (v.Modo == "curva") falhas.Add("ventoinha da placa de vídeo (não disponível)"); return falhas; }
-            if (!fanGravada) InicialFan = LerVentoinha();
-            if (v.Modo == "curva" && v.Curva.Count == 5)
-            {
-                if (Ptr(fan, 4, out var lista) != 0) { falhas.Add("curva da placa de vídeo (lista)"); return falhas; }
-                try
-                {
-                    uint n = Tamanho(lista);
-                    for (uint i = 0; i < Math.Min(n, 5u); i++)
-                    {
-                        if (Item(lista, 11, i, out var st) != 0) continue;
-                        SetInt(st, 6, (int)Math.Round(v.Curva[(int)i].T));
-                        SetInt(st, 4, (int)Math.Round(v.Curva[(int)i].P));
-                        Rel(st);
-                    }
-                    int erro = -1;
-                    ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int*, int>)Slot(fan, 6))(fan, lista, &erro);
-                    int r = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Slot(fan, 7))(fan, lista);
-                    if (r != 0) falhas.Add($"curva da placa de vídeo recusada pelo driver (ponto {erro + 1}, código {r})");
-                    else
-                    {
-                        fanGravada = true;
-                        var lida = LerVentoinha().Curva;
-                        for (int i = 0; i < Math.Min(5, lida.Count); i++)
-                            if (Math.Abs(lida[i].P - v.Curva[i].P) > 1 || Math.Abs(lida[i].T - v.Curva[i].T) > 1) { falhas.Add("curva da placa de vídeo não conferiu"); break; }
-                    }
-                }
-                finally { Rel(lista); }
-            }
-            else if (v.Modo == "auto" && fanGravada)
-            {
-                AplicarVentoinha(new VentoinhaGpu { Modo = "curva", Curva = InicialFan.Curva });
-                fanGravada = false;
-            }
-            if (v.ParadaEmRepouso is bool z && Bool(fan, 8) && Bool(fan, 9) != z)
-            {
-                SetBool(fan, 10, z);
-                if (Bool(fan, 9) != z) falhas.Add("ventoinha parada em repouso");
-            }
-            if (v.RuidoMinimo is int rm && Bool(fan, 11) && Int(fan, 13) != rm)
-            {
-                SetInt(fan, 14, rm);
-                if (Int(fan, 13) != rm) falhas.Add("limite mínimo de ruído");
-            }
+            var pedida = v.Modo == "curva" && v.Curva.Count == 5 ? TextoCurva(v.Curva) : null;
+            var alvo = pedida ?? originais.Valores.GetValueOrDefault("ventoinhas.gpu.curva");
+            int ponto = -1, antes = falhas.Count;
+            originais.Aplicar(falhas, "ventoinhas.gpu.curva", "curva da placa de vídeo", pedida,
+                () => { var lida = LerCurva(4); return lida is null ? null : alvo is not null && Perto(lida, PontosDe(alvo)) ? alvo : TextoCurva(lida); },
+                x => GravarCurva(PontosDe(x), out ponto), fanVersao == 1 && LerCurva(23) is { Count: > 0 } deFabrica ? TextoCurva(deFabrica) : null);
+            if (falhas.Count > antes && ponto >= 0) falhas[^1] += $", no ponto {ponto + 1}";
+            originais.Aplicar(falhas, "ventoinhas.gpu.paradaEmRepouso", "ventoinha parada em repouso", Txt(v.ParadaEmRepouso),
+                () => Bool(fan, 8) ? Txt(Bool(fan, 9)) : null, x => SetBool(fan, 10, x == "true"), fanVersao == 1 ? Txt(Bool(fan, 27)) : null);
+            originais.Aplicar(falhas, "ventoinhas.gpu.ruidoMinimo", "limite mínimo de ruído", Txt(v.RuidoMinimo),
+                () => Bool(fan, 11) ? Txt(Int(fan, 13)) : null, x => SetInt(fan, 14, int.Parse(x, CultureInfo.InvariantCulture)), Txt(Fabrica(fan, fanVersao == 1, 24)));
+            GravarOriginais();
         }
         return falhas;
     }
 
-    VentoinhaGpu LerVentoinha()
+    static string TextoCurva(IEnumerable<Ponto> c) => string.Join(' ', c.Select(p => $"{Num((int)Math.Round(p.T))}:{Num((int)Math.Round(p.P))}"));
+    static List<Ponto> PontosDe(string s) => s.Split(' ').Select(x => x.Split(':')).Select(x => new Ponto(int.Parse(x[0], CultureInfo.InvariantCulture), int.Parse(x[1], CultureInfo.InvariantCulture))).ToList();
+    // O driver arredonda a curva que recebe em até um grau e um ponto percentual.
+    static bool Perto(List<Ponto> a, List<Ponto> b) => a.Count == b.Count && a.Zip(b).All(x => Math.Abs(x.First.T - x.Second.T) <= 1 && Math.Abs(x.First.P - x.Second.P) <= 1);
+
+    List<Ponto>? LerCurva(int slot)
     {
-        var r = new VentoinhaGpu { Modo = "curva" };
-        if (fan == IntPtr.Zero || Ptr(fan, 4, out var lista) != 0) return r;
+        if (Ptr(fan, slot, out var lista) != 0 || lista == IntPtr.Zero) return null;
+        var r = new List<Ponto>();
         uint n = Tamanho(lista);
         for (uint i = 0; i < n; i++)
         {
             if (Item(lista, 11, i, out var st) != 0) continue;
-            r.Curva.Add(new Ponto(Int(st, 5) ?? 0, Int(st, 3) ?? 0));
+            r.Add(new Ponto(Int(st, 5) ?? 0, Int(st, 3) ?? 0));
             Rel(st);
         }
         Rel(lista);
-        r.ParadaEmRepouso = Bool(fan, 8) ? Bool(fan, 9) : null;
-        r.RuidoMinimo = Bool(fan, 11) ? Int(fan, 13) : null;
         return r;
     }
 
-    public VentoinhaGpu CurvaAtual() { lock (trava) return LerVentoinha(); }
+    int GravarCurva(List<Ponto> curva, out int ponto)
+    {
+        ponto = -1;
+        int r = Ptr(fan, 4, out var lista);
+        if (r != 0) return r;
+        try
+        {
+            uint n = Tamanho(lista);
+            for (uint i = 0; i < Math.Min(n, (uint)curva.Count); i++)
+            {
+                if (Item(lista, 11, i, out var st) != 0) continue;
+                SetInt(st, 6, (int)curva[(int)i].T);
+                SetInt(st, 4, (int)curva[(int)i].P);
+                Rel(st);
+            }
+            int erro = -1;
+            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int*, int>)Slot(fan, 6))(fan, lista, &erro);
+            ponto = erro;
+            return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Slot(fan, 7))(fan, lista);
+        }
+        finally { Rel(lista); }
+    }
 
     public bool VoltarFabrica()
     {
@@ -543,99 +591,47 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
         {
             if (!Aberto || tuning == IntPtr.Zero) return false;
             ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Slot(tuning, 5))(tuning, gpu);
-            Gravado = new ConfigPlacaDeVideo();
-            fanGravada = false;
+            originais.TirarGrupo("placaDeVideo.");
+            originais.TirarGrupo("ventoinhas.gpu.");
+            GravarOriginais();
             return BoolDe(tuning, 4, gpu);
         }
     }
 
-    public bool DeFabrica() { lock (trava) return Aberto && tuning != IntPtr.Zero && BoolDe(tuning, 4, gpu); }
-
-    Ajustes3D Ler3D()
-    {
-        var a = new Ajustes3D();
-        IntPtr o;
-        o = Obter3D(3, true); if (o != IntPtr.Zero && Bool(o, 3)) a.AntiLag = Bool(o, 4); Rel(o);
-        o = Obter3D(4, true); if (o != IntPtr.Zero && Bool(o, 3)) { a.Chill = Bool(o, 4); a.ChillMin = Int(o, 6); a.ChillMax = Int(o, 7); } Rel(o);
-        o = Obter3D(5, true); if (o != IntPtr.Zero && Bool(o, 3)) { a.Boost = Bool(o, 4); a.BoostResolucaoMin = Int(o, 6); } Rel(o);
-        o = Obter3D(6, true); if (o != IntPtr.Zero && Bool(o, 3)) { a.Nitidez = Bool(o, 4); a.NitidezNivel = Int(o, 6); } Rel(o);
-        o = Obter3D(7, true); if (o != IntPtr.Zero && Bool(o, 3)) a.EnhancedSync = Bool(o, 4); Rel(o);
-        o = Obter3D(8, true); if (o != IntPtr.Zero && Bool(o, 3)) a.Vsync = Int(o, 5) switch { 0 => "sempre-desligado", 1 => "desligado-salvo-app", 2 => "ligado-salvo-app", 3 => "sempre-ligado", _ => null }; Rel(o);
-        o = Obter3D(9, true); if (o != IntPtr.Zero && Bool(o, 3)) { a.Frtc = Bool(o, 4); a.FrtcFps = Int(o, 6); } Rel(o);
-        o = Obter3D(10, true); if (o != IntPtr.Zero && Bool(o, 3)) { a.Suavizacao = Int(o, 4) switch { 0 => "app", 1 => "melhorar", 2 => "substituir", _ => null }; a.SuavizacaoNivel = Int(o, 5)?.ToString(); a.SuavizacaoMetodo = Int(o, 6) switch { 0 => "multiamostragem", 1 => "adaptativa", 2 => "superamostragem", _ => null }; } Rel(o);
-        o = Obter3D(12, true); if (o != IntPtr.Zero && Bool(o, 3)) { a.Anisotropica = Bool(o, 4); a.AnisotropicaNivel = Int(o, 5); } Rel(o);
-        o = Obter3D(13, true); if (o != IntPtr.Zero && Bool(o, 3)) { a.Tesselacao = Int(o, 4) switch { 0 => "amd", 1 => "app", 2 => "substituir", _ => null }; a.TesselacaoNivel = Int(o, 5); } Rel(o);
-        o = Obter3D(14, false); if (o != IntPtr.Zero && Bool(o, 3)) { a.Rsr = Bool(o, 4); a.RsrNitidez = Int(o, 7); } Rel(o);
-        o = Obter3D(17, false); if (o != IntPtr.Zero && Bool(o, 3)) a.Afmf = Bool(o, 4); Rel(o);
-        return a;
-    }
-
-    public Ajustes3D Atual3D() { lock (trava) return Aberto ? Ler3D() : new Ajustes3D(); }
-
     public List<string> Aplicar3D(Ajustes3D alvo)
     {
-        var falhas = new List<string>();
         lock (trava)
         {
-            if (!Aberto) { falhas.Add("ajustes gráficos: " + Motivo); return falhas; }
-            var atual = Ler3D();
-            T? Valor<T>(T? desejado, T? inicial, T? gravado) where T : struct => desejado ?? (gravado is not null ? inicial : null);
-            string? Texto(string? desejado, string? inicial, string? gravado) => desejado ?? (gravado is not null ? inicial : null);
-            void Liga(string nome, int slot, bool comGpu, int set, bool? alvoV, bool? atualV, Action<bool> marcar)
-            {
-                if (alvoV is not bool v || v == atualV) return;
-                var o = Obter3D(slot, comGpu);
-                if (o == IntPtr.Zero) { falhas.Add(nome); return; }
-                int r = SetBool(o, set, v);
-                bool ok = r == 0 && Bool(o, 4) == v;
-                Rel(o);
-                if (ok) marcar(v); else falhas.Add($"{nome} (código {r})");
-            }
-            void Num(string nome, int slot, bool comGpu, int set, int get, int? alvoV, int? atualV, Action<int> marcar)
-            {
-                if (alvoV is not int v || v == atualV) return;
-                var o = Obter3D(slot, comGpu);
-                if (o == IntPtr.Zero) { falhas.Add(nome); return; }
-                int r = SetInt(o, set, v);
-                bool ok = r == 0 && Int(o, get) == v;
-                Rel(o);
-                if (ok) marcar(v); else falhas.Add($"{nome} (código {r})");
-            }
-            var i = Inicial3D; var g = Gravado3D;
-            Liga("Anti-Lag", 3, true, 5, Valor(alvo.AntiLag, i.AntiLag, g.AntiLag), atual.AntiLag, v => g.AntiLag = v);
-            Liga("Chill", 4, true, 8, Valor(alvo.Chill, i.Chill, g.Chill), atual.Chill, v => g.Chill = v);
-            Num("Chill mínimo", 4, true, 9, 6, Valor(alvo.ChillMin, i.ChillMin, g.ChillMin), atual.ChillMin, v => g.ChillMin = v);
-            Num("Chill máximo", 4, true, 10, 7, Valor(alvo.ChillMax, i.ChillMax, g.ChillMax), atual.ChillMax, v => g.ChillMax = v);
-            Liga("Boost", 5, true, 7, Valor(alvo.Boost, i.Boost, g.Boost), atual.Boost, v => g.Boost = v);
-            Num("resolução do Boost", 5, true, 8, 6, Valor(alvo.BoostResolucaoMin, i.BoostResolucaoMin, g.BoostResolucaoMin), atual.BoostResolucaoMin, v => g.BoostResolucaoMin = v);
-            Liga("nitidez de imagem", 6, true, 7, Valor(alvo.Nitidez, i.Nitidez, g.Nitidez), atual.Nitidez, v => g.Nitidez = v);
-            Num("nível da nitidez", 6, true, 8, 6, Valor(alvo.NitidezNivel, i.NitidezNivel, g.NitidezNivel), atual.NitidezNivel, v => g.NitidezNivel = v);
-            Liga("Enhanced Sync", 7, true, 5, Valor(alvo.EnhancedSync, i.EnhancedSync, g.EnhancedSync), atual.EnhancedSync, v => g.EnhancedSync = v);
-            var vs = Texto(alvo.Vsync, i.Vsync, g.Vsync);
-            if (vs is not null && vs != atual.Vsync)
-                Num("sincronia vertical", 8, true, 6, 5, vs switch { "sempre-desligado" => 0, "desligado-salvo-app" => 1, "ligado-salvo-app" => 2, _ => 3 }, -1, _ => g.Vsync = vs);
-            Liga("limite de quadros da AMD", 9, true, 7, Valor(alvo.Frtc, i.Frtc, g.Frtc), atual.Frtc, v => g.Frtc = v);
-            Num("limite de quadros da AMD", 9, true, 8, 6, Valor(alvo.FrtcFps, i.FrtcFps, g.FrtcFps), atual.FrtcFps, v => g.FrtcFps = v);
-            var aa = Texto(alvo.Suavizacao, i.Suavizacao, g.Suavizacao);
-            if (aa is not null && aa != atual.Suavizacao)
-                Num("suavização de bordas", 10, true, 7, 4, aa switch { "melhorar" => 1, "substituir" => 2, _ => 0 }, -1, _ => g.Suavizacao = aa);
-            var aaNivel = Texto(alvo.SuavizacaoNivel, i.SuavizacaoNivel, g.SuavizacaoNivel);
-            if (aaNivel is not null && aaNivel != atual.SuavizacaoNivel && int.TryParse(aaNivel, out var nv))
-                Num("nível da suavização", 10, true, 8, 5, nv, -1, _ => g.SuavizacaoNivel = aaNivel);
-            var aaMet = Texto(alvo.SuavizacaoMetodo, i.SuavizacaoMetodo, g.SuavizacaoMetodo);
-            if (aaMet is not null && aaMet != atual.SuavizacaoMetodo)
-                Num("método da suavização", 10, true, 9, 6, aaMet switch { "adaptativa" => 1, "superamostragem" => 2, _ => 0 }, -1, _ => g.SuavizacaoMetodo = aaMet);
-            Liga("filtragem de texturas", 12, true, 6, Valor(alvo.Anisotropica, i.Anisotropica, g.Anisotropica), atual.Anisotropica, v => g.Anisotropica = v);
-            Num("nível da filtragem", 12, true, 7, 5, Valor(alvo.AnisotropicaNivel, i.AnisotropicaNivel, g.AnisotropicaNivel), atual.AnisotropicaNivel, v => g.AnisotropicaNivel = v);
-            var tm = Texto(alvo.Tesselacao, i.Tesselacao, g.Tesselacao);
-            if (tm is not null && tm != atual.Tesselacao)
-                Num("tesselação", 13, true, 6, 4, tm switch { "app" => 1, "substituir" => 2, _ => 0 }, -1, _ => g.Tesselacao = tm);
-            Num("nível da tesselação", 13, true, 7, 5, Valor(alvo.TesselacaoNivel, i.TesselacaoNivel, g.TesselacaoNivel), atual.TesselacaoNivel, v => g.TesselacaoNivel = v);
-            Liga("Radeon Super Resolution", 14, false, 5, Valor(alvo.Rsr, i.Rsr, g.Rsr), atual.Rsr, v => g.Rsr = v);
-            Num("nitidez do RSR", 14, false, 8, 7, Valor(alvo.RsrNitidez, i.RsrNitidez, g.RsrNitidez), atual.RsrNitidez, v => g.RsrNitidez = v);
-            Liga("Fluid Motion Frames", 17, false, 5, Valor(alvo.Afmf, i.Afmf, g.Afmf), atual.Afmf, v => g.Afmf = v);
+            if (!Aberto) return new() { "ajustes gráficos: " + Motivo };
+            pedido3D = alvo;
+            bool rsr = Ler("rsr") == "true";
+            var inteiras = rsr ? new() : TelasComEscalaInteira();
+            var falhas = AjustesGraficos.Aplicar(this, alvo, originais);
+            // O RSR derruba a escala inteira das telas, e o driver não a devolve quando ele é desligado.
+            if (!rsr && Ler("rsr") == "true")
+                foreach (var id in inteiras.Except(TelasComEscalaInteira()).Where(id => AjusteDa(id)?.EscalaInteira is null)) originais.Guardar($"telas.{id}.escalaInteira", "true");
+            else if (rsr && Ler("rsr") == "false" && pedidoTelas is not null) GravarTelas(pedidoTelas, falhas);
+            ConferirEscalaInteira(falhas);
+            GravarOriginais();
+            return falhas;
         }
-        return falhas;
+    }
+
+    AjusteTela? AjusteDa(string id) => pedidoTelas?.Lista.FirstOrDefault(x => x.Id == id);
+
+    List<string> TelasComEscalaInteira()
+    {
+        var r = new List<string>();
+        foreach (var (d, id, _) in Telas()) { if (LigadoNaTela(13, d) == "true") r.Add(id); Rel(d); }
+        return r;
+    }
+
+    void ConferirEscalaInteira(List<string> falhas)
+    {
+        if (pedido3D?.Rsr != true || pedidoTelas?.Lista.Any(t => t.EscalaInteira == true) != true) return;
+        var ligadas = TelasComEscalaInteira();
+        if (Ler("rsr") == "false" || pedidoTelas.Lista.Any(t => t.EscalaInteira == true && !ligadas.Contains(t.Id)))
+            falhas.Add("escala inteira e Radeon Super Resolution não funcionam juntos nesta placa: deixe só um ligado");
     }
 
     public bool LimparCache()
@@ -650,112 +646,198 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
         }
     }
 
+    string? LigadoNaTela(int slot, IntPtr d)
+    {
+        var o = DaTela(slot, d);
+        try { return o != IntPtr.Zero && Bool(o, 3) ? Txt(Bool(o, 4)) : null; } finally { Rel(o); }
+    }
+
+    int LigarNaTela(int slot, IntPtr d, bool v)
+    {
+        var o = DaTela(slot, d);
+        try { return o == IntPtr.Zero ? 12 : SetBool(o, 5, v); } finally { Rel(o); }
+    }
+
+    static readonly string[] ModosEscala = { "preservar", "tela-cheia", "centralizado" };
+    static readonly string[] Bits = { "", "6", "8", "10", "12", "14", "16" };
+    static readonly string[] Formatos = { "", "rgb-completo", "ycbcr444", "ycbcr422", "rgb-limitado", "ycbcr420" };
+    static readonly string[] Gamuts = { "bt709", "bt601", "adobe", "cie", "bt2020" };
+
     public List<string> AplicarTelas(ConfigTelas c)
     {
         var falhas = new List<string>();
         lock (trava)
         {
             if (!Aberto) { if (c.Lista.Count > 0) falhas.Add("telas: " + Motivo); return falhas; }
-            foreach (var (d, id, nome) in Telas())
-            {
-                var alvo = c.Lista.FirstOrDefault(x => x.Id == id);
-                inicialTelas.TryGetValue(id, out var ini);
-                if (!gravadoTelas.TryGetValue(id, out var gr)) gravadoTelas[id] = gr = new AjusteTela { Id = id };
-                ini ??= new AjusteTela();
-                alvo ??= new AjusteTela();
-                T? V<T>(T? a, T? i, T? g) where T : struct => a ?? (g is not null ? i : null);
-                string? S(string? a, string? i, string? g) => a ?? (g is not null ? i : null);
-                void Liga(string n, int slot, bool? v, Action<bool> marcar)
-                {
-                    if (v is not bool b) return;
-                    var o = DaTela(slot, d);
-                    if (o == IntPtr.Zero || !Bool(o, 3)) { Rel(o); falhas.Add($"{nome}: {n} (não aceito)"); return; }
-                    if (Bool(o, 4) != b) { SetBool(o, 5, b); if (Bool(o, 4) != b) falhas.Add($"{nome}: {n}"); else marcar(b); }
-                    Rel(o);
-                }
-                Liga("FreeSync", 9, V(alvo.FreeSync, ini.FreeSync, gr.FreeSync), v => gr.FreeSync = v);
-                Liga("resolução virtual", 10, V(alvo.Vsr, ini.Vsr, gr.Vsr), v => gr.Vsr = v);
-                Liga("escala pela placa de vídeo", 11, V(alvo.EscalaGpu, ini.EscalaGpu, gr.EscalaGpu), v => gr.EscalaGpu = v);
-                Liga("escala inteira", 13, V(alvo.EscalaInteira, ini.EscalaInteira, gr.EscalaInteira), v => gr.EscalaInteira = v);
-                Liga("taxa de atualização dinâmica", 22, V(alvo.AtualizacaoDinamica, ini.AtualizacaoDinamica, gr.AtualizacaoDinamica), v => gr.AtualizacaoDinamica = v);
-                if (S(alvo.ModoEscala, ini.ModoEscala, gr.ModoEscala) is string me)
-                {
-                    var o = DaTela(12, d);
-                    int cod = me switch { "tela-cheia" => 1, "centralizado" => 2, _ => 0 };
-                    if (o != IntPtr.Zero && Int(o, 4) != cod) { SetInt(o, 5, cod); if (Int(o, 4) != cod) falhas.Add($"{nome}: modo de escala"); else gr.ModoEscala = me; }
-                    Rel(o);
-                }
-                if (V(alvo.ProfundidadeCor, ini.ProfundidadeCor, gr.ProfundidadeCor) is int pc)
-                {
-                    var o = DaTela(14, d);
-                    int cod = pc switch { 6 => 1, 8 => 2, 10 => 3, 12 => 4, 14 => 5, _ => 6 };
-                    if (o != IntPtr.Zero && Int(o, 4) != cod) { SetInt(o, 5, cod); if (Int(o, 4) != cod) falhas.Add($"{nome}: profundidade de cor"); else gr.ProfundidadeCor = pc; }
-                    Rel(o);
-                }
-                if (S(alvo.FormatoPixel, ini.FormatoPixel, gr.FormatoPixel) is string fp)
-                {
-                    var o = DaTela(15, d);
-                    int cod = FormatoCodigo(fp);
-                    if (o != IntPtr.Zero && Int(o, 4) != cod) { SetInt(o, 5, cod); if (Int(o, 4) != cod) falhas.Add($"{nome}: formato de pixel"); else gr.FormatoPixel = fp; }
-                    Rel(o);
-                }
-                var cc = DaTela(16, d);
-                if (cc != IntPtr.Zero)
-                {
-                    void Cor(string n, int sup, int set, int get, int? v, Action<int> marcar)
-                    {
-                        if (v is not int x || !Bool(cc, sup) || Int(cc, get) == x) return;
-                        SetInt(cc, set, x);
-                        if (Int(cc, get) != x) falhas.Add($"{nome}: {n}"); else marcar(x);
-                    }
-                    Cor("matiz", 3, 6, 5, V(alvo.Matiz, ini.Matiz, gr.Matiz), v => gr.Matiz = v);
-                    Cor("saturação", 7, 10, 9, V(alvo.Saturacao, ini.Saturacao, gr.Saturacao), v => gr.Saturacao = v);
-                    Cor("brilho", 11, 14, 13, V(alvo.Brilho, ini.Brilho, gr.Brilho), v => gr.Brilho = v);
-                    Cor("contraste", 15, 18, 17, V(alvo.Contraste, ini.Contraste, gr.Contraste), v => gr.Contraste = v);
-                    Cor("temperatura de cor", 19, 22, 21, V(alvo.Temperatura, ini.Temperatura, gr.Temperatura), v => gr.Temperatura = v);
-                }
-                Rel(cc);
-                var vb = DaTela(19, d);
-                if (vb != IntPtr.Zero && Bool(vb, 3))
-                {
-                    if (V(alvo.VariBright, ini.VariBright, gr.VariBright) is bool on && Bool(vb, 4) != on) { SetBool(vb, 5, on); if (Bool(vb, 4) != on) falhas.Add($"{nome}: Vari-Bright"); else gr.VariBright = on; }
-                    if (alvo.VariBrightNivel is int nvb && NivelVb(vb) != nvb) { Acao(vb, 11 + Math.Clamp(nvb, 0, 4)); if (NivelVb(vb) != nvb) falhas.Add($"{nome}: nível do Vari-Bright"); }
-                }
-                Rel(vb);
-                if (alvo.Gamut is string gm)
-                {
-                    var o = DaTela(6, d);
-                    int espaco = gm switch { "bt601" => 1, "adobe" => 2, "cie" => 3, "bt2020" => 4, _ => 0 };
-                    if (o != IntPtr.Zero)
-                    {
-                        int r = ((delegate* unmanaged[Stdcall]<IntPtr, int, int, int>)Slot(o, 30))(o, 1, espaco);
-                        if (r != 0) falhas.Add($"{nome}: gamut (código {r})");
-                    }
-                    Rel(o);
-                }
-                if (alvo.Gama is double gama)
-                {
-                    var o = DaTela(7, d);
-                    if (o != IntPtr.Zero)
-                    {
-                        var rampa = new ushort[256 * 3];
-                        // A tela já trabalha em 2,2: a rampa é a identidade em 2,2 e curva o meio-tom nos outros valores.
-                        for (int k = 0; k < 256; k++)
-                        {
-                            var v = (ushort)Math.Clamp(Math.Round(Math.Pow(k / 255.0, gama / 2.2) * 65535), 0, 65535);
-                            rampa[k * 3] = rampa[k * 3 + 1] = rampa[k * 3 + 2] = v;
-                        }
-                        int r;
-                        fixed (ushort* p = rampa) r = ((delegate* unmanaged[Stdcall]<IntPtr, ushort*, int>)Slot(o, 26))(o, p);
-                        if (r != 0) falhas.Add($"{nome}: gama (código {r})");
-                    }
-                    Rel(o);
-                }
-                Rel(d);
-            }
+            pedidoTelas = c;
+            GravarTelas(c, falhas);
+            if (pedido3D?.Rsr == true && Ler("rsr") == "false" && c.Lista.All(t => t.EscalaInteira != true)) falhas.AddRange(AjustesGraficos.Aplicar(this, pedido3D, originais));
+            ConferirEscalaInteira(falhas);
+            GravarOriginais();
         }
         return falhas;
     }
+
+    void GravarTelas(ConfigTelas c, List<string> falhas)
+    {
+        foreach (var (d, id, nome) in Telas())
+        {
+            var alvo = c.Lista.FirstOrDefault(x => x.Id == id) ?? new AjusteTela();
+            void Um(string campo, string rotulo, string? desejado, Func<string?> ler, Func<string, int> gravar, string? fabrica = null) =>
+                originais.Aplicar(falhas, $"telas.{id}.{campo}", $"{nome}: {rotulo}", desejado, ler, gravar, fabrica);
+            void Liga(string campo, string rotulo, int slot, bool? v) => Um(campo, rotulo, Txt(v), () => LigadoNaTela(slot, d), x => LigarNaTela(slot, d, x == "true"));
+            void Lista(string campo, string rotulo, int slot, string[] nomes, string? v)
+            {
+                var o = DaTela(slot, d);
+                Um(campo, rotulo, v, () => o != IntPtr.Zero && Bool(o, 3) && Int(o, 4) is int x ? nomes.ElementAtOrDefault(x) : null, x => SetInt(o, 5, Array.IndexOf(nomes, x)));
+                Rel(o);
+            }
+            Liga("freesync", "FreeSync", 9, alvo.FreeSync);
+            Liga("vsr", "resolução virtual", 10, alvo.Vsr);
+            void Escala() => Liga("escalaGpu", "escala pela placa de vídeo", 11, alvo.EscalaGpu);
+            bool desligar = (Txt(alvo.EscalaGpu) ?? originais.Valores.GetValueOrDefault($"telas.{id}.escalaGpu")) == "false";
+            if (!desligar) Escala();
+            Lista("modoEscala", "modo de escala", 12, ModosEscala, alvo.ModoEscala);
+            if (alvo.EscalaInteira == true && LigadoNaTela(13, d) is null) falhas.Add($"{nome}: escala inteira (requer a escala pela placa de vídeo ligada)");
+            else if (alvo.EscalaInteira is not null || Ler("rsr") != "true") Liga("escalaInteira", "escala inteira", 13, alvo.EscalaInteira);
+            if (desligar) Escala();
+            Liga("atualizacaoDinamica", "taxa de atualização dinâmica", 22, alvo.AtualizacaoDinamica);
+            Lista("profundidadeCor", "profundidade de cor", 14, Bits, Txt(alvo.ProfundidadeCor));
+            Lista("formatoPixel", "formato de cor", 15, Formatos, alvo.FormatoPixel);
+            var cc = DaTela(16, d);
+            void Cor(string campo, string rotulo, int sup, int set, int get, int? v) =>
+                Um(campo, rotulo, Txt(v), () => Bool(cc, sup) ? Txt(Int(cc, get)) : null, x => SetInt(cc, set, int.Parse(x, CultureInfo.InvariantCulture)));
+            Cor("matiz", "matiz", 3, 6, 5, alvo.Matiz);
+            Cor("saturacao", "saturação", 7, 10, 9, alvo.Saturacao);
+            Cor("brilho", "brilho", 11, 14, 13, alvo.Brilho);
+            Cor("contraste", "contraste", 15, 18, 17, alvo.Contraste);
+            Cor("temperatura", "temperatura de cor", 19, 22, 21, alvo.Temperatura);
+            Rel(cc);
+            Liga("variBright", "Vari-Bright", 19, alvo.VariBright);
+            var vb = DaTela(19, d);
+            if (vb != IntPtr.Zero && Bool(vb, 4)) Um("variBrightNivel", "nível do Vari-Bright", Txt(alvo.VariBrightNivel), () => Txt(NivelVb(vb)), x => Acao(vb, 11 + int.Parse(x, CultureInfo.InvariantCulture)));
+            Rel(vb);
+            var gm = DaTela(6, d);
+            // Espaço de cor feito à mão no driver não tem como ser regravado: a volta dele é o de fábrica.
+            Um("gamut", "gamut", alvo.Gamut, () => gm == IntPtr.Zero ? null : EspacoDeCor(gm), x => GravarEspacoDeCor(gm, x), gm != IntPtr.Zero && EspacoDeCor(gm) == "personalizado" ? "bt709" : null);
+            Rel(gm);
+            Gama(d, id, nome, alvo.Gama, falhas);
+            Rel(d);
+        }
+    }
+
+    static string EspacoDeCor(IntPtr gm)
+    {
+        for (int i = 0; i < Gamuts.Length; i++) if (Bool(gm, 20 + i)) return Gamuts[i];
+        return "personalizado";
+    }
+
+    static int GravarEspacoDeCor(IntPtr gm, string espaco)
+    {
+        int branco = 1;
+        for (int i = 0; i < 4; i++) if (Bool(gm, 14 + i)) branco = i;
+        return ((delegate* unmanaged[Stdcall]<IntPtr, int, int, int>)Slot(gm, 30))(gm, branco, Array.IndexOf(Gamuts, espaco));
+    }
+
+    // Na ordem do driver: consultas a partir da posição 13, gravações a partir da 18.
+    static readonly string[] CurvasDeGama = { "srgb", "bt709", "pq", "pq2084", "3.6" };
+
+    static string LerGama(IntPtr o)
+    {
+        for (int i = 0; i < CurvasDeGama.Length; i++) if (Bool(o, 13 + i)) return CurvasDeGama[i];
+        var c = stackalloc int[5];
+        return Bool(o, 5) && ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Slot(o, 7))(o, c) == 0 ? "potencia:" + Num(c[4]) : "personalizada";
+    }
+
+    static int GravarGama(IntPtr o, string gama)
+    {
+        int curva = Array.IndexOf(CurvasDeGama, gama);
+        if (curva >= 0) return Acao(o, 18 + curva);
+        // Tabela da AMD para potência pura: os quatro primeiros coeficientes zerados e a gama em milésimos.
+        var c = stackalloc int[5] { 0, 0, 0, 0, int.Parse(gama.Split(':')[1], CultureInfo.InvariantCulture) };
+        return ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Slot(o, 23))(o, c);
+    }
+
+    void Gama(IntPtr d, string id, string nome, double? gama, List<string> falhas)
+    {
+        var o = DaTela(7, d);
+        if (gama is not null && o != IntPtr.Zero && LerGama(o).StartsWith("pq", StringComparison.Ordinal)) falhas.Add($"{nome}: gama (com o HDR ligado a tela usa a curva própria dele)");
+        else
+            originais.Aplicar(falhas, $"telas.{id}.gama", $"{nome}: gama", gama is double g ? "potencia:" + Num((int)Math.Round(g * 1000)) : null,
+                () => o == IntPtr.Zero ? null : LerGama(o), x => GravarGama(o, x), o != IntPtr.Zero && LerGama(o) == "personalizada" ? "srgb" : null);
+        Rel(o);
+    }
+
+    // ADLX_CustomResolution: largura, altura, taxa, varredura, padrão, relógio em kHz e os 11 campos de tempo.
+    const int CamposResolucao = 17, TemposManuais = 4;
+
+    static List<(IntPtr item, int[] valores)> Resolucoes(IntPtr servico)
+    {
+        var r = new List<(IntPtr, int[])>();
+        if (Ptr(servico, 4, out var lista) != 0 || lista == IntPtr.Zero) return r;
+        uint n = Tamanho(lista);
+        for (uint i = 0; i < n; i++)
+        {
+            if (Item(lista, 11, i, out var item) != 0) continue;
+            var v = new int[CamposResolucao];
+            fixed (int* p = v) ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Slot(item, 3))(item, p);
+            r.Add((item, v));
+        }
+        Rel(lista);
+        return r;
+    }
+
+    string? NaTela(string tela, Func<IntPtr, string?> fazer)
+    {
+        lock (trava)
+        {
+            if (!Aberto) return Motivo;
+            string? resposta = "a tela não foi encontrada";
+            foreach (var (d, id, _) in Telas())
+            {
+                if (id == tela)
+                {
+                    var s = DaTela(18, d);
+                    resposta = s == IntPtr.Zero || !Bool(s, 3) ? "a placa não aceita criar resoluções nesta tela" : fazer(s);
+                    Rel(s);
+                }
+                Rel(d);
+            }
+            return resposta;
+        }
+    }
+
+    public string? CriarResolucao(string tela, int largura, int altura, int hz) => NaTela(tela, s =>
+    {
+        var existentes = Resolucoes(s);
+        foreach (var (item, _) in existentes) Rel(item);
+        if (existentes.Any(x => x.valores[0] == largura && x.valores[1] == altura && x.valores[2] == hz)) return "esta resolução já existe";
+        if (Ptr(s, 5, out var nova) != 0 || nova == IntPtr.Zero) return "o driver não informou a resolução atual";
+        try
+        {
+            var t = Temporizacao.Calcular(largura, altura, hz);
+            var v = new[] { largura, altura, hz, 0, TemposManuais, t.RelogioKhz, 0, t.TotalH, t.TotalV, largura, altura, t.FrenteH, t.FrenteV, t.PulsoH, t.PulsoV, 0, 1 };
+            fixed (int* p = v) ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Slot(nova, 4))(nova, p);
+            int r = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Slot(s, 6))(s, nova);
+            return r is >= 0 and <= 2 ? null : OriginaisDeVideo.MotivoDoDriver(r);
+        }
+        finally { Rel(nova); }
+    });
+
+    public string? ExcluirResolucao(string tela, int largura, int altura, int hz) => NaTela(tela, s =>
+    {
+        string? resposta = "esta resolução não existe";
+        foreach (var (item, v) in Resolucoes(s))
+        {
+            if (v[0] == largura && v[1] == altura && v[2] == hz)
+            {
+                int r = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Slot(s, 7))(s, item);
+                resposta = r is >= 0 and <= 2 ? null : OriginaisDeVideo.MotivoDoDriver(r);
+            }
+            Rel(item);
+        }
+        return resposta;
+    });
 
     public List<AjusteTela> LerTelas()
     {
@@ -772,7 +854,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
                 o = DaTela(11, d); if (o != IntPtr.Zero && Bool(o, 3)) t.EscalaGpu = Bool(o, 4); Rel(o);
                 o = DaTela(13, d); if (o != IntPtr.Zero && Bool(o, 3)) t.EscalaInteira = Bool(o, 4); Rel(o);
                 o = DaTela(22, d); if (o != IntPtr.Zero && Bool(o, 3)) t.AtualizacaoDinamica = Bool(o, 4); Rel(o);
-                o = DaTela(12, d); if (o != IntPtr.Zero && Bool(o, 3)) t.ModoEscala = Int(o, 4) switch { 1 => "tela-cheia", 2 => "centralizado", _ => "preservar" }; Rel(o);
+                o = DaTela(12, d); if (o != IntPtr.Zero && Bool(o, 3)) t.ModoEscala = ModosEscala.ElementAtOrDefault(Int(o, 4) ?? -1); Rel(o);
                 o = DaTela(14, d); if (o != IntPtr.Zero && Bool(o, 3)) t.ProfundidadeCor = Int(o, 4) switch { 1 => 6, 2 => 8, 3 => 10, 4 => 12, 5 => 14, 6 => 16, _ => null }; Rel(o);
                 o = DaTela(15, d); if (o != IntPtr.Zero && Bool(o, 3)) t.FormatoPixel = Formato(Int(o, 4)); Rel(o);
                 o = DaTela(16, d);
@@ -793,16 +875,33 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo
         }
     }
 
+    // O ADLX guarda por processo o que cada monitor aceita: FreeSync ligado depois no menu do monitor só aparece numa conexão nova.
+    public bool Reabrir()
+    {
+        lock (trava)
+        {
+            Dispose();
+            return Abrir();
+        }
+    }
+
     public void Dispose()
     {
         lock (trava)
         {
-            foreach (var p in new[] { gfx, vram, fan, power, perf, dsrv3, dsrv, s3d1, s3d, tuning, gpu }) Rel(p);
-            gfx = vram = fan = power = perf = dsrv3 = dsrv = s3d1 = s3d = tuning = gpu = IntPtr.Zero;
-            if (dll != IntPtr.Zero && Aberto)
+            foreach (var p in new[] { gfx, vram, fan, power, perf, multimidia, dsrv3, dsrv, s3d, tuning, gpu }) Rel(p);
+            gfx = vram = fan = power = perf = multimidia = dsrv3 = dsrv = s3d = tuning = gpu = IntPtr.Zero;
+            s3dVersao = 0;
+            if (dll != IntPtr.Zero)
             {
-                var term = (delegate* unmanaged[Cdecl]<int>)GetProcAddress(dll, "ADLXTerminate");
-                if (term != null) term();
+                if (sys != IntPtr.Zero)
+                {
+                    var term = (delegate* unmanaged[Cdecl]<int>)GetProcAddress(dll, "ADLXTerminate");
+                    if (term != null) term();
+                }
+                // Iniciar de novo sem descarregar a biblioteca derruba o processo.
+                FreeLibrary(dll);
+                dll = sys = IntPtr.Zero;
             }
             Aberto = false;
         }

@@ -18,7 +18,11 @@ static class AcoesJogos
         ("chill", "Chill", "reduz quadros em cenas estáticas"),
         ("enhancedSync", "Enhanced Sync", "elimina o rasgo de imagem sem somar latência"),
         ("rsr", "Radeon Super Resolution", "renderiza em resolução menor e amplia"),
-        ("afmf", "Fluid Motion Frames", "gera quadros intermediários"),
+        ("fsr", "FSR Upscaling", "usa a versão mais nova do FSR nos jogos que o têm"),
+        ("fsrQuadros", "FSR Frame Generation", "usa a geração de quadros mais nova nos jogos com FSR"),
+        ("afmf", "Fluid Motion Frames", "gera quadros intermediários em qualquer jogo"),
+        ("nitidezAreaTrabalho", "Nitidez na área de trabalho", "a nitidez vale também fora dos jogos"),
+        ("morfologica", "Filtragem morfológica", "suaviza as bordas da imagem pronta"),
     };
 
     public static readonly (string Leitura, string Nome)[] Sobreposicao =
@@ -75,7 +79,8 @@ static class AcoesJogos
 
     public static bool? Chave(Ajustes3D a, string c) => c switch
     {
-        "antiLag" => a.AntiLag, "boost" => a.Boost, "chill" => a.Chill, "enhancedSync" => a.EnhancedSync, "rsr" => a.Rsr, "afmf" => a.Afmf, _ => null,
+        "antiLag" => a.AntiLag, "boost" => a.Boost, "chill" => a.Chill, "enhancedSync" => a.EnhancedSync, "rsr" => a.Rsr, "afmf" => a.Afmf,
+        "fsr" => a.Fsr, "fsrQuadros" => a.FsrQuadros, "nitidezAreaTrabalho" => a.NitidezAreaTrabalho, "morfologica" => a.Morfologica, "nitidez" => a.Nitidez, _ => null,
     };
 
     public static void Chave(Ajustes3D a, string c, bool v)
@@ -88,17 +93,34 @@ static class AcoesJogos
             case "enhancedSync": a.EnhancedSync = v; break;
             case "rsr": a.Rsr = v; break;
             case "afmf": a.Afmf = v; break;
+            case "fsr": a.Fsr = v; break;
+            case "fsrQuadros": a.FsrQuadros = v; break;
+            case "nitidezAreaTrabalho": a.NitidezAreaTrabalho = v; break;
+            case "morfologica": a.Morfologica = v; break;
+            case "nitidez": a.Nitidez = v; break;
         }
     }
 
-    // Do jogo, senão o global, senão o do driver agora.
-    public static bool Efetivo(Config c, PerfilJogo? j, string chave, Faixas? f)
-    {
-        var v = (j?.Graficos is { } g ? Chave(g, chave) : null) ?? Chave(c.Jogos.Global, chave);
-        return v ?? f?.Campos.GetValueOrDefault("graficos." + chave)?.Atual == 1;
-    }
+    public static bool Efetivo(Config c, PerfilJogo? j, string chave, Faixas? f) =>
+        Chave(AjustesGraficos.Efetivos(c.Jogos.Global, j?.Graficos), chave) ?? f?.Campos.GetValueOrDefault("graficos." + chave)?.Atual == 1;
 
     public static bool Disponivel(Faixas? f, string chave) => f?.Campos.GetValueOrDefault("graficos." + chave) is { Disponivel: true };
+
+    // Os que não funcionam juntos mudam na mesma gravação, e o aviso diz quais.
+    public static Task<bool> Alternar(string? exe, string chave, bool ligar, string ok, Action<Ajustes3D>? mais = null)
+    {
+        var c = App.Lig.Config;
+        if (c is null) return Task.FromResult(false);
+        var j = exe is null ? null : c.Jogos.Lista.FirstOrDefault(x => x.Executavel == exe);
+        var junto = AjustesGraficos.Acompanham(chave, ligar, k => Efetivo(c, j, k, App.Lig.Faixas));
+        foreach (var (k, v) in junto) ok += $" {(k == "nitidez" ? "Nitidez de imagem" : Chaves.First(x => x.Chave == k).Nome)}: {(v ? "ligado" : "desligado")} junto.";
+        return Graficos(exe, g =>
+        {
+            Chave(g, chave, ligar);
+            foreach (var (k, v) in junto) Chave(g, k, v);
+            mais?.Invoke(g);
+        }, ok);
+    }
 
     public static Task<bool> Graficos(string? exe, Action<Ajustes3D> mudar, string? ok = null)
     {

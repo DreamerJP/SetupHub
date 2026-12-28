@@ -120,14 +120,7 @@ sealed partial class Motor
     }
 
     // Campo vazio no envio devolve o valor do driver.
-    Ajustes3D GraficosEfetivos(Config c)
-    {
-        var g = JogoNaConfig(c)?.Graficos;
-        if (g is null) return c.Jogos.Global;
-        var r = JsonNode.Parse(Json.Texto(c.Jogos.Global))!.AsObject();
-        foreach (var (k, v) in JsonNode.Parse(Json.Texto(g))!.AsObject()) if (v is not null) r[k] = v.DeepClone();
-        return Json.DeTexto<Ajustes3D>(r.ToJsonString()) ?? c.Jogos.Global;
-    }
+    Ajustes3D GraficosEfetivos(Config c) => AjustesGraficos.Efetivos(c.Jogos.Global, JogoNaConfig(c)?.Graficos);
 
     int LimiteEfetivo(Config c) => JogoNaConfig(c)?.LimiteQuadros ?? c.Jogos.LimiteQuadros ?? 0;
 

@@ -1,0 +1,65 @@
+namespace SetupHub.Nucleo;
+
+// Em disco porque o driver mantém o valor gravado entre uma abertura da janela e outra: lido de novo, ele passaria por original.
+public sealed class OriginaisDeVideo
+{
+    public string Placa { get; set; } = "";
+    public Dictionary<string, string> Valores { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonIgnore] public bool Mudou { get; private set; }
+
+    public bool Tem(string chave) => Valores.ContainsKey(chave);
+    public void Guardar(string chave, string valor) { if (Valores.TryAdd(chave, valor)) Mudou = true; }
+    public void Tirar(string chave) { if (Valores.Remove(chave)) Mudou = true; }
+    public void TirarGrupo(string prefixo) { foreach (var k in Valores.Keys.Where(k => k.StartsWith(prefixo, StringComparison.Ordinal)).ToList()) Tirar(k); }
+
+    public void Aplicar(List<string> falhas, string chave, string nome, string? desejado, Func<string?> ler, Func<string, int> gravar, string? fabrica = null)
+    {
+        bool volta = desejado is null;
+        if (volta && !Tem(chave)) return;
+        var atual = ler();
+        if (atual is null)
+        {
+            if (!volta && desejado != "false") falhas.Add($"{nome} (a placa não aceita este ajuste)");
+            return;
+        }
+        var valor = desejado ?? Valores[chave];
+        if (atual == valor)
+        {
+            if (volta) Tirar(chave);
+            else if (fabrica is not null && fabrica != valor) Guardar(chave, fabrica);
+            return;
+        }
+        int r = gravar(valor);
+        if (r is < 0 or > 2 || ler() != valor) { falhas.Add($"{nome} ({MotivoDoDriver(r)})"); return; }
+        if (volta) Tirar(chave); else Guardar(chave, fabrica ?? atual);
+    }
+
+    // Códigos de ADLX_RESULT; 1 e 2 também são sucesso.
+    public static string MotivoDoDriver(int r) => r switch
+    {
+        0 or 1 or 2 => "o driver aceitou, mas não aplicou",
+        3 => "o driver recusou a mudança",
+        4 => "o driver não aceita este valor",
+        12 => "a placa não aceita este ajuste",
+        13 or 15 => "a placa está ocupada, tente de novo",
+        _ => $"o driver respondeu com o código {r}",
+    };
+
+    public static OriginaisDeVideo Ler(string arquivo, string placa)
+    {
+        try
+        {
+            if (File.Exists(arquivo) && Json.DeTexto<OriginaisDeVideo>(File.ReadAllText(arquivo)) is { } o && o.Placa == placa) return o;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        return new OriginaisDeVideo { Placa = placa };
+    }
+
+    public void Gravar(string arquivo)
+    {
+        if (!Mudou) return;
+        ArquivoInteiro.Gravar(arquivo, Json.Texto(this, true));
+        Mudou = false;
+    }
+}

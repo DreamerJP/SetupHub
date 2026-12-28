@@ -20,15 +20,7 @@ sealed partial class Motor
         var r = await c.PedirAsync("agente.faixas", null, 30000);
         if (r.Ok && Json.Ler<Faixas>(r.Dados) is { } fg)
         {
-            // Faixas em disco podem ser de outra versão; a limpeza é por grupo, não por área, porque o serviço grava na mesma área ("ventoinhas.placa").
-            static string Grupo(string k) => k.LastIndexOf('.') is int p and > 0 ? k[..(p + 1)] : k;
-            var grupos = fg.Campos.Keys.Select(Grupo).ToHashSet();
-            foreach (var k in faixas.Campos.Keys.Where(k => grupos.Contains(Grupo(k))).ToList()) faixas.Campos.Remove(k);
-            foreach (var (k, v) in fg.Campos) faixas.Campos[k] = v;
-            foreach (var a in fg.AreasLidas) if (!faixas.AreasLidas.Contains(a)) faixas.AreasLidas.Add(a);
-            faixas.Telas = fg.Telas; faixas.Gpu = fg.Gpu ?? faixas.Gpu; faixas.AjustesDeVideo = fg.AjustesDeVideo; faixas.RivaTuner = fg.RivaTuner;
-            // Os campos que o serviço ajusta valem sobre os da janela.
-            ajustesVideo?.Faixas(faixas);
+            JuntarFaixas(fg, faixas.Campos);
             Registro.Info(faixas.AjustesDeVideo ? $"Placa de vídeo com ajustes pelo driver; {fg.Telas.Count} tela(s); RivaTuner {(fg.RivaTuner ? "instalado" : "ausente")}."
                 : $"Placa de vídeo só em leitura: {faixas.Campos.GetValueOrDefault("placaDeVideo.ajustes")?.Motivo ?? "sem motivo informado"}; {fg.Telas.Count} tela(s); RivaTuner {(fg.RivaTuner ? "instalado" : "ausente")}.");
             SalvarFaixas();
@@ -51,6 +43,48 @@ sealed partial class Motor
         var falhas = await PedirAgente(p);
         if (falhas.Count > 0) Avisar("Placa de vídeo e telas, ao abrir a janela: " + string.Join(", ", falhas));
         _ = Evento("faixas", null);
+        await RelerFaixas();
+        // Logo depois do login o driver ainda responde que não aceita recursos que aceita.
+        await Task.Delay(30000);
+        if (agente == c) await RelerFaixas();
+    }
+
+    // Faixas em disco podem ser de outra versão; a limpeza é por grupo, não por área, porque o serviço grava na mesma área ("ventoinhas.placa").
+    void JuntarFaixas(Faixas fg, Dictionary<string, Faixa> campos)
+    {
+        static string Grupo(string k) => k.LastIndexOf('.') is int p and > 0 ? k[..(p + 1)] : k;
+        var grupos = fg.Campos.Keys.Select(Grupo).ToHashSet();
+        bool telasLidas = fg.AreasLidas.Contains("telas");
+        foreach (var k in campos.Keys.Where(k => grupos.Contains(Grupo(k)) || telasLidas && k.StartsWith("telas.", StringComparison.Ordinal)).ToList()) campos.Remove(k);
+        foreach (var (k, v) in fg.Campos) campos[k] = v;
+        foreach (var a in fg.AreasLidas) if (!faixas.AreasLidas.Contains(a)) faixas.AreasLidas.Add(a);
+        faixas.Telas = fg.Telas; faixas.Gpu = fg.Gpu ?? faixas.Gpu; faixas.AjustesDeVideo = fg.AjustesDeVideo; faixas.RivaTuner = fg.RivaTuner;
+        faixas.Campos = campos;
+        // Os campos que o serviço ajusta valem sobre os da janela.
+        ajustesVideo?.Faixas(faixas);
+    }
+
+    readonly SemaphoreSlim travaFaixas = new(1, 1);
+
+    // Devolve se alguma faixa mudou.
+    async Task<bool> RelerFaixas()
+    {
+        var c = agente;
+        if (c is null || !hardwareLido.Task.IsCompleted) return false;
+        await travaFaixas.WaitAsync();
+        try
+        {
+            var r = await c.PedirAsync("agente.faixas", null, 30000);
+            if (!r.Ok || Json.Ler<Faixas>(r.Dados) is not { } fg) return false;
+            var antes = Json.Texto(faixas);
+            JuntarFaixas(fg, new(faixas.Campos));
+            if (Json.Texto(faixas) == antes) return false;
+            SalvarFaixas();
+            _ = Evento("faixas", null);
+            return true;
+        }
+        catch (Exception e) { Registro.Erro("Reler o que o driver de vídeo aceita", e); return false; }
+        finally { travaFaixas.Release(); }
     }
 
     void AgenteSaiu()

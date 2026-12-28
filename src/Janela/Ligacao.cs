@@ -70,6 +70,9 @@ sealed class Ligacao
         if (rf.Ok && Json.Ler<Faixas>(rf.Dados) is { } f) { Faixas = f; AoFaixas?.Invoke(f); }
     }
 
+    // O aviso de faixas novas só vem quando algo mudou.
+    public Task<Mensagem> RelerFaixas() => Pedir("faixas", Args(("reler", true)));
+
     void Evento(Mensagem m)
     {
         switch (m.Comando)

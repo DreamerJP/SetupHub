@@ -20,6 +20,10 @@ public static class Caminho
             if (!obj.ContainsKey(chave!)) throw new ErroSetupHub($"O campo \"{chave}\" não existe em \"{caminho}\".");
             obj[chave!] = novo;
         }
+        // Campo de texto com valor só de números, como o nível "4" da suavização, chega aqui convertido em número.
+        if (novo is JsonValue num && num.GetValueKind() == JsonValueKind.Number)
+            try { return Json.DeTexto<Config>(raiz.ToJsonString())!; }
+            catch (JsonException) { if (indice >= 0) pai.AsArray()[indice] = JsonValue.Create(valor.Trim()); else pai.AsObject()[chave!] = JsonValue.Create(valor.Trim()); }
         try { return Json.DeTexto<Config>(raiz.ToJsonString()) ?? throw new ErroSetupHub("Configuração vazia."); }
         catch (JsonException e) { throw new ErroSetupHub($"Valor \"{valor}\" não serve para \"{caminho}\": {Simplificar(e.Message)}"); }
     }

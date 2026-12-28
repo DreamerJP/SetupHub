@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using SetupHub.Nucleo;
 
@@ -25,9 +26,6 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
     delegate* unmanaged[Cdecl]<uint, InfoVrr*, int> lerVrr;
     // Driver anterior ao SDK atual recusa a versão 2 da estrutura de gravação da taxa variável.
     readonly Dictionary<string, uint> versaoSincronia = new();
-    readonly Dictionary<string, AjusteTela> inicialTelas = new();
-    readonly Dictionary<string, AjusteTela> gravadoTelas = new();
-    readonly Dictionary<string, int> escalaInicial = new();
     bool aberto;
 
     public string? Motivo => null;
@@ -71,7 +69,6 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
             {
                 var w = windows.FirstOrDefault(x => x.dispositivo == nome);
                 var info = new InfoTela { Id = nome, Nome = w.monitor is { Length: > 0 } m ? m : nome, Largura = w.w, Altura = w.h, Hz = w.hz };
-                var inicial = new AjusteTela { Id = nome, Nome = info.Nome };
                 using (var cfg = Configuracao.Ler(this))
                 {
                     var alvo = AlvoDe(cfg, id);
@@ -79,17 +76,11 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
                     {
                         int atual = alvo->scaling;
                         bool Aceita(int escala) { alvo->scaling = escala; int r = gravarConfig(cfg.Quantidade, cfg.Caminhos, SoValidar); alvo->scaling = atual; return r == Ok; }
-                        if (PelaPlaca(atual) is bool pelaPlaca && Aceita(Contraparte(atual)))
-                        {
-                            info.Suporta.Add("escalaGpu");
-                            inicial.EscalaGpu = pelaPlaca;
-                            escalaInicial.TryAdd(nome, atual);
-                        }
+                        if (PelaPlaca(atual) is not null && Aceita(Contraparte(atual))) info.Suporta.Add("escalaGpu");
                     }
                 }
-                if (Sincronia(id) is bool ligada && SincroniaPossivel(id)) { info.Suporta.Add("freesync"); inicial.FreeSync = ligada; }
+                if (Sincronia(id) is not null && SincroniaPossivel(id)) info.Suporta.Add("freesync");
                 f.Telas.Add(info);
-                inicialTelas.TryAdd(nome, inicial);
             }
             if (f.Telas.Count > 0 && !f.AreasLidas.Contains("telas")) f.AreasLidas.Add("telas");
         }
@@ -105,38 +96,24 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
         lock (trava)
         {
             if (!aberto) return falhas;
-            foreach (var (nome, id) in Telas())
+            var telas = Telas();
+            if (telas.Count == 0) return falhas;
+            var originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, TelasWindows.Placa(telas[0].nome));
+            foreach (var (nome, id) in telas)
             {
                 var alvo = c.Lista.FirstOrDefault(x => x.Id == nome) ?? new AjusteTela();
                 var rotulo = alvo.Nome.Length > 0 ? alvo.Nome : nome;
-                inicialTelas.TryGetValue(nome, out var ini); ini ??= new AjusteTela();
-                if (!gravadoTelas.TryGetValue(nome, out var gr)) gravadoTelas[nome] = gr = new AjusteTela { Id = nome };
-                T? V<T>(T? a, T? i, T? g) where T : struct => a ?? (g is not null ? i : null);
-
-                // A volta regrava o valor original inteiro, que guarda também o modo escolhido fora do SetupHub.
-                bool temOriginal = escalaInicial.TryGetValue(nome, out var original);
-                if (alvo.EscalaGpu is not null || (gr.EscalaGpu is not null && temOriginal))
-                {
-                    using var cfg = Configuracao.Ler(this);
-                    var t = AlvoDe(cfg, id);
-                    int d = alvo.EscalaGpu is bool pedida ? Lado(temOriginal ? original : t == null ? 0 : t->scaling, pedida) : original;
-                    if (t == null) falhas.Add($"{rotulo}: escala pela placa de vídeo (o driver não informou a configuração da tela)");
-                    else if (PelaPlaca(t->scaling) != PelaPlaca(d) || (alvo.EscalaGpu is null && t->scaling != d))
-                    {
-                        t->scaling = d;
-                        int r = gravarConfig(cfg.Quantidade, cfg.Caminhos, 0);
-                        if (r != Ok) falhas.Add($"{rotulo}: escala pela placa de vídeo (código {r})");
-                        else if (!EscalaChegou(id, PelaPlaca(d))) falhas.Add($"{rotulo}: escala pela placa de vídeo (o driver não aplicou)");
-                        else gr.EscalaGpu = alvo.EscalaGpu;
-                    }
-                }
-                if (V(alvo.FreeSync, ini.FreeSync, gr.FreeSync) is bool ligar && Sincronia(id) is bool agora && agora != ligar)
-                {
-                    int r = GravarSincronia(nome, id, ligar);
-                    if (r != Ok || Sincronia(id) != ligar) falhas.Add($"{rotulo}: G-SYNC compatível (código {r})");
-                    else gr.FreeSync = ligar;
-                }
+                // O original é o modo inteiro, que guarda também o tipo de escala escolhido fora do SetupHub.
+                var chaveEscala = $"telas.{nome}.escalaGpu";
+                int? modo = Escala(id), original = originais.Valores.TryGetValue(chaveEscala, out var guardado) ? int.Parse(guardado, CultureInfo.InvariantCulture) : modo;
+                var pedido = alvo.EscalaGpu is bool pelaPlaca ? Num(Lado(original ?? 0, pelaPlaca)) : null;
+                originais.Aplicar(falhas, chaveEscala, $"{rotulo}: escala pela placa de vídeo", pedido,
+                    () => Escala(id) is not int agora ? null : pedido is not null && PelaPlaca(agora) == alvo.EscalaGpu ? pedido : Num(agora),
+                    x => GravarEscala(id, int.Parse(x, CultureInfo.InvariantCulture)));
+                originais.Aplicar(falhas, $"telas.{nome}.freesync", $"{rotulo}: G-SYNC compatível", Txt(alvo.FreeSync), () => Txt(Sincronia(id)), x => GravarSincronia(nome, id, x == "true"));
             }
+            try { originais.Gravar(Caminhos.OriginaisDeVideo); }
+            catch (Exception e) { RegistroJanela.Erro("Guardar os valores originais do driver de vídeo", e); }
         }
         return falhas;
     }
@@ -183,21 +160,44 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
 
     static int Lado(int s, bool pelaPlaca) => PelaPlaca(s) is bool atual ? (atual == pelaPlaca ? s : Contraparte(s)) : pelaPlaca ? 5 : 6;
 
+    static string Num(int v) => v.ToString(CultureInfo.InvariantCulture);
+    static string? Txt(bool? v) => v is bool x ? (x ? "true" : "false") : null;
+
+    int? Escala(uint id)
+    {
+        using var cfg = Configuracao.Ler(this);
+        var t = AlvoDe(cfg, id);
+        return t == null ? null : t->scaling;
+    }
+
+    int GravarEscala(uint id, int modo)
+    {
+        using (var cfg = Configuracao.Ler(this))
+        {
+            var t = AlvoDe(cfg, id);
+            if (cfg is null || t == null) return -1;
+            t->scaling = modo;
+            int r = gravarConfig(cfg.Quantidade, cfg.Caminhos, 0);
+            if (r != Ok) return r;
+        }
+        EscalaChegou(id, PelaPlaca(modo));
+        return Ok;
+    }
+
     static Detalhes* AlvoDe(Configuracao? c, uint id) => c is null ? null : c.Alvo(id);
 
     // A troca refaz o modo da tela e a leitura só mostra o valor novo segundos depois.
-    bool EscalaChegou(uint id, bool? pelaPlaca)
+    void EscalaChegou(uint id, bool? pelaPlaca)
     {
         for (int i = 0; i < 40; i++)
         {
             using (var cfg = Configuracao.Ler(this))
             {
                 var t = AlvoDe(cfg, id);
-                if (t != null && PelaPlaca(t->scaling) == pelaPlaca) return true;
+                if (t != null && PelaPlaca(t->scaling) == pelaPlaca) return;
             }
             Thread.Sleep(250);
         }
-        return false;
     }
 
     List<(string nome, uint id)> Telas()

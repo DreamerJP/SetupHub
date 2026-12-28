@@ -158,6 +158,8 @@ public sealed class Faixas
     public bool AjustesDeVideo { get; set; }
     // Programa de luz do fabricante da placa, que desfaz a luz do SetupHub; nulo quando o SetupHub não controla a luz.
     public string? ProgramaDeLuz { get; set; }
+
+    public string NomeSincronia() => Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia ? "G-SYNC compatível" : "FreeSync";
 }
 
 public sealed class InfoTela
@@ -170,9 +172,18 @@ public sealed class InfoTela
     public List<double> Taxas { get; set; } = new();
     public string Dispositivo { get; set; } = "";
     public List<string> Suporta { get; set; } = new();
+    public bool InformaSincronia { get; set; }
     // O que o driver diz que esta tela aceita na ligação atual; vazio quando ele não respondeu.
     public List<int> Profundidades { get; set; } = new();
     public List<string> Formatos { get; set; } = new();
+    public List<ResolucaoPropria> Resolucoes { get; set; } = new();
+}
+
+public sealed class ResolucaoPropria
+{
+    public int Largura { get; set; }
+    public int Altura { get; set; }
+    public int Hz { get; set; }
 }
 
 public sealed class InfoGpu
