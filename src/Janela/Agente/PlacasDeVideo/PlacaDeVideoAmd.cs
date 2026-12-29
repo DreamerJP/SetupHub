@@ -10,8 +10,11 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
     [DllImport("kernel32", CharSet = CharSet.Ansi)] static extern IntPtr LoadLibraryA(string f);
     [DllImport("kernel32", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m, string n);
     [DllImport("kernel32")] static extern bool FreeLibrary(IntPtr m);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string f);
     [StructLayout(LayoutKind.Sequential)] struct Faixa { public int Min, Max, Passo; }
 
+    const string Biblioteca = "amdadlx64.dll";
+    static bool encerrada;
     IntPtr dll, sys, gpu, tuning, s3d, dsrv, dsrv3, perf, multimidia;
     int s3dVersao;
     IntPtr gfx, vram, fan, power, pronto;
@@ -57,7 +60,8 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             if (Aberto) return true;
             try
             {
-                dll = LoadLibraryA("amdadlx64.dll");
+                if (!SaiuDaMemoria()) { Motivo = "o driver da AMD ainda está usando o kit ADLX"; return false; }
+                dll = LoadLibraryA(Biblioteca);
                 if (dll == IntPtr.Zero) { Motivo = "o kit ADLX não está instalado (driver da AMD ausente)"; return false; }
                 var qv = (delegate* unmanaged[Cdecl]<ulong*, int>)GetProcAddress(dll, "ADLXQueryFullVersion");
                 var ini = (delegate* unmanaged[Cdecl]<ulong, IntPtr*, int>)GetProcAddress(dll, "ADLXInitialize");
@@ -88,6 +92,18 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             }
             catch (Exception e) { Motivo = "falha no kit ADLX: " + e.Message; return false; }
         }
+    }
+
+    // Iniciar o ADLX de novo sem que a biblioteca tenha saído da memória derruba o processo, e FreeLibrary não a tira enquanto outra parte do driver a segura.
+    static bool SaiuDaMemoria()
+    {
+        for (int espera = 0; encerrada; espera += 20)
+        {
+            if (GetModuleHandleW(Biblioteca) == IntPtr.Zero) encerrada = false;
+            else if (espera >= 2000) return false;
+            else Thread.Sleep(20);
+        }
+        return true;
     }
 
     static int Total(IntPtr g) { uint v = 0; return ((delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)Slot(g, 11))(g, &v) == 0 ? (int)v : 0; }
@@ -949,8 +965,8 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
                 {
                     var term = (delegate* unmanaged[Cdecl]<int>)GetProcAddress(dll, "ADLXTerminate");
                     if (term != null) term();
+                    encerrada = true;
                 }
-                // Iniciar de novo sem descarregar a biblioteca derruba o processo.
                 FreeLibrary(dll);
                 dll = sys = IntPtr.Zero;
             }
