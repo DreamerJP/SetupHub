@@ -20,6 +20,13 @@ public sealed class LeiturasTestes
     public void Versao_nova_so_quando_maior_que_a_instalada(string tag, string instalada, bool nova) =>
         Assert.Equal(nova, Lancamentos.MaisNova(tag, instalada));
 
+    [Theory]
+    [InlineData(20, "menos de 1 min")]
+    [InlineData(25 * 60 + 40, "25 min")]
+    [InlineData(3600, "1 h 00 min")]
+    [InlineData(27 * 3600 + 300, "27 h 05 min")]
+    public void Duracao_por_extenso(int segundos, string texto) => Assert.Equal(texto, Formato.Duracao(TimeSpan.FromSeconds(segundos)));
+
     [Fact]
     public void Versao_mostrada_e_a_do_projeto() => Assert.Equal(VersaoDoProjeto(), Produto.Versao);
 

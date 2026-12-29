@@ -8,15 +8,15 @@ using SetupHub.Nucleo;
 
 namespace SetupHub.Janela.Telas.Secoes;
 
-sealed class Perfis : Tela
+sealed class Perfis : TelaComGraficos
 {
     static readonly (string Id, string Nome, string Tela, string? Aba)[] Areas =
     {
         ("ventoinhas", "Ventoinhas", "ventoinhas", null), ("processador", "Processador", "processador", null), ("placaDeVideo", "Placa de vídeo", "placaDeVideo", null),
-        ("luz", "Luz", "luz", null), ("energia", "Energia", "energia", null), ("graficos", "Ajustes gráficos", "jogos", "jogos"), ("sobreposicao", "Sobreposição", "jogos", "sobreposicao"),
+        ("luz", "Luz", "luz", null), ("energia", "Energia", "energia", null), ("graficos", "Ajustes gráficos", "perfis", "graficos"), ("sobreposicao", "Sobreposição", "jogos", "sobreposicao"),
     };
 
-    sealed record LinhaArea(Border Linha, TextBlock Valor, TextBlock Conferencia, Chave Chave);
+    sealed record LinhaArea(Border Linha, TextBlock Valor, TextBlock Conferencia, Botao Abrir, Chave Chave);
 
     string? sel;
     Lado quadros = null!;
@@ -33,7 +33,9 @@ sealed class Perfis : Tela
     CampoNum semUso = null!;
     TextBlock ultima = null!;
     string? ultimaVista;
-    bool alteradoVisto;
+    bool alteradoVisto, vendoGraficos;
+    FrameworkElement[] partesPerfil = null!, partesGraficos = null!;
+    TextBlock tituloGraficos = null!;
 
     protected override FrameworkElement Montar()
     {
@@ -43,7 +45,34 @@ sealed class Perfis : Tela
         var topo = K.Grade("* auto", 16, quadros, K.Col(8, novo, importar));
         foreach (var b in new[] { novo, importar }) b.HorizontalAlignment = HorizontalAlignment.Stretch;
         var direita = new Pilha(Paleta.Vao, MontarAtivacao(), Pilha.Cresce(MontarUltima()));
-        return new Pilha(Paleta.Vao, topo, new Lado(Paleta.Vao, MontarAreas(), direita));
+        partesPerfil = [topo, new Lado(Paleta.Vao, MontarAreas(), direita)];
+
+        tituloGraficos = K.T("", 19, P.Texto, FontWeights.SemiBold);
+        partesGraficos =
+        [
+            K.Grade("auto *", 14, Botao.Contorno("Voltar", MostrarPerfis), tituloGraficos),
+            new Lado(Paleta.Vao, 2, [new Cartao("Quadros por segundo", null, MontarLimite()), .. MontarGraficos()]),
+        ];
+        return new Pilha(Paleta.Vao, [.. partesPerfil, .. partesGraficos]);
+    }
+
+    protected override AlvoGrafico Alvo => new(null, sel);
+
+    static bool GuardaGraficos(Perfil p) => p.Areas.Contains("graficos") && AreaExiste("graficos");
+
+    void MostrarPerfis() { vendoGraficos = false; Atualizar(); }
+
+    public override void VoltarAoInicio() => MostrarPerfis();
+
+    public override void AbrirAba(string aba)
+    {
+        if (aba != "graficos" || Cfg is not { } c) return;
+        var guardam = c.Perfis.Where(GuardaGraficos).Select(p => p.Nome).ToList();
+        if (sel is null || !guardam.Contains(sel)) sel = guardam.Contains(c.PerfilAtivo) ? c.PerfilAtivo : guardam.FirstOrDefault() ?? sel;
+        vendoGraficos = true;
+        Atualizar();
+        (Raiz as ScrollViewer)?.ScrollToTop();
+        _ = App.Lig.RelerFaixas();
     }
 
     static Perfil? Perfil(Config? c, string? nome) => c?.Perfis.FirstOrDefault(p => p.Nome == nome);
@@ -108,7 +137,7 @@ sealed class Perfis : Tela
                 Child = K.Grade($"{P.L(118).ToString(System.Globalization.CultureInfo.InvariantCulture)} * auto auto", 10, K.T(nome), K.Col(0, valor, conf), abrir, c),
             };
             ((FrameworkElement)valor.Parent).VerticalAlignment = VerticalAlignment.Center;
-            areas[id] = new LinhaArea(linha, valor, conf, c);
+            areas[id] = new LinhaArea(linha, valor, conf, abrir, c);
             cartaoAreas.Com(linha);
         }
         return cartaoAreas;
@@ -314,7 +343,7 @@ sealed class Perfis : Tela
         "ventoinhas" => Fx is null || NiveisVentoinhas,
         "processador" or "placaDeVideo" => !Recusado(area + ".ajustes"),
         "luz" => ComLuz,
-        "graficos" => Fx is null || Fx.AjustesDeVideo,
+        "graficos" => Fx is null || Fx.AjustesDeVideo || Fx.RivaTuner,
         "sobreposicao" => Fx is null || Fx.RivaTuner,
         _ => true,
     };
@@ -325,6 +354,10 @@ sealed class Perfis : Tela
         if (Perfil(c, sel) is null) sel = Perfil(c, c.PerfilAtivo)?.Nome ?? c.Perfis.FirstOrDefault()?.Nome;
         PintarQuadros(c);
         if (Perfil(c, sel) is not { } p) return;
+        vendoGraficos &= GuardaGraficos(p);
+        foreach (var x in partesPerfil) x.Visivel(!vendoGraficos);
+        foreach (var x in partesGraficos) x.Visivel(vendoGraficos);
+        if (vendoGraficos) { tituloGraficos.Text = "Ajustes gráficos do perfil " + p.Nome; PintarGraficos(c, null); return; }
         bool ativo = p.Nome == c.PerfilAtivo;
         cartaoAreas.Titulo = p.Nome;
         aplicar.Visivel(!ativo); reaplicar.Visivel(ativo);
@@ -334,6 +367,7 @@ sealed class Perfis : Tela
             l.Linha.Visivel(AreaExiste(id));
             bool on = p.Areas.Contains(id);
             l.Chave.Ligada = on;
+            l.Abrir.IsEnabled = on || id != "graficos";
             l.Valor.Text = on ? Descrever(p, id) : "Sem alteração";
             l.Valor.Foreground = on ? P.Secundario : P.Apagado;
             l.Valor.ToolTip = l.Valor.Text;

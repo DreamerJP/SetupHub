@@ -10,6 +10,7 @@ namespace SetupHub.Janela.Telas.Secoes;
 
 sealed class Inicio : Tela
 {
+    const int LadoIconeJogo = 56;
     static readonly TimeSpan PassoLuz = TimeSpan.FromMilliseconds(250);
 
     sealed record Leitura(TextBlock Nome, Run Valor, Run Unidade, Barra Barra, FrameworkElement Linha);
@@ -31,9 +32,12 @@ sealed class Inicio : Tela
     readonly Dictionary<string, FrameworkElement> porTipo = new();
     string ordem = "";
     FitaLed fita = null!;
-    TextBlock luzNota = null!, jogoAberto = null!, jogosNota = null!, sistemaEstado = null!, sistemaNota = null!;
+    TextBlock luzNota = null!, jogoNome = null!, jogoFps = null!, jogoPerfil = null!, jogoTempo = null!, jogosNota = null!, sistemaEstado = null!, sistemaNota = null!;
     StackPanel icones = null!;
+    FrameworkElement jogosLista = null!, jogoAberto = null!;
+    Image jogoIcone = null!;
     string jogosMostrados = "";
+    string? jogoMostrado;
     Run kwh = null!;
     Colunas horas = null!;
     readonly DispatcherTimer animacao = new() { Interval = PassoLuz };
@@ -61,10 +65,7 @@ sealed class Inicio : Tela
         luzNota = K.T("", 14, P.Apagado);
         porTipo["luz"] = Quadro("Luz", "luz", planoLuz, luzNota, fita);
 
-        jogoAberto = K.T("");
-        jogosNota = K.T("", 14, P.Apagado);
-        icones = new StackPanel { Orientation = Orientation.Horizontal, Height = 28 };
-        porTipo["jogos"] = Quadro("Jogos", "jogos", null, K.Col(2, jogoAberto, jogosNota), icones);
+        porTipo["jogos"] = MontarJogos();
 
         planoEnergia = new Escolha(null, Padroes.PlanosEnergia.Select(p => (p.Id, p.Nome)));
         planoEnergia.Escolheu += p => _ = Gravar(c => c.Energia.Plano = p);
@@ -119,6 +120,46 @@ sealed class Inicio : Tela
             Cartao = new Cartao(cabeca, direita, K.Grade("auto *", 20, medida, lista), Pilha.Cresce(traco), pe),
             Modelo = modelo, Nota = nota, Mostrador = mostrador, Leituras = linhas, Traco = traco,
         };
+    }
+
+    Cartao MontarJogos()
+    {
+        jogosNota = K.T("", 14, P.Apagado);
+        icones = new StackPanel { Orientation = Orientation.Horizontal, Height = 28, Margin = new Thickness(0, 10, 0, 8) };
+        DockPanel.SetDock(icones, Dock.Bottom);
+        var textos = K.Col(2, K.T("Nenhum jogo aberto"), jogosNota);
+        textos.VerticalAlignment = VerticalAlignment.Top;
+        jogosLista = new DockPanel { Children = { icones, textos } };
+
+        jogoNome = K.T("", 20, P.Texto, FontWeights.SemiBold);
+        jogoFps = K.T("", 14, P.Secundario);
+        jogoPerfil = K.T("", 14, P.Secundario);
+        jogoTempo = K.T("", 14, P.Apagado);
+        jogoIcone = new Image { Width = LadoIconeJogo, Height = LadoIconeJogo };
+        var dados = K.Col(0, jogoNome, K.Grade("* auto", 8, jogoPerfil, jogoFps), jogoTempo);
+        dados.VerticalAlignment = VerticalAlignment.Center;
+        jogoAberto = K.Grade("auto *", 14, jogoIcone, dados);
+        jogoAberto.VerticalAlignment = VerticalAlignment.Center;
+        jogoAberto.Visibility = Visibility.Hidden;
+        return new Cartao(Titulo("Jogos", "jogos"), null, Pilha.Cresce(new Grid { Children = { jogosLista, jogoAberto } }));
+    }
+
+    void PintarJogoAberto(Estado e)
+    {
+        jogosLista.Visibility = e.Jogo is null ? Visibility.Visible : Visibility.Hidden;
+        jogoAberto.Visibility = e.Jogo is null ? Visibility.Hidden : Visibility.Visible;
+        var exe = Cfg?.Jogos.Lista.FirstOrDefault(j => j.Nome == e.Jogo)?.Executavel;
+        if (exe != jogoMostrado)
+        {
+            jogoMostrado = exe;
+            jogoIcone.Source = null;
+            if (exe is not null) _ = AdicionarJogo.PorIcone(jogoIcone, exe, 2 * LadoIconeJogo);
+        }
+        if (e.Jogo is not { } nome) return;
+        jogoNome.Text = nome;
+        jogoFps.Text = e.Fps is double fps ? $"{fps:0} FPS" : "";
+        jogoPerfil.Text = e.Perfil;
+        jogoTempo.Text = e.JogoDesde is long desde ? "há " + Formato.Duracao(TimeSpan.FromMilliseconds(Math.Max(0, e.Hora - desde))) : "";
     }
 
     internal static bool Existe(string tipo) => tipo != "luz" || ComLuz;
@@ -289,7 +330,7 @@ sealed class Inicio : Tela
             f.nota.Text = string.Join(", ", new[] { pct is double q ? $"{q:0}%" : "", LocalVentoinha(id).Split(", ")[^1].ToLower(K.Br) }.Where(t => t.Length > 0));
         }
 
-        jogoAberto.Text = e.Jogo is { } j ? j + (e.Fps is double fps ? $", {fps:0} FPS" : "") : "Nenhum jogo aberto";
+        PintarJogoAberto(e);
         if (Cfg?.Energia.Plano is null) planoEnergia.Selecionar(e.PlanoEnergia);
         PintarSistema(e);
         _ = LerDevagar();

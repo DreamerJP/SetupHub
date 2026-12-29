@@ -15,6 +15,7 @@ public sealed class Estado
     public bool PerfilAlterado { get; set; }
     public string? UltimaTroca { get; set; }
     public string? Jogo { get; set; }
+    public long? JogoDesde { get; set; }
     public double? Fps { get; set; }
     public List<AlertaAtivo> Alertas { get; set; } = new();
     public Tarefa? Tarefa { get; set; }

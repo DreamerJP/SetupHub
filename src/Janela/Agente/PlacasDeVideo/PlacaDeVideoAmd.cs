@@ -193,13 +193,16 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
         }
     }
 
+    // Teto do contador do driver, devolvido durante o carregamento dos jogos.
+    const int TetoFps = 9999;
+
     public double? Fps()
     {
         lock (trava)
         {
             if (!Aberto || perf == IntPtr.Zero) return null;
             if (Ptr(perf, 20, out var f) != 0 || f == IntPtr.Zero) return null;
-            try { var v = Int(f, 4); return v is > 0 ? v : null; } finally { Rel(f); }
+            try { var v = Int(f, 4); return v is > 0 and < TetoFps ? v : null; } finally { Rel(f); }
         }
     }
 

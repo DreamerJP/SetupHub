@@ -353,7 +353,8 @@ sealed partial class Motor
         e.UltimaTroca = ultimaTroca.Length > 0 ? ultimaTroca : null;
         e.Luz = new LeituraLuz { Ligada = c.Luz.Ligada, Plano = LuzDoJogo(c) ?? c.Luz.Plano, Disponivel = luz.Disponivel, Erro = luz.Falha };
         e.AgenteConectado = agente is not null;
-        e.Jogo = jogoAtual?.Nome;
+        e.Jogo = JogoNaConfig(c)?.Nome;
+        e.JogoDesde = e.Jogo is null ? null : jogoDesde;
         if (n % 5 == 0) { try { planoEnergia = Energia.IdAtivo(); } catch (Exception x) { Registro.Erro("Leitura do plano de energia ativo", x); } }
         if (n % 60 == 30) _ = Task.Run(PararLuzDoFabricante);
         if (n % 30 == 20 && !AbrirPainelNoProximoLogin()) _ = Task.Run(() => AbrirJanela(null, "janela ausente"));

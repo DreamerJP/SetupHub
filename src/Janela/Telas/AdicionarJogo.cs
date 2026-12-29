@@ -65,9 +65,9 @@ sealed class AdicionarJogo
         return new Border { Height = P.E(54), BorderBrush = P.Linha, BorderThickness = new Thickness(0, lista.Children.Count > 0 ? 1 : 0, 0, 0), Child = K.Grade("auto * auto", 12, icone, texto, adicionar) };
     }
 
-    public static async Task PorIcone(Image imagem, string arquivo)
+    public static async Task PorIcone(Image imagem, string arquivo, int lado = 32)
     {
-        try { imagem.Source = await IconeArquivo.Ler(arquivo); }
+        try { imagem.Source = await IconeArquivo.Ler(arquivo, lado); }
         catch (Exception e) { RegistroJanela.Erro("Ícone de " + arquivo, e); }
     }
 

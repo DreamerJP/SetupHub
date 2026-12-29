@@ -106,6 +106,7 @@ abstract class Tela
     public virtual void Mostrada() { if (EstadoPendente is { } e) { EstadoPendente = null; EstadoSeguro(e); } }
     public virtual void Escondida() { }
     public virtual void AbrirAba(string aba) { }
+    public virtual void VoltarAoInicio() { }
 
     // Falha numa tela não derruba a janela.
     public void EstadoSeguro(Estado e)

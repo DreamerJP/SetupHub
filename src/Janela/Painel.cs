@@ -234,7 +234,7 @@ sealed class Painel : Window
         titulo = K.T("", 28, K.P.Texto, FontWeights.SemiBold);
         subtitulo = K.T("", 15, K.P.Apagado);
         subtitulo.Margin = new Thickness(0, 7, 0, 0);
-        busca = new Busca(a => { Ir(a.Tela, a.Aba); Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => telas[atual].Destacar(a.Nome)); });
+        busca = new Busca(a => { Ir(a.Tela, a.Aba); if (a.Aba is null) telas[atual].VoltarAoInicio(); Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => telas[atual].Destacar(a.Nome)); });
         perfis = new ContentControl { VerticalAlignment = VerticalAlignment.Center, Focusable = false };
         var g = K.Grade("auto * auto auto", 12, titulo, subtitulo, busca, perfis);
         g.Height = K.P.E(72); g.Margin = new Thickness(24, 0, 24, 0);
@@ -271,7 +271,7 @@ sealed class Painel : Window
                 Height = P.E(38), Margin = new Thickness(0, g != grupo && g < 3 ? 14 : 0, 0, 2), Sobre = P.Claro ? P.Poco : P.Sup,
                 Child = K.Grade("auto *", 0, new Viewbox { Width = 20, Height = 20, Child = new Canvas { Width = 24, Height = 24, Children = { desenho } } }, texto),
             };
-            b.Clique += () => Ir(id);
+            b.Clique += () => { Ir(id); telas[atual].VoltarAoInicio(); };
             DockPanel.SetDock(b, g == 3 ? Dock.Bottom : Dock.Top);
             itens.Children.Add(b);
             menu[id] = new Entrada(b, texto, desenho);

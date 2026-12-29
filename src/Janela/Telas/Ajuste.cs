@@ -35,11 +35,11 @@ sealed record Ajuste(string Nome, string Secao, string? Aba = null, string? Camp
         new("Formato de cor", "telas", null, "telas.formatoPixel"), new("Saturação", "telas", null, "telas.cor"), new("Contraste", "telas", null, "telas.cor"), new("Temperatura da cor", "telas", null, "telas.cor"),
         new("Nova resolução", "telas", null, "telas.resolucoes"),
 
-        new("Perfil do PC", "jogos", "jogos"), new("Limite de quadros", "jogos", "jogos"), new("Adicionar jogo", "jogos", "jogos"),
-        .. AcoesJogos.Chaves.Select(c => new Ajuste(c.Nome, "jogos", "jogos", "graficos." + c.Chave)),
-        new("Nitidez de imagem", "jogos", "jogos", "graficos.nitidez"), new("Tesselação", "jogos", "jogos", "graficos.tesselacao"), new("Suavização de bordas", "jogos", "jogos", "graficos.suavizacao"),
-        new("Sincronia vertical", "jogos", "jogos", "graficos.vsync"), new("Filtro de texturas", "jogos", "jogos", "graficos.anisotropica"), new("Baixa latência", "jogos", "jogos", "graficos.modoEnergia"),
-        new("Energia da placa", "jogos", "jogos", "graficos.modoEnergia"), new("Sobreposição no jogo", "jogos", "sobreposicao"), new("Posição na tela", "jogos", "sobreposicao"), new("Letra e cor", "jogos", "sobreposicao"), new("Atalho para mostrar e esconder", "jogos", "sobreposicao"),
+        new("Perfil do PC", "jogos", "jogos"), new("Limite de quadros", "perfis", "graficos"), new("Adicionar jogo", "jogos", "jogos"),
+        .. AcoesJogos.Chaves.Select(c => new Ajuste(c.Nome, "perfis", "graficos", "graficos." + c.Chave)),
+        new("Nitidez de imagem", "perfis", "graficos", "graficos.nitidez"), new("Tesselação", "perfis", "graficos", "graficos.tesselacao"), new("Suavização de bordas", "perfis", "graficos", "graficos.suavizacao"),
+        new("Sincronia vertical", "perfis", "graficos", "graficos.vsync"), new("Filtro de texturas", "perfis", "graficos", "graficos.anisotropica"), new("Baixa latência", "perfis", "graficos", "graficos.modoEnergia"),
+        new("Energia da placa", "perfis", "graficos", "graficos.modoEnergia"), new("Sobreposição no jogo", "jogos", "sobreposicao"), new("Posição na tela", "jogos", "sobreposicao"), new("Letra e cor", "jogos", "sobreposicao"), new("Atalho para mostrar e esconder", "jogos", "sobreposicao"),
 
         new("Plano de energia", "energia"), new("Consumo hoje", "energia"), new("Clock do processador", "energia"), new("Preferência de energia", "energia"), new("Núcleos ativos no mínimo", "energia"), new("Impulso do processador", "energia"),
         new("Economia do PCI Express", "energia"), new("Desligar a tela e suspender", "energia"), new("Suspensão seletiva do USB", "energia"), new("Modo de jogo", "energia"),

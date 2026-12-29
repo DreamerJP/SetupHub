@@ -21,15 +21,19 @@ static class IconeArquivo
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SHGetFileInfoW(string arquivo, uint atributos, out Info info, uint tamanho, uint opcoes);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern uint PrivateExtractIconsW(string arquivo, int indice, int largura, int altura, out IntPtr alca, out uint id, uint quantos, uint opcoes);
+
     [DllImport("user32.dll")]
     static extern bool DestroyIcon(IntPtr alca);
 
     const uint Icone = 0x00000100;
+    const int LadoComum = 32;
 
     static readonly SemaphoreSlim vez = new(1);
 
     // O Windows só garante o ícone em linha de execução STA; as do pool são MTA, e pedidos juntos voltam vazios.
-    public static async Task<BitmapSource?> Ler(string arquivo)
+    public static async Task<BitmapSource?> Ler(string arquivo, int lado = LadoComum)
     {
         await vez.WaitAsync();
         try
@@ -37,7 +41,7 @@ static class IconeArquivo
             var fim = new TaskCompletionSource<BitmapSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
             var leitura = new Thread(() =>
             {
-                try { fim.SetResult(Abrir(arquivo)); }
+                try { fim.SetResult(Abrir(arquivo, lado)); }
                 catch (Exception e) { fim.SetException(e); }
             }) { IsBackground = true };
             leitura.SetApartmentState(ApartmentState.STA);
@@ -47,17 +51,23 @@ static class IconeArquivo
         finally { vez.Release(); }
     }
 
-    static BitmapSource? Abrir(string arquivo)
+    static BitmapSource? Abrir(string arquivo, int lado)
     {
         if (!File.Exists(arquivo)) return null;
+        if (lado > LadoComum && PrivateExtractIconsW(arquivo, 0, lado, lado, out var maior, out _, 1, 0) == 1 && maior != IntPtr.Zero) return Imagem(maior, lado);
         if (SHGetFileInfoW(arquivo, 0, out var info, (uint)Marshal.SizeOf<Info>(), Icone) == IntPtr.Zero || info.Alca == IntPtr.Zero) return null;
+        return Imagem(info.Alca, LadoComum);
+    }
+
+    static BitmapSource? Imagem(IntPtr alca, int lado)
+    {
         try
         {
-            var imagem = Imaging.CreateBitmapSourceFromHIcon(info.Alca, Int32Rect.Empty, BitmapSizeOptions.FromWidthAndHeight(32, 32));
+            var imagem = Imaging.CreateBitmapSourceFromHIcon(alca, Int32Rect.Empty, BitmapSizeOptions.FromWidthAndHeight(lado, lado));
             imagem.Freeze();
             return imagem;
         }
         catch { return null; }
-        finally { DestroyIcon(info.Alca); }
+        finally { DestroyIcon(alca); }
     }
 }

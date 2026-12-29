@@ -6,6 +6,8 @@ namespace SetupHub.Servico;
 sealed partial class Motor
 {
     PerfilJogo? jogoAtual;
+    int processoDoJogo;
+    long? jogoDesde;
     readonly Dictionary<string, long> alertaDesde = new();
     readonly HashSet<string> alertasAvisados = new();
     public double SegundosOcioso;
@@ -15,14 +17,14 @@ sealed partial class Motor
     void Automacao()
     {
         if (!hardwareLido.Task.IsCompleted) return;
-        HashSet<string> abertos;
+        Dictionary<string, int> abertos;
         try
         {
-            abertos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var p in Process.GetProcesses()) { try { abertos.Add(p.ProcessName + ".exe"); } catch { } finally { p.Dispose(); } }
+            abertos = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in Process.GetProcesses()) { try { abertos.TryAdd(p.ProcessName + ".exe", p.Id); } catch { } finally { p.Dispose(); } }
         }
         catch { return; }
-        bool Aberto(string exe) => abertos.Contains(Path.GetFileName(exe));
+        bool Aberto(string exe) => abertos.ContainsKey(Path.GetFileName(exe));
 
         if (!travaTroca.Wait(0)) return;
         bool soltar = true;
@@ -30,6 +32,7 @@ sealed partial class Motor
         {
             Config c; lock (trava) c = config;
             var jogo = c.Jogos.Lista.FirstOrDefault(j => Aberto(j.Executavel));
+            LerInicioDoJogo(jogo is null ? 0 : abertos[Path.GetFileName(jogo.Executavel)]);
             var presentes = TrocaAutomatica.Presentes(c, jogo, Aberto, SegundosOcioso, DateTime.Now);
             DecisaoDeTroca? decisao;
             bool guardar;
@@ -47,6 +50,16 @@ sealed partial class Motor
             _ = Task.Run(async () => { try { await Executar(decisao, outroJogo, anterior, jogo); } finally { travaTroca.Release(); } });
         }
         finally { if (soltar) travaTroca.Release(); }
+    }
+
+    void LerInicioDoJogo(int processo)
+    {
+        if (processo == processoDoJogo) return;
+        processoDoJogo = processo;
+        jogoDesde = null;
+        if (processo == 0) return;
+        try { using var p = Process.GetProcessById(processo); jogoDesde = new DateTimeOffset(p.StartTime).ToUnixTimeMilliseconds(); }
+        catch (Exception e) { Registro.Info($"Horário de abertura do jogo não lido: {e.Message}"); }
     }
 
     async Task Executar(DecisaoDeTroca? decisao, bool outroJogo, PerfilJogo? anterior, PerfilJogo? jogo)

@@ -45,5 +45,7 @@ public static class Formato
     public static string W(double? v) => v is double d ? d.ToString("0", Br) + " W" : "–";
     public static string Mhz(double? v) => v is double d ? d.ToString("N0", Br) + " MHz" : "–";
     public static string Hora(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("HH:mm", Br);
+    public static string Duracao(TimeSpan t) =>
+        t.TotalMinutes < 1 ? "menos de 1 min" : t.TotalHours < 1 ? $"{t.Minutes} min" : $"{(int)t.TotalHours} h {t.Minutes:00} min";
     public static long Agora => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }
