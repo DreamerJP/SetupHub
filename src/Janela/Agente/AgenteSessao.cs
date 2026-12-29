@@ -130,8 +130,10 @@ sealed class AgenteSessao : IDisposable
                 videoPronto = await Task.Run(video.Abrir);
             }
             finally { travaVideo.Release(); }
-            if (!videoPronto && tentativasDeVideo++ < 3) relogioDeVideo?.Change(30000, Timeout.Infinite);
-            await lig.Pedir("agente.registrar");
+            bool falhou = !videoPronto && video is not PlacaDeVideoSemAjustes;
+            int tentativa = falhou ? tentativasDeVideo++ : 0;
+            if (falhou && tentativa < 3) relogioDeVideo?.Change(30000, Timeout.Infinite);
+            if (tentativa == 0) await lig.Pedir("agente.registrar");
         }
         catch (Exception e) { RegistroJanela.Erro("Reabrir a placa de vídeo depois de troca de placa ou de driver", e); }
     }
