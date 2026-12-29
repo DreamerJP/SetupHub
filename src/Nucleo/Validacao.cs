@@ -57,9 +57,6 @@ public static partial class Validacao
         if (c.Jogos.LimiteQuadros is int lq && (lq < 20 || lq > 1000)) e.Add($"Limite de quadros {lq}: aceito de 20 a 1000 quadros por segundo, ou vazio para sem limite.");
         foreach (var j in c.Jogos.Lista)
         {
-            if (f.Campos.GetValueOrDefault("graficos.porJogo") is { Disponivel: false } soGlobal && j.Graficos is { } gj && AjustesGraficos.Valores(gj).Count > 0
-                && Json.Texto(gj) != Json.Texto(anterior?.Jogos.Lista.FirstOrDefault(x => x.Executavel == j.Executavel)?.Graficos ?? new Ajustes3D()))
-                e.Add($"Jogo \"{j.Nome}\": ajustes gráficos próprios não disponíveis ({soGlobal.Motivo}).");
             if (string.IsNullOrWhiteSpace(j.Executavel)) e.Add($"Jogo \"{j.Nome}\": falta o programa.");
             if (j.Graficos is not null) Graficos(SemTravados(j.Graficos, f, "graficos"), f, e, $"jogo {j.Nome}");
             if (j.Processador is not null) Processador(SemTravados(j.Processador, f, "processador"), f, e, $"jogo {j.Nome}: ");

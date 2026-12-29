@@ -101,8 +101,11 @@ static class AcoesJogos
         }
     }
 
-    public static bool Efetivo(Config c, PerfilJogo? j, string chave, Faixas? f) =>
-        Chave(AjustesGraficos.Efetivos(c.Jogos.Global, j?.Graficos), chave) ?? f?.Campos.GetValueOrDefault("graficos." + chave)?.Atual == 1;
+    public static Ajustes3D Efetivos(Config c, PerfilJogo? j, Faixas? f) =>
+        AjustesGraficos.ComJogoAberto(c, j, () => OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, f?.Pecas.PlacaDeVideo.Modelo ?? ""));
+
+    public static bool Ligado(Ajustes3D efetivos, string chave, Faixas? f) =>
+        Chave(efetivos, chave) ?? f?.Campos.GetValueOrDefault("graficos." + chave)?.Atual == 1;
 
     public static bool Disponivel(Faixas? f, string chave) => f?.Campos.GetValueOrDefault("graficos." + chave) is { Disponivel: true };
 
@@ -112,7 +115,8 @@ static class AcoesJogos
         var c = App.Lig.Config;
         if (c is null) return Task.FromResult(false);
         var j = exe is null ? null : c.Jogos.Lista.FirstOrDefault(x => x.Executavel == exe);
-        var junto = AjustesGraficos.Acompanham(chave, ligar, k => Efetivo(c, j, k, App.Lig.Faixas));
+        var emUso = Efetivos(c, j, App.Lig.Faixas);
+        var junto = AjustesGraficos.Acompanham(chave, ligar, k => Ligado(emUso, k, App.Lig.Faixas));
         foreach (var (k, v) in junto) ok += $" {(k == "nitidez" ? "Nitidez de imagem" : Chaves.First(x => x.Chave == k).Nome)}: {(v ? "ligado" : "desligado")} junto.";
         return Graficos(exe, g =>
         {

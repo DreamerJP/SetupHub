@@ -36,7 +36,7 @@ sealed class Jogos : Tela
     Border linhaMetodo = null!;
     readonly List<(string Recurso, Border Linha, Action<Ajustes3D, Faixas?> Pintar)> niveis = new();
     Botao limpar = null!;
-    Border cartaoAmd = null!, cartaoNvidia = null!;
+    Border cartaoAmd = null!, cartaoNvidia = null!, linhaLimiteDriver = null!;
     Chave latencia = null!;
     Escolha energiaNvidia = null!, vsyncNvidia = null!, texturasNvidia = null!;
     CampoNum limiteDriver = null!;
@@ -284,7 +284,7 @@ sealed class Jogos : Tela
     {
         var linhas = new StackPanel();
         latencia = new Chave();
-        latencia.Mudou += on => _ = AcoesJogos.Graficos(null, g => g.AntiLag = on, $"Baixa latência: {(on ? "ligada" : "desligada")}.");
+        latencia.Mudou += on => _ = AcoesJogos.Graficos(exe, g => g.AntiLag = on, $"Baixa latência: {(on ? "ligada" : "desligada")}.");
         linhas.Children.Add(Linha(Centro(K.Grade("* 40", 10, K.Col(0, K.T("Baixa latência"), K.T("no máximo um quadro na fila da placa", 12, P.Apagado)), latencia))));
         energiaNvidia = Lista("Gerenciamento de energia", linhas, new[] { ("normal", "Normal"), ("adaptativo", "Adaptativo"), ("maximo", "Máximo") }, v => g => g.ModoEnergia = v,
             K.T("Máximo mantém o clock alto durante o jogo", 12, P.Apagado));
@@ -293,7 +293,8 @@ sealed class Jogos : Tela
             v => g => { g.Anisotropica = v != ""; g.AnisotropicaNivel = v == "" ? null : int.Parse(v); });
         limiteDriver = new CampoNum(null, "", double.NaN, 32) { Width = double.NaN };
         limiteDriver.Confirmou += v => _ = AcoesJogos.Graficos(null, g => { g.Frtc = v is not null; g.FrtcFps = v is double d ? (int)Math.Round(d) : null; }, v is double x ? $"Limite do driver: {x:0} quadros por segundo." : "Driver sem limite de quadros.");
-        linhas.Children.Add(Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Limite de quadros do driver"), K.T("vazio: sem limite", 12, P.Apagado)), limiteDriver))));
+        linhaLimiteDriver = Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Limite de quadros do driver"), K.T("vazio: sem limite", 12, P.Apagado)), limiteDriver)));
+        linhas.Children.Add(linhaLimiteDriver);
         return cartaoNvidia = K.Cartao(K.Col(6, K.Titulo("Ajustes gráficos da NVIDIA"), linhas, K.Nota("O driver lê estes ajustes ao abrir o jogo: um jogo já aberto só muda ao ser reaberto.")), new Thickness(16, 14, 16, 10));
     }
 
@@ -504,9 +505,11 @@ sealed class Jogos : Tela
         if (c is null) return;
         PintarLista();
         var j = exe is null ? null : c.Jogos.Lista.FirstOrDefault(x => x.Executavel == exe);
-        int? doDriver = c.Jogos.Global is { Frtc: true, FrtcFps: int fps } ? fps : null;
-        bool pelaPlaca = doDriver is int d1 && (c.Jogos.LimiteQuadros is not int d2 || d1 < d2);
-        int? limiteGeral = pelaPlaca ? doDriver : c.Jogos.LimiteQuadros;
+        var g = AcoesJogos.Efetivos(c, j, Fx);
+        bool nvidia = Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia;
+        // Na AMD o limite geral vazio desliga o do driver; na NVIDIA o do driver continua valendo.
+        bool pelaPlaca = nvidia && c.Jogos.LimiteQuadros is null && g is { Frtc: true, FrtcFps: not null };
+        int? limiteGeral = pelaPlaca ? g.FrtcFps : c.Jogos.LimiteQuadros;
         tituloAbrir.Text = j is null ? "Em qualquer jogo sem perfil próprio" : "Ao abrir " + j.Nome;
         bool todos = j is null;
         tirar.Visibility = gradeAbrir.Visibility = todos ? Visibility.Collapsed : Visibility.Visible;
@@ -528,9 +531,10 @@ sealed class Jogos : Tela
         colVentoinhas.Visibility = Fx is null || NiveisVentoinhas ? Visibility.Visible : Visibility.Collapsed;
         colLuz.Visibility = QuadroExiste("luz") ? Visibility.Visible : Visibility.Collapsed;
         cartaoAmd.Visibility = Fx is null || Fx.AjustesDeVideo && Fx.Pecas.PlacaDeVideo.Fabricante == Fabricante.Amd ? Visibility.Visible : Visibility.Collapsed;
-        cartaoNvidia.Visibility = todos && Fx is { AjustesDeVideo: true, Pecas.PlacaDeVideo.Fabricante: Fabricante.Nvidia } && Fx.AreasLidas.Contains("graficos") ? Visibility.Visible : Visibility.Collapsed;
+        linhaLimiteDriver.Visibility = todos ? Visibility.Visible : Visibility.Collapsed;
+        cartaoNvidia.Visibility = nvidia && Fx is { AjustesDeVideo: true } && Fx.AreasLidas.Contains("graficos") && (todos || AcoesJogos.Disponivel(Fx, "jogosNoDriver")) ? Visibility.Visible : Visibility.Collapsed;
         var aplica = !comLimite ? "Limite de quadros indisponível: RivaTuner não instalado."
-            : pelaPlaca && todos ? "Limite aplicado pelo driver da placa de vídeo."
+            : pelaPlaca && j?.LimiteQuadros is null ? "Limite aplicado pelo driver da placa de vídeo."
             : Fx?.RivaTuner == true ? "Limite aplicado pelo RivaTuner." : "Limite aplicado pelo driver da placa de vídeo (RivaTuner não instalado).";
         if (!comLimite) notaLimite.Text = aplica;
         else if (todos)
@@ -553,11 +557,10 @@ sealed class Jogos : Tela
         {
             var (ch, d) = chaves[chave];
             bool disp = AcoesJogos.Disponivel(f, chave);
-            ch.Ligada = AcoesJogos.Efetivo(c, j, chave, f);
+            ch.Ligada = AcoesJogos.Ligado(g, chave, f);
             ch.IsEnabled = disp;
             d.Text = disp || f is null ? desc : f.Campos.GetValueOrDefault("graficos." + chave)?.Motivo ?? "o driver não aceita";
         }
-        var g = AjustesGraficos.Efetivos(c.Jogos.Global, j?.Graficos);
         Faixa? Lida(string campo) => f?.Campos.GetValueOrDefault("graficos." + campo);
         bool Aceita(string campo) => Lida(campo) is { Disponivel: true };
         void ComDesligado(Deslizante d, TextBlock t, string campo, bool? ligado, int? nivel)
@@ -570,15 +573,15 @@ sealed class Jogos : Tela
             t.Text = Porcento(v);
             d.IsEnabled = Aceita(campo);
         }
-        PintarNvidia(c.Jogos.Global, f);
+        PintarNvidia(g, f);
         ComDesligado(nitidez, nitidezTxt, "nitidez", g.Nitidez, g.NitidezNivel);
         ComDesligado(ampliacao, ampliacaoTxt, "ampliacaoVideo", g.AmpliacaoVideo, g.AmpliacaoVideoNivel);
         foreach (var (recurso, linha, pintar) in niveis)
         {
             pintar(g, f);
-            linha.Visibility = Aceita(recurso) && AcoesJogos.Efetivo(c, j, recurso, f) ? Visibility.Visible : Visibility.Collapsed;
+            linha.Visibility = Aceita(recurso) && AcoesJogos.Ligado(g, recurso, f) ? Visibility.Visible : Visibility.Collapsed;
         }
-        bool enhanced = Aceita("enhancedSync") && AcoesJogos.Efetivo(c, j, "enhancedSync", f);
+        bool enhanced = Aceita("enhancedSync") && AcoesJogos.Ligado(g, "enhancedSync", f);
         vsync.Selecionar(g.Vsync ?? Validacao.ModosVsync.ElementAtOrDefault((int)(Lida("vsync")?.Atual ?? 1)));
         vsync.IsEnabled = Aceita("vsync") && !enhanced;
         vsyncTxt.Visibility = enhanced ? Visibility.Visible : Visibility.Collapsed;

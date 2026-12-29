@@ -160,4 +160,22 @@ public sealed class JogosNoDriverTestes : IDisposable
         Assert.Equal(75u, V(0, false, 75)[Limite]);
         Assert.Empty(V(2, true, 75));
     }
+
+    [Fact]
+    public void Ajuste_com_o_jogo_aberto_vem_do_perfil_dele_e_o_campo_vazio_do_original()
+    {
+        var c = new Config();
+        c.Jogos.Global = new() { AntiLag = true, Frtc = true, FrtcFps = 60 };
+        c.Perfis.Add(new() { Nome = "Rápido", Areas = new() { "graficos" }, Graficos = new() { ModoEnergia = "maximo" } });
+        var originais = new OriginaisDeVideo();
+        originais.Guardar("graficos.antiLag", "false");
+        originais.Guardar("graficos.limite", "0");
+        originais.Guardar("graficos.anisotropicaNivel", "8");
+        originais.Guardar("graficos.suavizacaoNivel", "4");
+        originais.Guardar("graficos.vsync", "#7");
+        var com = AjustesGraficos.ComJogoAberto(c, new() { Perfil = "Rápido", Graficos = new() { Fsr = true } }, () => originais);
+        Assert.Equal((false, "maximo", false, 8, "4", null, true), (com.AntiLag, com.ModoEnergia, com.Frtc, com.AnisotropicaNivel, com.SuavizacaoNivel, com.Vsync, com.Fsr));
+        var sem = AjustesGraficos.ComJogoAberto(c, new() { Graficos = new() { AntiLag = false } }, () => throw new InvalidOperationException());
+        Assert.Equal((false, 60), (sem.AntiLag, sem.FrtcFps));
+    }
 }

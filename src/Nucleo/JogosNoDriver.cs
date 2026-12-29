@@ -29,8 +29,7 @@ public sealed class JogoNoDriver
         var r = new List<JogoNoDriver>();
         foreach (var j in c.Jogos.Lista.Where(j => !string.IsNullOrWhiteSpace(j.Executavel)))
         {
-            var p = c.Perfis.FirstOrDefault(x => x.Nome == j.Perfil);
-            var doPerfil = p is not null && p.Areas.Contains("graficos") ? p.Graficos : null;
+            var doPerfil = AjustesGraficos.DoPerfil(c, j);
             r.Add(new() { Nome = j.Nome, Executavel = j.Executavel, ComPerfil = doPerfil is not null, Graficos = AjustesGraficos.Efetivos(doPerfil ?? new(), j.Graficos), LimiteQuadros = j.LimiteQuadros });
         }
         return r;

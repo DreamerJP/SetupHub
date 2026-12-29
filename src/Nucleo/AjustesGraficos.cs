@@ -78,6 +78,27 @@ public static class AjustesGraficos
         return Json.DeTexto<Ajustes3D>(r.ToJsonString())!;
     }
 
+    public static Ajustes3D? DoPerfil(Config c, PerfilJogo j) =>
+        c.Perfis.FirstOrDefault(p => p.Nome == j.Perfil) is { } p && p.Areas.Contains("graficos") ? p.Graficos : null;
+
+    // O que vale com o jogo aberto: o campo vazio do perfil dele volta ao original do driver, não ao global em uso.
+    public static Ajustes3D ComJogoAberto(Config c, PerfilJogo? j, Func<OriginaisDeVideo> originais)
+    {
+        if (j is null || DoPerfil(c, j) is not { } doPerfil) return Efetivos(c.Jogos.Global, j?.Graficos);
+        var valores = originais().Valores;
+        var r = JsonNode.Parse(Json.Texto(Efetivos(doPerfil, j.Graficos)))!.AsObject();
+        void Completar(string campo, JsonNode? valor) { if (r[campo] is null) r[campo] = valor; }
+        foreach (var campo in Recursos.SelectMany(x => x.Niveis.Select(n => n.Campo).Prepend(x.Campo)))
+            if (valores.TryGetValue("graficos." + campo, out var v) && !v.StartsWith('#'))
+                Completar(campo, bool.TryParse(v, out bool ligado) ? ligado : campo != "suavizacaoNivel" && int.TryParse(v, out int n) ? n : v);
+        if (int.TryParse(valores.GetValueOrDefault("graficos.limite"), out int fps) && r["frtc"] is null)
+        {
+            r["frtc"] = fps > 0;
+            if (fps > 0) r["frtcFps"] = fps;
+        }
+        return Json.DeTexto<Ajustes3D>(r.ToJsonString())!;
+    }
+
     public static Dictionary<string, bool> Acompanham(string campo, bool ligar, Func<string, bool> emUso)
     {
         var r = new Dictionary<string, bool>();
