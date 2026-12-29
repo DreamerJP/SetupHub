@@ -163,7 +163,11 @@ static class AcoesJogos
         return true;
     }
 
-    public static async Task<string?> Adicionar()
+    // O jogo aberto é reconhecido pelo nome do arquivo.
+    public static bool NaLista(string exe) =>
+        App.Lig.Config?.Jogos.Lista.Any(j => string.Equals(Path.GetFileName(j.Executavel), Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase)) == true;
+
+    public static async Task<string?> EscolherArquivo()
     {
         var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Escolha o programa do jogo" };
         if (d.ShowDialog() != true) return null;
@@ -171,16 +175,21 @@ static class AcoesJogos
         string nome;
         try { var info = FileVersionInfo.GetVersionInfo(exe); nome = string.IsNullOrWhiteSpace(info.ProductName) ? Path.GetFileNameWithoutExtension(exe) : info.ProductName.Trim(); }
         catch { nome = Path.GetFileNameWithoutExtension(exe); }
+        return await Adicionar(exe, nome) ? exe : null;
+    }
+
+    public static async Task<bool> Adicionar(string exe, string nome)
+    {
         var c = App.Lig.Config;
-        if (c is null) return null;
-        if (c.Jogos.Lista.Any(j => string.Equals(Path.GetFileName(j.Executavel), Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase)))
+        if (c is null) { App.Janela?.Aviso($"{nome} não foi adicionado: o serviço do {Produto.Nome} não respondeu.", true); return false; }
+        if (NaLista(exe))
         {
             App.Janela?.Aviso($"{nome} já está na lista.");
-            return exe;
+            return true;
         }
         var n = Json.Copia(c);
         n.Jogos.Lista.Add(new PerfilJogo { Nome = nome, Executavel = exe, Perfil = n.Perfis.Any(p => p.Nome == "Desempenho") ? "Desempenho" : null });
-        return await Enviar(n, $"{nome} adicionado. O perfil é aplicado ao abrir o jogo.") ? exe : null;
+        return await Enviar(n, $"{nome} adicionado. O perfil é aplicado ao abrir o jogo.");
     }
 
     public static Task<bool> Remover(string exe)

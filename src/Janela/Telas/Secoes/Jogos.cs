@@ -73,7 +73,7 @@ sealed class Jogos : Tela
         var txt = K.T("Adicionar jogo", 14, P.Secundario); txt.HorizontalAlignment = HorizontalAlignment.Center; txt.VerticalAlignment = VerticalAlignment.Center;
         var adicionar = new Botao { Height = P.E(40), Child = new Grid { Children = { traco, txt } }, Margin = new Thickness(0, 4, 0, 0), CornerRadius = new CornerRadius(P.RaioBotao) };
         adicionar.FundoNormal = Brushes.Transparent; adicionar.Background = Brushes.Transparent; adicionar.FundoSobre = P.Poco;
-        adicionar.Clique += async (_, _) => { if (await AcoesJogos.Adicionar() is string novo) { exe = novo; Atualizar(); } };
+        adicionar.Clique += (_, _) => App.Janela?.Sobrepor(new AdicionarJogo(novo => { exe = novo; Atualizar(); }, () => App.Janela?.Sobrepor(null)).Raiz);
         return K.Cartao(K.Col(4, lista, adicionar), new Thickness(8));
     }
 

@@ -132,7 +132,7 @@ sealed class Painel : Window
         avisoTexto = K.T("", 13.5); avisoTexto.TextWrapping = TextWrapping.Wrap; avisoTexto.TextTrimming = TextTrimming.None;
         aviso.Child = avisoTexto;
         aviso.MouseLeftButtonUp += (_, _) => aviso.Visibility = Visibility.Collapsed;
-        Grid.SetRowSpan(aviso, 2); Grid.SetColumnSpan(aviso, 2);
+        Grid.SetRowSpan(aviso, 2); Grid.SetColumnSpan(aviso, 2); Panel.SetZIndex(aviso, 1);
         raiz.Children.Add(aviso);
         raizAtual = raiz;
         Sobrepor(sobreposta);
@@ -385,7 +385,7 @@ sealed class Painel : Window
         Sobrepor(new Telas.NovaVersao(v, () => { versaoSobreposta = null; Sobrepor(null); }).Raiz);
     }
 
-    void Sobrepor(UIElement? e)
+    public void Sobrepor(UIElement? e)
     {
         if (sobreposta is FrameworkElement { Parent: Panel antigo }) antigo.Children.Remove(sobreposta);
         sobreposta = e;
