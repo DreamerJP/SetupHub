@@ -166,6 +166,7 @@ public sealed class ConfigPlacaDeVideo
     public int? Tensao { get; set; }
     public int? LimiteEnergia { get; set; }
     public int? ClockMemoria { get; set; }
+    public int? TemperaturaAlvo { get; set; }
     public bool? MemoriaRapida { get; set; }
 }
 

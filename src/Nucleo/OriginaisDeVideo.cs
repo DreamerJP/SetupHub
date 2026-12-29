@@ -35,6 +35,36 @@ public sealed class OriginaisDeVideo
         if (volta) Tirar(chave); else Guardar(chave, fabrica ?? atual);
     }
 
+    // O original vai para o disco antes de o valor novo ir para a placa: uma queda entre os dois faria o valor novo passar por original.
+    public static List<string> AplicarComGarantia(string arquivo, string placa, IEnumerable<(string Chave, string Nome, string? Desejado, Func<string?> Ler, Func<string, int> Gravar)> ajustes)
+    {
+        var falhas = new List<string>();
+        OriginaisDeVideo originais;
+        try { originais = File.Exists(arquivo) ? Json.DeTexto<OriginaisDeVideo>(File.ReadAllText(arquivo)) ?? new() : new(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            var parados = ajustes.Where(a => a.Desejado is not null).Select(a => a.Nome).ToList();
+            if (parados.Count > 0) falhas.Add($"{string.Join(", ", parados)}: os valores originais guardados não puderam ser lidos ({e.Message}), e nada foi gravado");
+            return falhas;
+        }
+        if (originais.Placa != placa) originais = new OriginaisDeVideo { Placa = placa };
+        foreach (var a in ajustes)
+        {
+            try
+            {
+                originais.Aplicar(falhas, a.Chave, a.Nome, a.Desejado, a.Ler, v =>
+                {
+                    if (a.Desejado is not null && !originais.Tem(a.Chave)) originais.Guardar(a.Chave, a.Ler() ?? throw new ErroSetupHub("o valor original não foi lido"));
+                    originais.Gravar(arquivo);
+                    return a.Gravar(v);
+                });
+                originais.Gravar(arquivo);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ErroSetupHub) { falhas.Add($"{a.Nome}: o valor original não ficou guardado ({e.Message})"); }
+        }
+        return falhas;
+    }
+
     // Códigos de ADLX_RESULT; 1 e 2 também são sucesso.
     public static string MotivoDoDriver(int r) => r switch
     {

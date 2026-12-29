@@ -1,11 +1,11 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using SetupHub.Nucleo;
 
 namespace SetupHub.Servico.Hardware.PlacasDeVideo;
 
-// Pela NVML, que acompanha o driver NVIDIA. O driver não aceita deslocamento de clock nem curva de ventoinha por
-// este caminho: o limite de energia é gravado no driver e a curva da ventoinha é seguida aqui, gravando a
-// porcentagem a cada mudança de temperatura.
+// Pela NVML, que acompanha o driver NVIDIA. O driver não aceita curva de ventoinha por este caminho: ela é seguida
+// aqui, gravando a porcentagem a cada mudança de temperatura.
 sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
 {
     const int Sucesso = 0, PoliticaManual = 1, LimiteReducaoClock = 1, TemperaturaGpu = 0;
@@ -13,6 +13,12 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
     const int FolgaReducao = 5;
     // Diferença mínima entre duas gravações, para a ventoinha não ficar mudando de rotação a cada grau.
     const int PassoMinimo = 2;
+
+    // nvmlClockType_t e nvmlTemperatureThresholds_t. O estado de desempenho 0 é o usado em jogo.
+    const uint RelogioNucleo = 0, RelogioMemoria = 2, EstadoMaximo = 0;
+    const int AlvoMinimo = 4, AlvoAtual = 5, AlvoMaximo = 6;
+
+    [StructLayout(LayoutKind.Sequential)] struct Desvio { public uint Versao, Relogio, Estado; public int Mhz, Min, Max; }
 
     readonly object trava = new();
     IntPtr lib, d;
@@ -24,6 +30,10 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
     delegate* unmanaged<IntPtr, uint, uint*, int> politicaVentoinha;
     delegate* unmanaged<IntPtr, int, uint*, int> lerTemperatura;
     uint limitePadrao, limiteMin, limiteMax, ventoinhas, ventoinhaMin, ventoinhaMax = 100;
+    delegate* unmanaged<IntPtr, Desvio*, int> lerDesvio, gravarDesvio;
+    delegate* unmanaged<IntPtr, int, uint*, int> lerLimiar;
+    delegate* unmanaged<IntPtr, int, int*, int> gravarLimiar;
+    (int Min, int Max)? faixaNucleo, faixaMemoria, faixaAlvo;
     uint? reducaoClock;
     uint? limitePedido;
     int gravada = -1;
@@ -39,6 +49,8 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "nvml.dll"),
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NVIDIA Corporation", "NVSMI", "nvml.dll"),
     };
+
+    public required string Placa { get; init; }
 
     public void Abrir()
     {
@@ -76,8 +88,15 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
             var limiar = (delegate* unmanaged<IntPtr, int, uint*, int>)F("nvmlDeviceGetTemperatureThreshold");
             if (limiar != null && limiar(d, LimiteReducaoClock, &a) == Sucesso && a > 0) reducaoClock = a;
             if (lerTemperatura == null) ventoinhas = 0;
+            lerDesvio = (delegate* unmanaged<IntPtr, Desvio*, int>)F("nvmlDeviceGetClockOffsets");
+            gravarDesvio = (delegate* unmanaged<IntPtr, Desvio*, int>)F("nvmlDeviceSetClockOffsets");
+            faixaNucleo = FaixaDoDesvio(RelogioNucleo);
+            faixaMemoria = FaixaDoDesvio(RelogioMemoria);
+            lerLimiar = limiar;
+            gravarLimiar = (delegate* unmanaged<IntPtr, int, int*, int>)F("nvmlDeviceSetTemperatureThreshold");
+            if (limiar != null && gravarLimiar != null && limiar(d, AlvoMinimo, &a) == Sucesso && limiar(d, AlvoMaximo, &b) == Sucesso && b > a && Alvo() is not null) faixaAlvo = ((int)a, (int)b);
 
-            Pronto = ComLimite || ComVentoinha;
+            Pronto = ComLimite || ComVentoinha || faixaNucleo is not null || faixaMemoria is not null || faixaAlvo is not null;
             if (!Pronto) { Motivo = "o driver NVIDIA desta placa não aceita limite de energia nem controle da ventoinha"; return; }
             // Ventoinha em manual sem o SetupHub ter pedido nesta partida é sobra de uma queda do serviço.
             if (ComVentoinha && politicaVentoinha != null)
@@ -88,6 +107,40 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
                         Registro.Info("Ventoinha da placa de vídeo estava fixa desde a última sessão: devolvida ao automático do driver.");
                     }
         }
+    }
+
+    Desvio? LerDesvio(uint relogio)
+    {
+        if (lerDesvio == null) return null;
+        var x = new Desvio { Versao = (uint)sizeof(Desvio) | (1u << 24), Relogio = relogio, Estado = EstadoMaximo };
+        return lerDesvio(d, &x) == Sucesso ? x : null;
+    }
+
+    (int, int)? FaixaDoDesvio(uint relogio) => gravarDesvio != null && LerDesvio(relogio) is { } x && x.Max > x.Min ? (x.Min, x.Max) : null;
+
+    int GravarDesvio(uint relogio, int mhz)
+    {
+        var x = new Desvio { Versao = (uint)sizeof(Desvio) | (1u << 24), Relogio = relogio, Estado = EstadoMaximo, Mhz = mhz };
+        return -gravarDesvio(d, &x);
+    }
+
+    int? Alvo() { uint v = 0; return lerLimiar != null && lerLimiar(d, AlvoAtual, &v) == Sucesso && v > 0 ? (int)v : null; }
+
+    int GravarAlvo(int graus) => -gravarLimiar(d, AlvoAtual, &graus);
+
+    static string Texto(int v) => v.ToString(CultureInfo.InvariantCulture);
+
+    List<string> AplicarComOriginal(ConfigPlacaDeVideo alvo)
+    {
+        var ajustes = new List<(string, string, string?, Func<string?>, Func<string, int>)>();
+        void Um(bool aceita, string campo, string nome, int? pedido, Func<int?> ler, Func<int, int> gravar)
+        {
+            if (aceita) ajustes.Add((campo, nome, pedido is int p ? Texto(p) : null, () => ler() is int v ? Texto(v) : null, v => gravar(int.Parse(v, CultureInfo.InvariantCulture))));
+        }
+        Um(faixaNucleo is not null, "clockMax", "desvio do clock", alvo.ClockMax, () => LerDesvio(RelogioNucleo)?.Mhz, v => GravarDesvio(RelogioNucleo, v));
+        Um(faixaMemoria is not null, "clockMemoria", "desvio do clock da memória", alvo.ClockMemoria, () => LerDesvio(RelogioMemoria)?.Mhz, v => GravarDesvio(RelogioMemoria, v));
+        Um(faixaAlvo is not null, "temperaturaAlvo", "temperatura alvo", alvo.TemperaturaAlvo, Alvo, GravarAlvo);
+        return OriginaisDeVideo.AplicarComGarantia(Caminhos.OriginaisDeVideoDoServico, Placa, ajustes);
     }
 
     public bool Responde()
@@ -104,7 +157,7 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
     public void Faixas(Faixas f)
     {
         const string semCaminho = "o driver NVIDIA não aceita este ajuste por este caminho";
-        foreach (var k in new[] { "placaDeVideo.modo", "placaDeVideo.clockMin", "placaDeVideo.clockMax", "placaDeVideo.tensao", "placaDeVideo.clockMemoria", "placaDeVideo.memoriaRapida", "ventoinhas.gpu.paradaEmRepouso", "ventoinhas.gpu.ruidoMinimo" })
+        foreach (var k in new[] { "placaDeVideo.modo", "placaDeVideo.clockMin", "placaDeVideo.clockMax", "placaDeVideo.tensao", "placaDeVideo.clockMemoria", "placaDeVideo.temperaturaAlvo", "placaDeVideo.memoriaRapida", "ventoinhas.gpu.paradaEmRepouso", "ventoinhas.gpu.ruidoMinimo" })
             f.Campos[k] = new Faixa { Disponivel = false, Motivo = semCaminho };
         if (!Pronto)
         {
@@ -122,6 +175,14 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
             if (f.Gpu is { } info)
                 info.DeFabrica = (!ComLimite || lerLimite(d, &limite) == Sucesso && limite == limitePadrao)
                     && (!ComVentoinha || politicaVentoinha == null || politicaVentoinha(d, 0, &politica) == Sucesso && politica != PoliticaManual);
+            void Campo(string nome, (int Min, int Max)? faixa, int? atual, int? padrao, string unidade)
+            {
+                if (faixa is { } x) f.Campos["placaDeVideo." + nome] = new Faixa { Min = x.Min, Max = x.Max, Passo = 1, Padrao = padrao, Atual = atual, Unidade = unidade };
+            }
+            var originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideoDoServico, Placa);
+            Campo("clockMax", faixaNucleo, LerDesvio(RelogioNucleo)?.Mhz, 0, "MHz");
+            Campo("clockMemoria", faixaMemoria, LerDesvio(RelogioMemoria)?.Mhz, 0, "MHz");
+            Campo("temperaturaAlvo", faixaAlvo, Alvo(), originais.Valores.TryGetValue("temperaturaAlvo", out var o) ? int.Parse(o, CultureInfo.InvariantCulture) : Alvo(), "°C");
             if (ComLimite)
             {
                 uint atual = 0;
@@ -156,15 +217,15 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
 
     public List<string> AplicarGpu(ConfigPlacaDeVideo alvo)
     {
-        var falhas = new List<string>();
-        if (!ComLimite) return falhas;
         lock (trava)
         {
+            var falhas = AplicarComOriginal(alvo);
+            if (!ComLimite) return falhas;
             uint mw = Watts(alvo.LimiteEnergia);
             if (GravarLimite(mw) is string erro) falhas.Add(erro);
             limitePedido = mw;
+            return falhas;
         }
-        return falhas;
     }
 
     string? GravarLimite(uint mw)
@@ -238,6 +299,7 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
         if (!Pronto) return falhas;
         lock (trava)
         {
+            falhas.AddRange(AplicarComOriginal(new ConfigPlacaDeVideo()));
             if (ComVentoinha)
             {
                 for (uint i = 0; i < ventoinhas; i++)

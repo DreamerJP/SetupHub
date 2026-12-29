@@ -377,6 +377,7 @@ public static partial class Validacao
         Campo(f, "placaDeVideo.tensao", g.Tensao, "Tensão", pre, e);
         Campo(f, "placaDeVideo.limiteEnergia", g.LimiteEnergia, "Limite de energia", pre, e);
         Campo(f, "placaDeVideo.clockMemoria", g.ClockMemoria, "Clock da memória de vídeo", pre, e);
+        Campo(f, "placaDeVideo.temperaturaAlvo", g.TemperaturaAlvo, "Temperatura alvo", pre, e);
         Opcao(f, "placaDeVideo.memoriaRapida", g.MemoriaRapida, "Tempos rápidos da memória", pre, e);
         if (g.Modo is null) return;
         if (g.Modo != "eficiencia") e.Add(pre + $"Modo da placa de vídeo \"{g.Modo}\" não existe (eficiencia, ou vazio para nenhum).");

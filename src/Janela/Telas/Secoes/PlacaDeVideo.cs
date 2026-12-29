@@ -14,11 +14,13 @@ sealed class PlacaDeVideo : Tela
     Run quente = null!;
     TextBlock notaQuente = null!;
     readonly Dictionary<string, (Run v, Run refer, Barra b)> leituras = new();
+    readonly Dictionary<string, FrameworkElement> colunas = new();
     FrameworkElement leituraClock = null!;
     IconeVentoinha fan = null!;
     TextBlock fanTxt = null!;
     Segmentado modo = null!;
     readonly List<(string campo, string nome, string un, Deslizante d, TextBlock valor, TextBlock rot, Border linha)> campos = new();
+    TextBlock tituloMemoria = null!;
     Chave rapidaMem = null!;
     Border linhaRapida = null!;
     StackPanel camposPainel = null!;
@@ -28,7 +30,8 @@ sealed class PlacaDeVideo : Tela
     Chave zero = null!;
     GraficoCurva curva = null!;
     Segmentado curvaModo = null!;
-    TextBlock notaCurva = null!;
+    TextBlock notaCurva = null!, notaDesempenho = null!;
+    Border fundoCurva = null!;
     readonly List<(CampoNum t, CampoNum p)> pontos = new();
     Grid gradePontos = null!;
     TextBlock assistTxt = null!;
@@ -41,7 +44,10 @@ sealed class PlacaDeVideo : Tela
     {
         ("limiteEnergia", "Limite de energia", "%"), ("tensao", "Desvio de tensão", "mV"), ("clockMax", "Desvio do clock máximo", "MHz"),
         ("clockMin", "Clock mínimo", "MHz"), ("clockMemoria", "Clock da memória", "MHz"),
+        ("temperaturaAlvo", "Temperatura alvo", "°C"),
     };
+
+    const string NotaFabricante = "Se o programa do fabricante da placa também alterar estes ajustes, prevalece a última gravação.";
 
     protected override FrameworkElement Montar()
     {
@@ -78,6 +84,7 @@ sealed class PlacaDeVideo : Tela
             leituras[id] = (v, r, b);
             var coluna = K.Col(4, K.T(nome, 12.5, P.Apagado), tx, b);
             if (id == "clock") leituraClock = coluna;
+            colunas[id] = coluna;
             grade.Children.Add(Fluxo.Item(coluna, 120));
         }
         fan = new IconeVentoinha(40);
@@ -104,7 +111,9 @@ sealed class PlacaDeVideo : Tela
             var nomeCampo = campo;
             d.Movendo += v => valor.Text = Texto(nomeCampo, v) + " " + un;
             d.Mudou += v => { Definir(nomeCampo, (int)v); Atualizar(); };
-            var g = K.Grade("1* 1.3* 96", 12, K.Col(0, K.T(nome), rot), d, valor);
+            var titulo = K.T(nome);
+            if (campo == "clockMemoria") tituloMemoria = titulo;
+            var g = K.Grade("1* 1.3* 96", 12, K.Col(0, titulo, rot), d, valor);
             var linha = new Border { MinHeight = 40, Child = g, Margin = new Thickness(0, 0, 0, 6) };
             campos.Add((campo, nome, un, d, valor, rot, linha));
             camposPainel.Children.Add(linha);
@@ -117,15 +126,18 @@ sealed class PlacaDeVideo : Tela
         aplicar.IsEnabled = false;
         var voltar = Botao.Contorno("Voltar ao padrão de fábrica", () => _ = Fazer("placaDeVideo.padrao", null, "Placa de vídeo restaurada aos ajustes de fábrica."), 36);
         ((TextBlock)voltar.Child).Foreground = P.Texto;
-        var rodape = new Border { BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0), Child = K.Grade("200 200 *", 10, aplicar, voltar, K.Nota("Se o programa do fabricante da placa também alterar estes ajustes, prevalece a última gravação.")) };
+        var rodape = new Border { BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0), Child = K.Grade("200 200 *", 10, aplicar, voltar, notaDesempenho = K.Nota(NotaFabricante)) };
         return K.Cartao(K.Col(10, K.Grade("* auto", 10, K.Titulo("Desempenho"), modo), camposPainel, rodape));
     }
 
     string Texto(string campo, double v) => campo switch
     {
+        "clockMemoria" when MemoriaPorDesvio => (v > 0 ? "+" : "") + v.ToString("N0", K.Br),
         "limiteEnergia" or "tensao" or "clockMax" => (v > 0 ? "+" : "") + v.ToString("N0", K.Br),
         _ => v.ToString("N0", K.Br),
     };
+
+    bool MemoriaPorDesvio => Fx?.Campos.GetValueOrDefault("placaDeVideo.clockMemoria") is { Disponivel: true, Min: < 0 };
 
     void Definir(string campo, int v)
     {
@@ -136,12 +148,13 @@ sealed class PlacaDeVideo : Tela
             case "clockMax": rascunho.ClockMax = v; break;
             case "clockMin": rascunho.ClockMin = v; break;
             case "clockMemoria": rascunho.ClockMemoria = v; break;
+            case "temperaturaAlvo": rascunho.TemperaturaAlvo = v; break;
         }
     }
 
     int? Valor(ConfigPlacaDeVideo g, string campo) => campo switch
     {
-        "limiteEnergia" => g.LimiteEnergia, "tensao" => g.Tensao, "clockMax" => g.ClockMax, "clockMin" => g.ClockMin, _ => g.ClockMemoria,
+        "limiteEnergia" => g.LimiteEnergia, "tensao" => g.Tensao, "clockMax" => g.ClockMax, "clockMin" => g.ClockMin, "temperaturaAlvo" => g.TemperaturaAlvo, _ => g.ClockMemoria,
     };
 
     async Task Modo(string v)
@@ -169,6 +182,7 @@ sealed class PlacaDeVideo : Tela
     void Atualizar()
     {
         var c = Cfg;
+        tituloMemoria.Text = MemoriaPorDesvio ? "Desvio do clock da memória" : "Clock da memória";
         foreach (var (campo, nome, un, d, valor, rot, linha) in campos)
         {
             var f = Fx?.Campos.GetValueOrDefault("placaDeVideo." + campo);
@@ -189,7 +203,14 @@ sealed class PlacaDeVideo : Tela
         modo.Selecionar(manual ? "manual" : c?.PlacaDeVideo.Modo ?? "auto");
         modo.Mostrar("eficiencia", Fx?.Campos.GetValueOrDefault("placaDeVideo.modo") is { Disponivel: true });
         curvaModo.IsEnabled = c?.PlacaDeVideo.Modo is null;
-        notaCurva.Visibility = c?.PlacaDeVideo.Modo is null ? Visibility.Collapsed : Visibility.Visible;
+        // A curva do driver NVIDIA não é informada por ele.
+        bool nvidia = Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia, propria = c?.Ventoinhas.Gpu.Modo == "curva";
+        fundoCurva.Visibility = nvidia && !propria ? Visibility.Collapsed : Visibility.Visible;
+        var menor = Fx?.Campos.GetValueOrDefault("ventoinhas.gpu.velocidade")?.Min ?? 0;
+        notaCurva.Text = c?.PlacaDeVideo.Modo is not null ? "No modo de eficiência, a curva é a do fabricante."
+            : nvidia && propria && menor > 0 ? $"A placa não gira abaixo de {menor:0}%: pontos menores ficam nesse valor." : "";
+        notaCurva.Visibility = notaCurva.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        notaDesempenho.Text = NotaFabricante + (MemoriaPorDesvio ? " O desvio da memória usa a escala do driver: o clock exibido pode mudar só a metade do número." : "");
         aplicar.IsEnabled = manual && c is not null && Json.Texto(rascunho) != Json.Texto(c.PlacaDeVideo);
         bool Vale(string k) => Fx?.Campos.GetValueOrDefault(k) is { Disponivel: true };
         linhaZero.Visibility = Vale("ventoinhas.gpu.paradaEmRepouso") ? Visibility.Visible : Visibility.Collapsed;
@@ -202,7 +223,7 @@ sealed class PlacaDeVideo : Tela
         zero = new Chave();
         zero.Mudou += on => _ = Gravar(c => c.Ventoinhas.Gpu.ParadaEmRepouso = on, on ? "Ventoinhas da placa param em repouso." : "Ventoinhas da placa em rotação contínua.");
         curva = new GraficoCurva(30, 100, false, P.Gpu) { Height = 110 };
-        var fundo = new Border { Background = P.PocoEscuro, CornerRadius = new CornerRadius(8), Child = curva, Padding = new Thickness(0, 4, 0, 0) };
+        fundoCurva = new Border { Background = P.PocoEscuro, CornerRadius = new CornerRadius(8), Child = curva, Padding = new Thickness(0, 4, 0, 0) };
         curvaModo = new Segmentado(new[] { ("auto", "Do driver"), ("curva", "Própria") }, 30);
         curvaModo.Escolheu += v => _ = ModoCurva(v);
         gradePontos = new Grid();
@@ -222,7 +243,7 @@ sealed class PlacaDeVideo : Tela
         return cartaoVentoinhas = K.Cartao(K.Col(10, K.Titulo("Ventoinhas da placa"),
             linhaZero,
             K.LinhaAjuste("Curva", curvaModo, 196, 40),
-            fundo, gradePontos, notaCurva = K.Nota("No modo de eficiência, a curva é a do fabricante.")));
+            fundoCurva, gradePontos, notaCurva = K.Nota("")));
     }
 
     async Task ModoCurva(string v)
@@ -298,6 +319,8 @@ sealed class PlacaDeVideo : Tela
         leituraClock.ToolTip = g.ClockMaiorMedido is double m ? $"{K.N(m)} MHz é o maior clock já medido nesta placa" : null;
         L("vram", g.VramUsada, $"GB de {K.N(vramTotal)}", Proporcao(g.VramUsada, vramTotal), 1);
         L("memoria", g.TempMemoria, "°C", null);
+        colunas["consumo"].Visibility = SemLeitura(g.ConsumoTotal ?? g.Consumo) ? Visibility.Collapsed : Visibility.Visible;
+        colunas["memoria"].Visibility = SemLeitura(g.TempMemoria) ? Visibility.Collapsed : Visibility.Visible;
         fan.Rpm(g.FanRpm);
         fanTxt.Text = g.FanRpm is < 60 ? "paradas" : $"{K.N(g.FanRpm)} rpm";
         if (Cfg is { } c) curva.Mostrar(c.Ventoinhas.Gpu.Modo == "curva" && c.Ventoinhas.Gpu.Curva.Count == 5 ? c.Ventoinhas.Gpu.Curva : Padroes.CurvaGpu("equilibrado"), g.TempMaisQuente, P.Gpu);

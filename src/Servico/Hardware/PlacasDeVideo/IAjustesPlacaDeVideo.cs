@@ -22,7 +22,7 @@ static class AjustesPlacaDeVideoPorFabricante
 {
     public static IAjustesPlacaDeVideo? Para(Peca placa) => placa.Fabricante switch
     {
-        Fabricante.Nvidia => new AjustesNvidia(),
+        Fabricante.Nvidia => new AjustesNvidia { Placa = placa.Modelo },
         // AMD: todos os ajustes pela janela, na sessão do usuário.
         Fabricante.Amd => null,
         Fabricante.Intel => null,
