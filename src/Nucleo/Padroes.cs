@@ -153,7 +153,7 @@ public static class Padroes
         new() { Nome = "Desligada", Pronto = true, Efeito = Efeito("desligado", new[] { "#000000" }, 0) },
     };
 
-    public static Config Config(IEnumerable<VentoinhaPlaca> ventoinhas, IEnumerable<SaidaLuzPlaca> luz)
+    public static Config Config(IEnumerable<VentoinhaPlaca> ventoinhas, IEnumerable<SaidaLuzPlaca> luz, Fabricante placaDeVideo = Fabricante.Desconhecido)
     {
         var c = new Config();
         foreach (var v in ventoinhas)
@@ -173,13 +173,14 @@ public static class Padroes
         c.Aparencia.Inicio = QuadrosInicio();
         c.Energia.Plano = "equilibrado";
         c.Energia.Planos = PlanosEnergia.Select(p => PlanoEnergiaPadrao(p.Id)).ToList();
-        c.Perfis = PerfisProntos(c);
+        c.Perfis = PerfisProntos(c, placaDeVideo);
         c.PerfilAtivo = "Equilibrado";
         return c;
     }
 
-    public static List<Perfil> PerfisProntos(Config baseConfig)
+    public static List<Perfil> PerfisProntos(Config baseConfig, Fabricante placaDeVideo = Fabricante.Desconhecido)
     {
+        bool nvidia = placaDeVideo == Fabricante.Nvidia;
         var lista = new List<Perfil>();
         // ppt: nulo deixa o padrão de fábrica; PptMaximo e PptEco viram watts quando a faixa do processador é lida (AjustarAoHardware).
         Perfil Montar(string nome, string nivel, string luz, string? energia, ConfigPlacaDeVideo placa, int? ppt, Ajustes3D graficos, string atalho)
@@ -200,15 +201,22 @@ public static class Padroes
                 Energia = new ConfigEnergia { Plano = energia },
             };
         }
-        lista.Add(Montar(NomesProntos[0], "silencioso", "Respiração", "economia", new() { Modo = "eficiencia" }, PptEco, GraficosProntos(NomesProntos[0]), "Ctrl+Alt+1"));
-        lista.Add(Montar(NomesProntos[1], "equilibrado", "Temperatura", "equilibrado", new() { LimiteEnergia = 0 }, null, GraficosProntos(NomesProntos[1]), "Ctrl+Alt+2"));
-        lista.Add(Montar(NomesProntos[2], "forte", "Foco", "desempenho", new() { LimiteEnergia = 10 }, PptMaximo, GraficosProntos(NomesProntos[2]), "Ctrl+Alt+3"));
+        lista.Add(Montar(NomesProntos[0], "silencioso", "Respiração", "economia", nvidia ? new() { LimiteEnergia = MenorEnergia } : new() { Modo = "eficiencia" }, PptEco, GraficosProntos(NomesProntos[0], nvidia), "Ctrl+Alt+1"));
+        lista.Add(Montar(NomesProntos[1], "equilibrado", "Temperatura", "equilibrado", new() { LimiteEnergia = 0 }, null, GraficosProntos(NomesProntos[1], nvidia), "Ctrl+Alt+2"));
+        lista.Add(Montar(NomesProntos[2], "forte", "Foco", "desempenho", new() { LimiteEnergia = nvidia ? MaiorEnergia : 10 }, PptMaximo, GraficosProntos(NomesProntos[2], nvidia), "Ctrl+Alt+3"));
         return lista;
     }
 
-    // Valores que o Adrenalin 26.12.1 grava nos modos HYPR-RX Eco, HYPR-RX e Qualidade.
-    static Ajustes3D GraficosProntos(string nome) => nome switch
+    // Extremos da faixa do limite de energia: viram o que a placa aceita quando a faixa dela é lida (AjustarAoHardware).
+    const int MenorEnergia = -100, MaiorEnergia = 100;
+
+    // AMD: valores que o Adrenalin 26.12.1 grava nos modos HYPR-RX Eco, HYPR-RX e Qualidade.
+    // NVIDIA: o painel dela indica limite de quadros para gastar menos, fila de um quadro para menor latência e desempenho máximo para manter o clock.
+    static Ajustes3D GraficosProntos(string nome, bool nvidia) => nome switch
     {
+        "Econômico" when nvidia => new() { AntiLag = false, ModoEnergia = "normal", Frtc = true, FrtcFps = 60 },
+        "Desempenho" when nvidia => new() { AntiLag = true, ModoEnergia = "maximo", Frtc = false },
+        _ when nvidia => new() { AntiLag = true, ModoEnergia = "normal", Frtc = false },
         "Econômico" => new() { AntiLag = false, Boost = false, Chill = true, ChillMin = 60, ChillMax = 60, Rsr = false, Fsr = true, FsrQuadros = false, Afmf = true, AfmfDesempenho = "desempenho", AmpliacaoVideo = false },
         "Desempenho" => new() { AntiLag = true, Boost = true, Chill = false, Rsr = true, Fsr = true, FsrQuadros = true, Afmf = true, AfmfDesempenho = "automatico", AmpliacaoVideo = false },
         _ => new() { AntiLag = true, Boost = false, Chill = false, Rsr = false, Fsr = true, FsrQuadros = false, Afmf = false, AmpliacaoVideo = true },
@@ -224,18 +232,23 @@ public static class Padroes
         static bool SoEnergia(ConfigPlacaDeVideo? g, bool comEnergia) =>
             g is not null && Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo { LimiteEnergia = g.LimiteEnergia }) && (comEnergia ? g.LimiteEnergia > 0 : g.LimiteEnergia is null or 0);
         if (!SoAntiLag(c.Jogos.Global)) return true;
-        foreach (var novo in PerfisProntos(new Config()))
+        var genericos = PerfisProntos(new Config());
+        var novos = new Config { Perfis = PerfisProntos(new Config(), f.Pecas.PlacaDeVideo.Fabricante) };
+        AjustarAoHardware(novos, f);
+        bool Pronta(ConfigPlacaDeVideo? g, Perfil novo) => g is not null && new[] { novo, genericos.First(x => x.Nome == novo.Nome) }.Any(x => Json.Texto(x.PlacaDeVideo) == Json.Texto(g));
+        bool Prontos(Ajustes3D? a, Perfil novo) => SoAntiLag(a) || new[] { novo, genericos.First(x => x.Nome == novo.Nome) }.Any(x => Json.Texto(x.Graficos) == Json.Texto(a));
+        foreach (var novo in novos.Perfis)
         {
             bool desempenho = novo.Nome == NomesProntos[2];
             if (c.Perfis.FirstOrDefault(x => x.Pronto && x.Nome == novo.Nome) is not { } p) continue;
-            if (p.Areas.Contains("placaDeVideo") && SoEnergia(p.PlacaDeVideo, desempenho) && (!p.Areas.Contains("graficos") || SoAntiLag(p.Graficos)))
+            if (p.Areas.Contains("placaDeVideo") && (SoEnergia(p.PlacaDeVideo, desempenho) || Pronta(p.PlacaDeVideo, novo)) && (!p.Areas.Contains("graficos") || Prontos(p.Graficos, novo)))
             {
-                p.PlacaDeVideo = desempenho ? p.PlacaDeVideo : novo.PlacaDeVideo;
+                p.PlacaDeVideo = desempenho && p.PlacaDeVideo!.LimiteEnergia > 0 ? p.PlacaDeVideo : novo.PlacaDeVideo;
                 p.Graficos = novo.Graficos;
                 if (!p.Areas.Contains("graficos")) p.Areas.Add("graficos");
             }
             bool deFabrica = p.Areas.Contains("graficos") && Json.Texto(p.Graficos) == Json.Texto(novo.Graficos);
-            if (p.Nome != c.PerfilAtivo || !deFabrica || !SoEnergia(c.PlacaDeVideo, desempenho)) continue;
+            if (p.Nome != c.PerfilAtivo || !deFabrica || !(SoEnergia(c.PlacaDeVideo, desempenho) || Pronta(c.PlacaDeVideo, novo))) continue;
             c.PlacaDeVideo = Validacao.SemTravados(p.PlacaDeVideo!, f, "placaDeVideo");
             c.Jogos.Global = Validacao.SemTravados(p.Graficos!, f, "graficos");
         }
@@ -247,8 +260,8 @@ public static class Padroes
     // Só o perfil pronto que mantém o nome de fábrica tem para onde voltar.
     public static bool TemFabrica(Perfil p) => p.Pronto && NomesProntos.Contains(p.Nome);
 
-    public static Perfil? Fabrica(Perfil p, IEnumerable<VentoinhaPlaca> ventoinhas) =>
-        TemFabrica(p) ? PerfisProntos(Config(ventoinhas, Enumerable.Empty<SaidaLuzPlaca>())).First(x => x.Nome == p.Nome) : null;
+    public static Perfil? Fabrica(Perfil p, IEnumerable<VentoinhaPlaca> ventoinhas, Fabricante placaDeVideo = Fabricante.Desconhecido) =>
+        TemFabrica(p) ? PerfisProntos(Config(ventoinhas, Enumerable.Empty<SaidaLuzPlaca>()), placaDeVideo).First(x => x.Nome == p.Nome) : null;
 
     // Só ajusta campo lido e aceito: travado ou não lido fica como está, para não se perder numa partida em que a leitura do processador falhou.
     public static void AjustarAoHardware(Config c, Faixas f)

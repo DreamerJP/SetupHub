@@ -187,7 +187,7 @@ sealed class PlacaDeVideo : Tela
         rapidaMem.Ligada = rascunho.MemoriaRapida ?? fr?.Atual == 1;
         rapidaMem.IsEnabled = manual;
         modo.Selecionar(manual ? "manual" : c?.PlacaDeVideo.Modo ?? "auto");
-        modo.Habilitar("eficiencia", Fx?.Campos.GetValueOrDefault("placaDeVideo.modo") is { Disponivel: true });
+        modo.Mostrar("eficiencia", Fx?.Campos.GetValueOrDefault("placaDeVideo.modo") is { Disponivel: true });
         curvaModo.IsEnabled = c?.PlacaDeVideo.Modo is null;
         notaCurva.Visibility = c?.PlacaDeVideo.Modo is null ? Visibility.Collapsed : Visibility.Visible;
         aplicar.IsEnabled = manual && c is not null && Json.Texto(rascunho) != Json.Texto(c.PlacaDeVideo);

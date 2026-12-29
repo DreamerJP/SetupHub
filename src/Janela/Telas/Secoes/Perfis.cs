@@ -156,13 +156,22 @@ sealed class Perfis : Tela
             : Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo { LimiteEnergia = 0 }) ? "Energia de fábrica" : "Manual" + (g.LimiteEnergia is int le && le != 0 ? $", energia {le:+0;-0}%" : "") + (g.Tensao is int t && t != 0 ? $", tensão {t:+0;-0} mV" : ""),
         "luz" when p.Luz is { } l => l.Ligada ? l.Plano : "Apagada",
         "energia" when p.Energia is { } e => e.Plano is string id ? "Plano " + Padroes.NomePlano(id) : "Não muda o plano",
-        "graficos" when p.Graficos is { } a => Ligados(a),
+        "graficos" when p.Graficos is { } a => Ligados(a, f),
         "sobreposicao" when p.Sobreposicao is { } s => s.Ligada ? $"Ligada, {s.Leituras.Count} leituras" : "Desligada",
         _ => "não guardado",
     };
 
-    static string Ligados(Ajustes3D a)
+    static string Ligados(Ajustes3D a, Faixas? f)
     {
+        if (f?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia)
+        {
+            var n = new List<string>();
+            if (a.AntiLag == true) n.Add("baixa latência");
+            if (a.ModoEnergia is { } m) n.Add(m switch { "maximo" => "clock mantido no máximo", "adaptativo" => "energia adaptativa", _ => "energia normal" });
+            if (a.Vsync is "sempre-ligado" or "sempre-desligado") n.Add("sincronia vertical " + (a.Vsync == "sempre-ligado" ? "ligada" : "desligada"));
+            if (a.Frtc == true && a.FrtcFps is int fps) n.Add($"até {fps} quadros por segundo");
+            return n.Count == 0 ? "Do driver" : char.ToUpper(n[0][0]) + string.Join(", ", n)[1..];
+        }
         var l = AcoesJogos.Chaves.Where(x => AcoesJogos.Chave(a, x.Chave) == true).Select(x => x.Nome).ToList();
         if (a.AmpliacaoVideo == true) l.Add("Ampliação de vídeos");
         return l.Count == 0 ? "Nada ligado" : string.Join(", ", l) + (l.Count == 1 ? " ligado" : " ligados");

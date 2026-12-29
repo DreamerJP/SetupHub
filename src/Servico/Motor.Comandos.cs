@@ -169,7 +169,7 @@ sealed partial class Motor
             {
                 var n = Copia(); var nome = S(a, "nome");
                 var p = n.Perfis.FirstOrDefault(x => x.Nome == nome) ?? throw new ErroSetupHub($"O perfil \"{nome}\" não existe.");
-                var fabrica = Padroes.Fabrica(p, Controlaveis()) ?? throw new ErroSetupHub($"\"{p.Nome}\" é um perfil personalizado, sem valores de fábrica.");
+                var fabrica = Padroes.Fabrica(p, Controlaveis(), faixas.Pecas.PlacaDeVideo.Fabricante) ?? throw new ErroSetupHub($"\"{p.Nome}\" é um perfil personalizado, sem valores de fábrica.");
                 Padroes.AjustarAoHardware(new Config { Perfis = new() { fabrica } }, faixas);
                 GuardaPerfil.Restaurar(p, fabrica);
                 return Ok(await Trocar(n.PerfilAtivo == p.Nome ? ComPerfil(n, p) : n, "perfil restaurado", guardarNoPerfil: false));

@@ -448,7 +448,7 @@ sealed partial class Motor
     // As ventoinhas que o chip não aceita são só lidas e não entram na configuração.
     List<VentoinhaPlaca> Controlaveis() => faixas.Placa.Ventoinhas.Where(v => chip?.Saidas.Contains(v.Id) == true).ToList();
 
-    Config Padrao() => Padroes.Config(Controlaveis(), faixas.Placa.SaidasLuz);
+    Config Padrao() => Padroes.Config(Controlaveis(), faixas.Placa.SaidasLuz, faixas.Pecas.PlacaDeVideo.Fabricante);
 
     void GravarConfig(Config c)
     {

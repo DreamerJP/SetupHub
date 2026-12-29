@@ -88,6 +88,7 @@ sealed class Segmentado : Border
     public string? Valor { get; private set; }
     readonly double altura;
     readonly bool poco;
+    GridLength[]? larguras;
 
     public Segmentado(IEnumerable<(string valor, string texto)> opcoes, double altura = 34, double larguraBotao = double.NaN, bool? poco = null)
     {
@@ -133,10 +134,14 @@ sealed class Segmentado : Border
         }
     }
 
-    public void Habilitar(string valor, bool sim)
+    public void Mostrar(string valor, bool sim)
     {
         int i = valores.IndexOf(valor);
-        if (i >= 0) botoes[i].IsEnabled = sim;
+        if (i < 0 || (botoes[i].Visibility == Visibility.Visible) == sim) return;
+        botoes[i].Visibility = sim ? Visibility.Visible : Visibility.Collapsed;
+        var colunas = ((Grid)Child).ColumnDefinitions;
+        larguras ??= colunas.Select(c => c.Width).ToArray();
+        foreach (int c in new[] { i * 2, i * 2 + 1 }) if (c < colunas.Count) colunas[c].Width = sim ? larguras[c] : new GridLength(0);
     }
 }
 
