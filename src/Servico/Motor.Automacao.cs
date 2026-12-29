@@ -136,7 +136,7 @@ sealed partial class Motor
                 perfilAntesDoJogo = null;
                 if (volta is not null && antes.Perfil is not null) await AplicarPerfil(volta, "jogo fechado");
                 Config c; lock (trava) c = config;
-                if (antes.Processador is not null) await cpu.Aplicar(c.Processador);
+                if (antes.Processador is not null) await GravarProcessador(c.Processador);
                 if (antes.Luz is not null && luz.Disponivel) luz.Aplicar(LuzEfetiva(c));
                 if (agente is not null)
                     await PedirAgente(new PedidoAgente { Graficos = GraficosEfetivos(c), LimiteQuadros = LimiteEfetivo(c), Ventoinha = antes.Ventoinhas is null ? null : VentoinhasEfetivas(c).Gpu });
@@ -151,7 +151,7 @@ sealed partial class Motor
                     await AplicarPerfil(agora.Perfil, $"jogo {agora.Nome} aberto");
                     lock (trava) c = config;
                 }
-                if (agora.Processador is not null) await cpu.Aplicar(agora.Processador);
+                if (agora.Processador is not null) await GravarProcessador(agora.Processador);
                 if (agora.Luz is not null && luz.Disponivel) luz.Aplicar(LuzEfetiva(c));
                 if (agente is not null && (agora.Graficos is not null || agora.LimiteQuadros is not null || agora.Ventoinhas is not null))
                     await PedirAgente(new PedidoAgente { Graficos = GraficosEfetivos(c), LimiteQuadros = LimiteEfetivo(c), Ventoinha = agora.Ventoinhas is null ? null : VentoinhasEfetivas(c).Gpu });

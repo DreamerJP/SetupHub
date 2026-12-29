@@ -34,7 +34,10 @@ sealed partial class Motor
         if (Mudou(c => c.Processador))
         {
             if (cpu.Disponivel && cpu.Lido && faixas.AreasLidas.Contains("processador"))
-                Area("processador", () => AplicarProcessador(novo.Processador, inicioServico));
+            {
+                var gravacao = AplicarProcessador(novo.Processador, inicioServico);
+                Area("processador", () => gravacao);
+            }
             else
             {
                 // Aplicado só depois, na leitura do processador: uma queda antes disso também tem que voltar ao confirmado.
@@ -84,7 +87,18 @@ sealed partial class Motor
     async Task<List<string>> AplicarProcessador(ConfigProcessador alvo, bool partida)
     {
         if (!partida) MarcarPendenteProcessador(alvo);
-        return await cpu.Aplicar(alvo);
+        return await GravarProcessador(alvo);
+    }
+
+    // Cada limite é gravado e conferido em chamadas separadas: dois pedidos ao mesmo tempo se misturariam, e o mais antigo poderia ficar valendo.
+    readonly SemaphoreSlim travaProcessador = new(1, 1);
+    volatile ConfigProcessador? processadorPedido;
+
+    async Task<List<string>> GravarProcessador(ConfigProcessador alvo)
+    {
+        processadorPedido = alvo;
+        await travaProcessador.WaitAsync();
+        try { return await cpu.Aplicar(processadorPedido); } finally { travaProcessador.Release(); }
     }
 
     void MarcarPendenteProcessador(ConfigProcessador alvo)
