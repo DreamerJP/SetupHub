@@ -274,7 +274,7 @@ sealed class Bandeja
     readonly List<(string nome, Botao b, TextBlock texto, Run alterado, TextBlock atalho)> perfis = new();
     Chave? luz, sobreposicao;
     TextBlock? atalhoSobreposicao;
-    Border? linhaSobreposicao;
+    Border? linhaSobreposicao, linhaLuz;
 
     void AbrirMenu()
     {
@@ -332,7 +332,7 @@ sealed class Bandeja
 
         luz = new Chave();
         luz.Mudou += on => _ = App.Lig.Pedir("luz.ligar", Ligacao.Args(("ligada", on)));
-        var linhaLuz = new Border
+        linhaLuz = new Border
         {
             Child = K.Grade("* 40 64", 8, K.T("Luz"), luz, null), Padding = new Thickness(10, 10, 10, 0),
             BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 8, 0, 0),
@@ -435,6 +435,10 @@ sealed class Bandeja
 
         PintarPerfis(e?.Perfil ?? c?.PerfilAtivo, e?.PerfilAlterado == true);
 
+        bool comLuz = App.Lig.Faixas is null || App.Lig.Faixas.Placa.Luz is not null;
+        linhaLuz!.Visibility = comLuz ? Visibility.Visible : Visibility.Collapsed;
+        linhaSobreposicao!.BorderThickness = new Thickness(0, comLuz ? 0 : 1, 0, 0);
+        linhaSobreposicao.BorderBrush = K.P.Linha;
         luz!.IsEnabled = e?.Luz.Disponivel != false;
         if (e is not null) luz.Ligada = e.Luz.Ligada;
 
