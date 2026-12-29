@@ -91,7 +91,7 @@ sealed class AdicionarJogo
 
     static async Task PorIcone(Image imagem, string arquivo)
     {
-        try { imagem.Source = await Task.Run(() => IconeArquivo.Ler(arquivo)); }
+        try { imagem.Source = await IconeArquivo.Ler(arquivo); }
         catch (Exception e) { RegistroJanela.Erro("Ícone de " + arquivo, e); }
     }
 

@@ -26,7 +26,28 @@ static class IconeArquivo
 
     const uint Icone = 0x00000100;
 
-    public static BitmapSource? Ler(string arquivo)
+    static readonly SemaphoreSlim vez = new(1);
+
+    // O Windows só garante o ícone em linha de execução STA; as do pool são MTA, e pedidos juntos voltam vazios.
+    public static async Task<BitmapSource?> Ler(string arquivo)
+    {
+        await vez.WaitAsync();
+        try
+        {
+            var fim = new TaskCompletionSource<BitmapSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var leitura = new Thread(() =>
+            {
+                try { fim.SetResult(Abrir(arquivo)); }
+                catch (Exception e) { fim.SetException(e); }
+            }) { IsBackground = true };
+            leitura.SetApartmentState(ApartmentState.STA);
+            leitura.Start();
+            return await fim.Task;
+        }
+        finally { vez.Release(); }
+    }
+
+    static BitmapSource? Abrir(string arquivo)
     {
         if (!File.Exists(arquivo)) return null;
         if (SHGetFileInfoW(arquivo, 0, out var info, (uint)Marshal.SizeOf<Info>(), Icone) == IntPtr.Zero || info.Alca == IntPtr.Zero) return null;

@@ -76,6 +76,7 @@ abstract class Tela
     };
     protected static Paleta P => K.P;
     protected abstract string Id { get; }
+    protected virtual bool RolagemPropria => false;
     readonly List<Action> aoConfig = new();
     bool montada;
 
@@ -99,15 +100,18 @@ abstract class Tela
     {
         if (montada) return;
         var conteudo = Montar();
-        var rolagem = new ScrollViewer
-        {
-            Content = conteudo, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Focusable = false,
-        };
+        montada = true;
+        if (RolagemPropria) { Raiz = conteudo; return; }
+        var rolagem = Rolagem(conteudo);
         rolagem.SizeChanged += (_, _) => conteudo.MinHeight = Math.Max(0, rolagem.ViewportHeight - conteudo.Margin.Top - conteudo.Margin.Bottom);
         Raiz = rolagem;
-        montada = true;
     }
+
+    protected static ScrollViewer Rolagem(UIElement conteudo) => new()
+    {
+        Content = conteudo, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        Focusable = false,
+    };
 
     protected abstract FrameworkElement Montar();
     public virtual void Estado(Estado e) { }

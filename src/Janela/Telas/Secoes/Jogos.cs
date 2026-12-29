@@ -11,8 +11,11 @@ namespace SetupHub.Janela.Telas.Secoes;
 sealed class Jogos : Tela
 {
     protected override string Id => "jogos";
+    protected override bool RolagemPropria => true;
     string? exe;
     StackPanel lista = null!;
+    readonly ContentControl todos = new() { Focusable = false };
+    ScrollViewer ajustes = null!;
     readonly Dictionary<string, ImageSource?> icones = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> iconesEmLeitura = new(StringComparer.OrdinalIgnoreCase);
     bool pinturaIconesPendente;
@@ -60,9 +63,12 @@ sealed class Jogos : Tela
         windowsLido = AcoesJogos.WindowsAgora();
         Cabecalho("Jogos", () => "perfil aplicado ao abrir o jogo e desfeito ao fechar");
         var direita = K.Col(12, MontarAbrir(), MontarMeio());
-        var corpo = K.Grade("240 *", 12, MontarLista(), direita);
-        var raiz = K.Col(12, corpo);
-        raiz.Margin = new Thickness(20, 12, 20, 20);
+        direita.Margin = new Thickness(0, 12, 20, 20);
+        ajustes = Rolagem(direita);
+        var jogos = MontarLista();
+        jogos.Margin = new Thickness(0, 12, 0, 20);
+        var raiz = K.Grade("240 *", 12, jogos, ajustes);
+        raiz.Margin = new Thickness(20, 0, 0, 0);
         return raiz;
     }
 
@@ -73,8 +79,21 @@ sealed class Jogos : Tela
         var txt = K.T("Adicionar jogo", 14, P.Secundario); txt.HorizontalAlignment = HorizontalAlignment.Center; txt.VerticalAlignment = VerticalAlignment.Center;
         var adicionar = new Botao { Height = P.E(40), Child = new Grid { Children = { traco, txt } }, Margin = new Thickness(0, 4, 0, 0), CornerRadius = new CornerRadius(P.RaioBotao) };
         adicionar.FundoNormal = Brushes.Transparent; adicionar.Background = Brushes.Transparent; adicionar.FundoSobre = P.Poco;
-        adicionar.Clique += (_, _) => App.Janela?.Sobrepor(new AdicionarJogo(novo => { exe = novo; Atualizar(); }, () => App.Janela?.Sobrepor(null)).Raiz);
-        return K.Cartao(K.Col(4, lista, adicionar), new Thickness(8));
+        adicionar.Clique += (_, _) => App.Janela?.Sobrepor(new AdicionarJogo(Escolher, () => App.Janela?.Sobrepor(null)).Raiz);
+        var rolagem = Rolagem(lista);
+        var corpo = new Grid();
+        foreach (var altura in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto }) corpo.RowDefinitions.Add(new RowDefinition { Height = altura });
+        Grid.SetRow(rolagem, 1); Grid.SetRow(adicionar, 2);
+        corpo.Children.Add(todos); corpo.Children.Add(rolagem); corpo.Children.Add(adicionar);
+        return K.Cartao(corpo, new Thickness(8));
+    }
+
+    void Escolher(string? e)
+    {
+        exe = e;
+        Atualizar();
+        ajustes.ScrollToTop();
+        lista.Children.OfType<Botao>().FirstOrDefault(b => b.Tag as string == e)?.BringIntoView();
     }
 
     void PintarLista()
@@ -82,8 +101,8 @@ sealed class Jogos : Tela
         lista.Children.Clear();
         var c = Cfg;
         if (c is null) return;
-        var itens = c.Jogos.Lista.Select(j => ((string?)j.Executavel, j.Nome, Est?.Jogo == j.Nome ? "aberto agora" : j.Perfil is null ? "sem perfil" : "perfil " + j.Perfil)).ToList();
-        itens.Add((null, "Todos os jogos", "jogos sem perfil próprio"));
+        var itens = c.Jogos.Lista.Select(j => (Executavel: (string?)j.Executavel, j.Nome, Est?.Jogo == j.Nome ? "aberto agora" : j.Perfil is null ? "sem perfil" : "perfil " + j.Perfil)).ToList();
+        itens.Insert(0, (null, "Todos os jogos", "jogos sem perfil próprio"));
         foreach (var (e, nome, sub) in itens)
         {
             bool on = e == exe;
@@ -98,10 +117,10 @@ sealed class Jogos : Tela
             texto.Children.Add(tn); texto.Children.Add(ts);
             var icone = e is null ? null : Icone(e);
             UIElement conteudo = icone is null ? texto : K.Grade("* auto", P.E(10), texto, new Image { Source = icone, Width = P.E(28), Height = P.E(28), Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center });
-            var b = new Botao { Height = P.E(54), CornerRadius = new CornerRadius(P.RaioBotao), Padding = new Thickness(12, 0, 12, 0), Child = conteudo, Margin = new Thickness(0, 0, 0, 4), ToolTip = nome };
+            var b = new Botao { Height = P.E(54), CornerRadius = new CornerRadius(P.RaioBotao), Padding = new Thickness(12, 0, 12, 0), Child = conteudo, Margin = new Thickness(0, 0, 0, 4), ToolTip = nome, Tag = e };
             b.Fundo(on ? P.Selecao : Brushes.Transparent); b.FundoSobre = on ? P.Selecao : P.Poco;
-            b.Clique += (_, _) => { exe = e; Atualizar(); };
-            lista.Children.Add(b);
+            b.Clique += (_, _) => Escolher(e);
+            if (e is null) todos.Content = b; else lista.Children.Add(b);
         }
     }
 
@@ -115,7 +134,7 @@ sealed class Jogos : Tela
     async Task LerIcone(string arquivo)
     {
         ImageSource? imagem = null;
-        try { imagem = await Task.Run(() => IconeArquivo.Ler(arquivo)); }
+        try { imagem = await IconeArquivo.Ler(arquivo); }
         catch { }
         icones[arquivo] = imagem;
         iconesEmLeitura.Remove(arquivo);
