@@ -37,6 +37,7 @@ sealed class Processador : Tela
     Border linhaPbo = null!;
     TextBlock aviso = null!, smtTxt = null!, x3dTxt = null!, parkTxt = null!;
     Botao aplicar = null!;
+    Grid rodape = null!;
     string? memoriaInfo;
 
     static readonly (string Campo, string Nome, string Unidade)[] Limites =
@@ -196,7 +197,7 @@ sealed class Processador : Tela
         aplicar.IsEnabled = false;
         var voltar = Botao.Contorno("Voltar ao padrão de fábrica", () => _ = Fazer("processador.padrao", null, "Processador restaurado ao padrão de fábrica."), 38);
         ((TextBlock)voltar.Child).Foreground = P.Texto;
-        var rodape = K.Grade("200 200 *", 10, aplicar, voltar, K.Nota("Ajuste novo só é reaplicado ao ligar o PC depois de confirmado estável."));
+        rodape = K.Grade("200 200 *", 10, aplicar, voltar, K.Nota("Ajuste novo só é reaplicado ao ligar o PC depois de confirmado estável."));
         return K.Col(12, cartoes, rodape);
     }
 
@@ -268,9 +269,10 @@ sealed class Processador : Tela
         }
         var fpbo = Fx?.Campos.GetValueOrDefault("processador.pboEscala");
         linhaPbo.Visibility = fpbo is { Disponivel: true } ? Visibility.Visible : Visibility.Collapsed;
-        cartaoLim.Visibility = campos.Any(c => c.linha.Visibility == Visibility.Visible) || linhaPbo.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
-        pbo.Ligada = rascunho.PboEscala ?? fpbo?.Atual == 1;
         var fco = Fx?.Campos.GetValueOrDefault("processador.coTodos");
+        cartaoLim.Visibility = campos.Any(c => c.linha.Visibility == Visibility.Visible) || linhaPbo.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        rodape.Visibility = cartaoLim.Visibility == Visibility.Visible || fco is not { Disponivel: false } || Json.Texto(c.Processador) != Json.Texto(new ConfigProcessador()) ? Visibility.Visible : Visibility.Collapsed;
+        pbo.Ligada = rascunho.PboEscala ?? fpbo?.Atual == 1;
         cartaoCo.Visibility = fco is { Disponivel: false } ? Visibility.Collapsed : Visibility.Visible;
         for (int i = 0; i < coCampos.Count; i++)
         {

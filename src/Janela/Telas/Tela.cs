@@ -14,6 +14,8 @@ abstract class Tela
     public Estado? EstadoPendente;
     protected Config? Cfg => App.Lig.Config;
     protected Faixas? Fx => App.Lig.Faixas;
+    protected bool SemLeitura(double? v) => v is null && Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia;
+
     protected double? ConsumoMaximoGpu => Fx?.Campos.GetValueOrDefault("placaDeVideo.consumoMaximo") is { Disponivel: true, Padrao: double w } && w > 0 ? w * (1 + LimiteEnergiaGpu / 100) : null;
     double LimiteEnergiaGpu => Cfg?.PlacaDeVideo.LimiteEnergia ?? Fx?.Campos.GetValueOrDefault("placaDeVideo.limiteEnergia")?.Atual ?? 0;
     protected double? LimiteTemperaturaCpu

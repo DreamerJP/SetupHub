@@ -42,6 +42,7 @@ sealed class Jogos : Tela
     CampoNum limiteDriver = null!;
     Chave sobreLigada = null!;
     readonly Dictionary<string, Chave> sobreItens = new();
+    Border linhaConsumo = null!;
     Grid previa = null!;
     TextBlock previaTexto = null!;
     readonly List<(string pos, Botao b)> cantos = new();
@@ -408,7 +409,9 @@ sealed class Jogos : Tela
             });
             sobreItens[leitura] = c;
             var g = K.Grade("* 40", 8, Rotulo(nome), c); g.VerticalAlignment = VerticalAlignment.Center;
-            itens.Add(Linha(g, 40));
+            var linhaLeitura = Linha(g, 40);
+            if (leitura == "gpu.consumo") linhaConsumo = linhaLeitura;
+            itens.Add(linhaLeitura);
         }
         var gradeItens = K.DuasColunas(itens, 18);
         var posicoes = new Grid { Width = 96, Height = 54 };
@@ -630,6 +633,7 @@ sealed class Jogos : Tela
     public override void Estado(Estado e)
     {
         Previa(e);
+        linhaConsumo.Visibility = SemLeitura(e.Gpu.ConsumoTotal ?? e.Gpu.Consumo) ? Visibility.Collapsed : Visibility.Visible;
         if (e.Jogo != jogoAberto) { jogoAberto = e.Jogo; PintarLista(); }
     }
 }

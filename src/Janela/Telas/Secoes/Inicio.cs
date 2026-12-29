@@ -14,6 +14,7 @@ sealed class Inicio : Tela
     Medidor mCpu = null!, mGpu = null!;
     TextBlock notaGpu = null!;
     Run tCpu = null!, tGpu = null!, cpuW = null!, cpuUso = null!, cpuPico = null!, gpuW = null!, vram = null!, gpuTemp = null!;
+    UIElement linhaGpuW = null!;
     TextBlock cpuLimite = null!, cpuWDe = null!, gpuWDe = null!, vramDe = null!, gpuClock = null!, gpuFanNota = null!, cpuNome = null!, gpuNome = null!, cpuPicoDe = null!;
     Barra bCpuW = null!, bCpuUso = null!, bGpuW = null!, bVram = null!;
     readonly List<(Border trilho, Border barra, TextBlock ghz)> nucleos = new();
@@ -161,7 +162,7 @@ sealed class Inicio : Tela
         var nucleo = new TextBlock(); gpuTemp = new Run("–") { FontFamily = P.Numero, FontSize = 23, FontWeight = FontWeights.SemiBold }; nucleo.Inlines.Add(gpuTemp);
         gpuClock = K.T(" °C", 12.5, P.Apagado);
         var direita = K.Col(13,
-            Linha("Consumo da placa", gpuWDe, bGpuW),
+            linhaGpuW = Linha("Consumo da placa", gpuWDe, bGpuW),
             Linha("Memória de vídeo", vramDe, bVram),
             Linha("Núcleo", K.Lin(0, nucleo, gpuClock), null));
         direita.VerticalAlignment = VerticalAlignment.Center;
@@ -353,6 +354,7 @@ sealed class Inicio : Tela
         mGpu.Valor(null, corG);
         var tbp = ConsumoMaximoGpu;
         var gw = e.Gpu.ConsumoTotal ?? e.Gpu.Consumo;
+        linhaGpuW.Visibility = SemLeitura(gw) ? Visibility.Collapsed : Visibility.Visible;
         gpuW.Text = K.N(gw); ((Run)gpuWDe.Inlines.LastInline).Text = tbp is double tw ? $" W de {tw:0}" : " W";
         bGpuW.Valor(Proporcao(gw, tbp));
         var vramTotal = VramTotalGpu(e.Gpu);
