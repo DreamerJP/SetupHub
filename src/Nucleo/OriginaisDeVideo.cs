@@ -36,15 +36,26 @@ public sealed class OriginaisDeVideo
     }
 
     // O original vai para o disco antes de o valor novo ir para a placa: uma queda entre os dois faria o valor novo passar por original.
-    public static List<string> AplicarComGarantia(string arquivo, string placa, IEnumerable<(string Chave, string Nome, string? Desejado, Func<string?> Ler, Func<string, int> Gravar)> ajustes)
+    public static List<string> AplicarComGarantia(string arquivo, string placa, IReadOnlyList<(string Chave, string Nome, string? Desejado, string? Neutro, Func<string?> Ler, Func<string, int> Gravar)> ajustes)
     {
         var falhas = new List<string>();
+        if (ajustes.Count == 0) return falhas;
         OriginaisDeVideo originais;
-        try { originais = File.Exists(arquivo) ? Json.DeTexto<OriginaisDeVideo>(File.ReadAllText(arquivo)) ?? new() : new(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        try
         {
-            var parados = ajustes.Select(a => a.Nome).ToList();
-            if (parados.Count > 0) falhas.Add($"{string.Join(", ", parados)}: os valores originais guardados não puderam ser lidos ({e.Message}), e nada foi gravado");
+            try { originais = File.Exists(arquivo) ? Json.DeTexto<OriginaisDeVideo>(File.ReadAllText(arquivo)) ?? new() : new(); }
+            catch (System.Text.Json.JsonException)
+            {
+                File.Delete(arquivo);
+                originais = new OriginaisDeVideo { Placa = placa };
+                foreach (var a in ajustes)
+                    if (a.Neutro is not null) originais.Guardar(a.Chave, a.Neutro);
+                    else falhas.Add($"{a.Nome}: o valor original guardado se perdeu, e o que está na placa agora passa a valer como original");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            falhas.Add($"{string.Join(", ", ajustes.Select(a => a.Nome))}: os valores originais guardados não puderam ser lidos ({e.Message}), e nada foi gravado");
             return falhas;
         }
         if (originais.Placa != placa) originais = new OriginaisDeVideo { Placa = placa };

@@ -132,14 +132,14 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
 
     List<string> AplicarComOriginal(ConfigPlacaDeVideo alvo)
     {
-        var ajustes = new List<(string, string, string?, Func<string?>, Func<string, int>)>();
-        void Um(bool aceita, string campo, string nome, int? pedido, Func<int?> ler, Func<int, int> gravar)
+        var ajustes = new List<(string, string, string?, string?, Func<string?>, Func<string, int>)>();
+        void Um(bool aceita, string campo, string nome, int? pedido, string? neutro, Func<int?> ler, Func<int, int> gravar)
         {
-            if (aceita) ajustes.Add((campo, nome, pedido is int p ? Texto(p) : null, () => ler() is int v ? Texto(v) : null, v => gravar(int.Parse(v, CultureInfo.InvariantCulture))));
+            if (aceita) ajustes.Add((campo, nome, pedido is int p ? Texto(p) : null, neutro, () => ler() is int v ? Texto(v) : null, v => gravar(int.Parse(v, CultureInfo.InvariantCulture))));
         }
-        Um(faixaNucleo is not null, "clockMax", "desvio do clock", alvo.ClockMax, () => LerDesvio(RelogioNucleo)?.Mhz, v => GravarDesvio(RelogioNucleo, v));
-        Um(faixaMemoria is not null, "clockMemoria", "desvio do clock da memória", alvo.ClockMemoria, () => LerDesvio(RelogioMemoria)?.Mhz, v => GravarDesvio(RelogioMemoria, v));
-        Um(faixaAlvo is not null, "temperaturaAlvo", "temperatura alvo", alvo.TemperaturaAlvo, Alvo, GravarAlvo);
+        Um(faixaNucleo is not null, "clockMax", "desvio do clock", alvo.ClockMax, "0", () => LerDesvio(RelogioNucleo)?.Mhz, v => GravarDesvio(RelogioNucleo, v));
+        Um(faixaMemoria is not null, "clockMemoria", "desvio do clock da memória", alvo.ClockMemoria, "0", () => LerDesvio(RelogioMemoria)?.Mhz, v => GravarDesvio(RelogioMemoria, v));
+        Um(faixaAlvo is not null, "temperaturaAlvo", "temperatura alvo", alvo.TemperaturaAlvo, null, Alvo, GravarAlvo);
         return OriginaisDeVideo.AplicarComGarantia(Caminhos.OriginaisDeVideoDoServico, Placa, ajustes);
     }
 
