@@ -163,19 +163,14 @@ static class AcoesJogos
         return true;
     }
 
-    // O jogo aberto é reconhecido pelo nome do arquivo.
-    public static bool NaLista(string exe) =>
-        App.Lig.Config?.Jogos.Lista.Any(j => string.Equals(Path.GetFileName(j.Executavel), Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase)) == true;
+    public static bool NaLista(string exe) => App.Lig.Config is { } c && ListaDeJogos.DoArquivo(c, exe) is not null;
 
     public static async Task<string?> EscolherArquivo()
     {
         var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Escolha o programa do jogo" };
         if (d.ShowDialog() != true) return null;
         var exe = d.FileName;
-        string nome;
-        try { var info = FileVersionInfo.GetVersionInfo(exe); nome = string.IsNullOrWhiteSpace(info.ProductName) ? Path.GetFileNameWithoutExtension(exe) : info.ProductName.Trim(); }
-        catch { nome = Path.GetFileNameWithoutExtension(exe); }
-        return await Adicionar(exe, nome) ? exe : null;
+        return await Adicionar(exe, ListaDeJogos.NomeDoArquivo(exe)) ? exe : null;
     }
 
     public static async Task<bool> Adicionar(string exe, string nome)
@@ -187,18 +182,14 @@ static class AcoesJogos
             App.Janela?.Aviso($"{nome} já está na lista.");
             return true;
         }
-        var n = Json.Copia(c);
-        n.Jogos.Lista.Add(new PerfilJogo { Nome = nome, Executavel = exe, Perfil = n.Perfis.Any(p => p.Nome == "Desempenho") ? "Desempenho" : null });
-        return await Enviar(n, $"{nome} adicionado. O perfil é aplicado ao abrir o jogo.");
+        return await Enviar(ListaDeJogos.ComJogo(c, exe, nome), $"{nome} adicionado. O perfil é aplicado ao abrir o jogo.");
     }
 
     public static Task<bool> Remover(string exe)
     {
         var c = App.Lig.Config;
         if (c is null) return Task.FromResult(false);
-        var n = Json.Copia(c);
-        n.Jogos.Lista.RemoveAll(j => j.Executavel == exe);
-        return Enviar(n, "Jogo removido da lista.");
+        return Enviar(ListaDeJogos.SemJogo(c, exe), "Jogo removido da lista.");
     }
 
     public static ConfigWindows WindowsAgora() => WindowsUsuario.Ler();

@@ -68,6 +68,7 @@ public sealed class ErroRegistrado
 [JsonSerializable(typeof(EventoTexto))]
 [JsonSerializable(typeof(ResultadoAplicar))]
 [JsonSerializable(typeof(ResultadoAssistente))]
+[JsonSerializable(typeof(List<JogoNoDisco>))]
 [JsonSerializable(typeof(LeituraGpu))]
 [JsonSerializable(typeof(Ajustes3D))]
 [JsonSerializable(typeof(ConfigPlacaDeVideo))]

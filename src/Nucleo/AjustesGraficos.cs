@@ -99,6 +99,13 @@ public static class AjustesGraficos
         return Json.DeTexto<Ajustes3D>(r.ToJsonString())!;
     }
 
+    // Só os campos em que o jogo aberto difere do que vale nos demais.
+    public static List<(string Campo, string Valor)> Diferencas(Ajustes3D geral, Ajustes3D comJogo)
+    {
+        var g = Valores(geral);
+        return Valores(comJogo).Where(x => g.GetValueOrDefault(x.Key) != x.Value).Select(x => (x.Key, x.Value)).ToList();
+    }
+
     public static Dictionary<string, bool> Acompanham(string campo, bool ligar, Func<string, bool> emUso)
     {
         var r = new Dictionary<string, bool>();

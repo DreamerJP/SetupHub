@@ -119,6 +119,13 @@ sealed partial class Motor
                 const string graficos = "jogos.global.";
                 if (caminho.StartsWith(graficos, StringComparison.OrdinalIgnoreCase) && AjustesGraficos.ValeQuando(novo.Jogos.Global, caminho[graficos.Length..], faixas) is string quando)
                     rd.Avisos.Add($"Guardado, mas só passa a valer quando {quando}.");
+                foreach (var j in novo.Jogos.Lista.Where(_ => caminho.StartsWith("jogos.lista[", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var antigo = atual.Jogos.Lista.FirstOrDefault(x => x.Executavel == j.Executavel);
+                    var efetivos = AjustesGraficos.ComJogoAberto(novo, j, () => OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, faixas.Pecas.PlacaDeVideo.Modelo ?? ""));
+                    foreach (var (campo, _) in AjustesGraficos.Diferencas(antigo?.Graficos ?? new(), j.Graficos ?? new()))
+                        if (AjustesGraficos.ValeQuando(efetivos, campo, faixas) is string depois) rd.Avisos.Add($"Guardado, mas com o jogo aberto só passa a valer quando {depois}.");
+                }
                 return Ok(rd);
             }
             case "config.gravar":

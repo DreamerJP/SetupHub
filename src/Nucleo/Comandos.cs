@@ -12,6 +12,7 @@ public static class Comandos
     {
         C("Leitura", "ler <área>", "leituras e ajustes de uma área"),
         C("Leitura", "ler config [caminho]", "configuração inteira ou um campo"),
+        C("Leitura", "ler jogos <nome>", "o que vale com esse jogo aberto"),
         C("Leitura", "ler faixas [área]", "faixa, padrão e atual de cada campo"),
         C("Leitura", "ler sistema", "placa, BIOS, memória e Windows"),
         C("Leitura", "ler bios [busca]", "opções da BIOS, só leitura"),
@@ -37,6 +38,9 @@ public static class Comandos
         C("Perfis", "perfil salvar <nome>", "guarda os ajustes atuais"),
         C("Perfis", "perfil excluir | duplicar | restaurar <nome>"),
         C("Perfis", "perfil renomear <nome> <novo>"),
+        C("Jogos", "jogo procurar", "jogos instalados nos discos"),
+        C("Jogos", "jogo adicionar <nome ou .exe>", "entra na lista, no Desempenho"),
+        C("Jogos", "jogo remover <nome>", "sai só da lista"),
         C("Processador e placa de vídeo", "processador padrao", "valores de fábrica"),
         C("Processador e placa de vídeo", "processador assistente [opções]", "Curve Optimizer por núcleo"),
         C("Processador e placa de vídeo", "placa padrao", "valores de fábrica"),

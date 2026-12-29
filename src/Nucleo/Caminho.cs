@@ -9,6 +9,13 @@ public static class Caminho
 {
     public static Config Definir(Config c, string caminho, string valor)
     {
+        var r = Trocar(c, caminho, valor);
+        foreach (var j in r.Jogos.Lista) if (j.Graficos is { } g && AjustesGraficos.Valores(g).Count == 0) j.Graficos = null;
+        return r;
+    }
+
+    static Config Trocar(Config c, string caminho, string valor)
+    {
         var raiz = JsonNode.Parse(Json.Texto(c, true))!;
         var (pai, chave, indice) = Navegar(raiz, caminho, criar: true);
         JsonNode? atual = indice >= 0 ? pai.AsArray()[indice] : pai.AsObject()[chave!];
@@ -82,6 +89,11 @@ public static class Caminho
                 if (prox is null)
                 {
                     if (!criar) throw new ErroSetupHub($"\"{nome}\" está vazio.");
+                    if (i == 2 && chave == "graficos" && caminho.StartsWith("jogos.lista[", StringComparison.OrdinalIgnoreCase))
+                    {
+                        obj[chave] = atual = JsonNode.Parse(Json.Texto(new Ajustes3D(), true))!;
+                        continue;
+                    }
                     throw new ErroSetupHub($"\"{nome}\" está vazio; defina o grupo inteiro em JSON primeiro.");
                 }
                 atual = prox;

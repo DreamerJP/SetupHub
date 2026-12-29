@@ -215,6 +215,7 @@ public sealed class Interprete
                 var d = await Pedir("tela.resolucao", Args(("acao", acao), ("largura", largura), ("altura", altura), ("hz", hz), ("tela", a.Count > 4 ? string.Join(' ', a.Skip(4)) : null)));
                 return Saida(d, () => o.WriteLine(Json.Ler<string>(d)));
             }
+            case "jogo": return await Jogo(a);
             case "limpar":
             {
                 var d = await Pedir("jogos.limparCache");
@@ -258,6 +259,68 @@ public sealed class Interprete
         }
         throw new ErroSetupHub($"Comando \"{a[0]}\" não existe. Veja: setuphub ajuda");
     }
+
+    async Task<int> Jogo(List<string> a)
+    {
+        const string uso = "Uso: setuphub jogo procurar | adicionar <nome ou arquivo.exe> | remover <nome>";
+        var acao = a.Count > 1 ? a[1].ToLowerInvariant() : "";
+        var alvo = string.Join(' ', a.Skip(2)).Trim();
+        if (acao is not ("procurar" or "adicionar" or "remover") || acao != "procurar" && alvo.Length == 0) throw new ErroSetupHub(uso);
+        var c = Ler<Config>(await Pedir("config"));
+        async Task<int> Gravar(Config n, string feito)
+        {
+            var d = await Pedir("config.gravar", Args(("config", Json.Elemento(n)), ("origem", "comando jogo " + acao)));
+            return Saida(d, () => { o.WriteLine(feito); if (Json.Ler<ResultadoAplicar>(d) is { Falhas.Count: > 0 }) Resultado(d); });
+        }
+        if (acao == "remover")
+        {
+            var j = ListaDeJogos.Achar(c.Jogos.Lista, x => x.Nome, alvo, "na lista");
+            return await Gravar(ListaDeJogos.SemJogo(c, j.Executavel), $"{j.Nome} removido da lista.");
+        }
+        JogoNoDisco novo;
+        if (alvo.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            var exe = Path.GetFullPath(alvo);
+            if (!File.Exists(exe)) throw new ErroSetupHub($"Arquivo não encontrado: {exe}");
+            novo = new(ListaDeJogos.NomeDoArquivo(exe), exe);
+        }
+        else
+        {
+            var achados = await Task.Run(() => BuscaDeJogos.Procurar());
+            if (acao == "procurar")
+                return Saida(Json.Elemento(achados), () =>
+                {
+                    foreach (var x in achados) o.WriteLine($"{(ListaDeJogos.DoArquivo(c, x.Executavel) is null ? " " : "*")} {x.Nome}: {x.Executavel}");
+                    o.WriteLine(achados.Count == 0 ? "Nenhum jogo reconhecido neste PC." : "\"*\" marca os que já estão na lista.");
+                });
+            novo = ListaDeJogos.Achar(achados, x => x.Nome, alvo, "entre os jogos encontrados; use o caminho do arquivo .exe");
+        }
+        if (ListaDeJogos.DoArquivo(c, novo.Executavel) is { } ja) throw new ErroSetupHub($"{ja.Nome} já está na lista.");
+        return await Gravar(ListaDeJogos.ComJogo(c, novo.Executavel, novo.Nome), $"{novo.Nome} adicionado. O perfil é aplicado ao abrir o jogo.");
+    }
+
+    async Task<int> UmJogo(string busca)
+    {
+        var c = Ler<Config>(await Pedir("config"));
+        var j = ListaDeJogos.Achar(c.Jogos.Lista, x => x.Nome, busca, "na lista");
+        var g = ComJogoAberto(c, j, Ler<Faixas>(await Pedir("faixas")));
+        return Saida(Json.Elemento(g), () =>
+        {
+            o.WriteLine($"{j.Nome}: {j.Executavel}");
+            o.WriteLine($"  {"perfil",-20} {j.Perfil ?? "não muda"}");
+            o.WriteLine($"  {"ventoinhas",-20} {j.Ventoinhas ?? "do perfil"}");
+            o.WriteLine($"  {"luz",-20} {j.Luz ?? "não muda"}{(j.Cor is null ? "" : " " + j.Cor)}");
+            o.WriteLine($"  {"limiteQuadros",-20} {(j.LimiteQuadros is int l ? $"{l} fps" : c.Jogos.LimiteQuadros is int geral ? $"{geral} fps, o de todos os jogos" : "sem limite")}");
+            o.WriteLine("Ajustes gráficos com o jogo aberto");
+            var proprios = AjustesGraficos.Valores(j.Graficos ?? new());
+            var valem = AjustesGraficos.Valores(g);
+            if (valem.Count == 0) o.WriteLine("  nenhum: valem os do driver");
+            foreach (var (k, v) in valem) o.WriteLine($"  {k,-20} {v}{(proprios.ContainsKey(k) ? "  (deste jogo)" : "")}");
+        });
+    }
+
+    static Ajustes3D ComJogoAberto(Config c, PerfilJogo j, Faixas f) =>
+        AjustesGraficos.ComJogoAberto(c, j, () => OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, f.Pecas.PlacaDeVideo.Modelo ?? ""));
 
     async Task<int> Luz(List<string> a)
     {
@@ -413,7 +476,10 @@ public sealed class Interprete
             }
             case "jogos":
             {
+                if (a.Count > 1) return await UmJogo(string.Join(' ', a.Skip(1)));
                 var c = await Pedir("config", Args(("caminho", "jogos")));
+                var cfg = json ? null : Ler<Config>(await Pedir("config"));
+                var fx = json ? null : Ler<Faixas>(await Pedir("faixas"));
                 return Saida(c, () =>
                 {
                     var j = JsonDocument.Parse(Ler<string>(c)).RootElement;
@@ -434,6 +500,8 @@ public sealed class Interprete
                     {
                         o.WriteLine($"  {Texto(jogo, "nome")}: {Texto(jogo, "executavel")}");
                         foreach (var (k, v) in Preenchidos(jogo).Where(x => x.Campo is not ("nome" or "executavel"))) o.WriteLine($"    {k,-18} {v}");
+                        if (cfg!.Jogos.Lista.FirstOrDefault(x => x.Executavel == Texto(jogo, "executavel")) is { } pj && AjustesGraficos.Diferencas(cfg.Jogos.Global, ComJogoAberto(cfg, pj, fx!)) is { Count: > 0 } dif)
+                            o.WriteLine($"    {"ao abrir, muda",-18} {string.Join(", ", dif.Select(x => $"{x.Campo} {x.Valor}"))}");
                     }
                 });
             }
