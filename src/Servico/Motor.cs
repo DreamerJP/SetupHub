@@ -452,9 +452,12 @@ sealed partial class Motor
 
     void GravarConfig(Config c)
     {
-        var texto = Json.Texto(c, true);
-        ultimoTextoConfig = texto;
-        ArquivoInteiro.Gravar(Caminhos.Config, texto);
+        lock (trava)
+        {
+            var texto = Json.Texto(c, true);
+            ultimoTextoConfig = texto;
+            ArquivoInteiro.Gravar(Caminhos.Config, texto);
+        }
     }
 
     // Arquivo inválido é recusado sem mudar nada.
@@ -478,8 +481,12 @@ sealed partial class Motor
     async Task Recarregar()
     {
         string texto;
-        try { texto = await File.ReadAllTextAsync(Caminhos.Config); } catch { return; }
-        if (texto == ultimoTextoConfig) return;
+        // Ler no meio de uma gravação do próprio serviço faria a versão anterior passar por alteração de fora.
+        lock (trava)
+        {
+            try { texto = File.ReadAllText(Caminhos.Config); } catch { return; }
+            if (texto == ultimoTextoConfig) return;
+        }
         try
         {
             var novo = Json.DeTexto<Config>(texto) ?? throw new ErroSetupHub("arquivo vazio");
@@ -518,8 +525,11 @@ sealed partial class Motor
             Registro.Aviso($"Recusado ({origem}): " + string.Join(" | ", erros));
             throw new ErroSetupHub(string.Join("\n", erros));
         }
-        lock (trava) config = novo;
-        if (gravar) GravarConfig(novo);
+        lock (trava)
+        {
+            config = novo;
+            if (gravar) GravarConfig(novo);
+        }
         var r = await AplicarAreas(novo, anterior, inicioServico: false, regravarPlacaDeVideo);
         _ = Evento("config", null);
         return r;
