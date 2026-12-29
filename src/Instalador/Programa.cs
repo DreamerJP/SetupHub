@@ -325,7 +325,7 @@ sealed class Assistente : Window
     {
         var p = new StackPanel();
         p.Children.Add(T($"{Produto.Nome} {Produto.Versao} instalado", 20, Cor.Texto, FontWeights.SemiBold));
-        var t = T("Serviço ativo. Você pode abrir o painel agora ou mais tarde pelo menu Iniciar.", 14, Cor.Secundario);
+        var t = T("Serviço ativo. O painel também está disponível no menu Iniciar.", 14, Cor.Secundario);
         t.Margin = new Thickness(0, 6, 0, 14);
         p.Children.Add(t);
         var abrir = CaixaSelecao($"Abrir o {Produto.Nome} ao concluir");

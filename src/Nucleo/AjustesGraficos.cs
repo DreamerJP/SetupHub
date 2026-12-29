@@ -198,7 +198,7 @@ public static class AjustesGraficos
     {
         var v = Valores(a);
         bool Ligado(string c) => v.GetValueOrDefault(c) == "true";
-        var e = Excludentes.Where(x => x.Sempre && Ligado(x.A) && Ligado(x.B)).Select(x => $"{Recurso(x.A).Nome} e {Recurso(x.B).Nome} não funcionam juntos: deixe só um ligado.").ToList();
+        var e = Excludentes.Where(x => x.Sempre && Ligado(x.A) && Ligado(x.B)).Select(x => $"{Recurso(x.A).Nome} e {Recurso(x.B).Nome} não funcionam juntos: apenas um pode ficar ligado.").ToList();
         if (Ligado(Dependente.Recurso) && v.GetValueOrDefault(Dependente.Precisa) == "false") e.Add("a nitidez na área de trabalho precisa da nitidez de imagem ligada.");
         return e;
     }
@@ -266,7 +266,7 @@ public static class AjustesGraficos
             if (!quer.ContainsKey(r.Campo) && antes[r.Campo] is { } a && agora is not null && agora != a && !comOriginal.Contains(r.Campo)) originais.Guardar(Chave(r.Campo), a);
             if (!r.Ligavel || !Quer(r.Campo) || agora is null or "true" || falhas.Any(f => f.StartsWith(r.Nome + " (", StringComparison.Ordinal))) continue;
             var causa = Contra(r.Campo).FirstOrDefault(Quer);
-            falhas.Add(causa is null ? $"{r.Nome} (o driver não manteve ligado)" : $"{r.Nome} (nesta placa não funciona junto com {Recurso(causa).Nome}: deixe só um ligado)");
+            falhas.Add(causa is null ? $"{r.Nome} (o driver não manteve ligado)" : $"{r.Nome} (nesta placa não funciona junto com {Recurso(causa).Nome}: apenas um pode ficar ligado)");
         }
         return falhas;
     }

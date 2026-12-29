@@ -60,7 +60,7 @@ sealed partial class Motor
             jogoAtual = jogo;
         }
         try { if (decisao is not null) await AplicarPerfil(decisao.Perfil, decisao.Motivo, decisao.AreasDeAntes); }
-        catch (Exception e) { Avisar($"O perfil {decisao!.Perfil} não entrou ({decisao.Motivo}): {e.Message}"); }
+        catch (Exception e) { Avisar($"Perfil {decisao!.Perfil} não aplicado ({decisao.Motivo}): {e.Message}"); }
         if (!outroJogo) return;
         try { await AjustesDoJogo(anterior, jogo); }
         catch (Exception e) { Registro.Erro("Troca de jogo", e); }

@@ -359,7 +359,7 @@ public static partial class Validacao
                 ? $"aceito só {string.Join(", ", Enumerable.Range(0, (int)passos + 1).Select(i => Numero(x.Min + i * x.Passo)))}." : $"tem que andar de {Numero(x.Passo)} em {Numero(x.Passo)}."));
     }
 
-    public static string SmtGravado(double aoReiniciar) => $"a BIOS já está com ele {(aoReiniciar == 1 ? "ligado" : "desligado")} para o próximo reinício, e o kit da AMD só aceita outra mudança depois de reiniciar.";
+    public static string SmtGravado(double aoReiniciar) => $"{(aoReiniciar == 1 ? "ativação" : "desativação")} já gravada na BIOS, com efeito no próximo reinício. Nova alteração disponível somente após reiniciar o PC.";
 
     static void Opcao(Faixas f, string chave, object? valor, string nome, string pre, List<string> e)
     {
@@ -403,7 +403,7 @@ public static partial class Validacao
         if (g.Modo is null) return;
         if (g.Modo != "eficiencia") e.Add(pre + $"Modo da placa de vídeo \"{g.Modo}\" não existe (eficiencia, ou vazio para nenhum).");
         else Opcao(f, "placaDeVideo.modo", g.Modo, "Modo de eficiência", pre, e);
-        if (Json.Texto(g) != Json.Texto(new ConfigPlacaDeVideo { Modo = g.Modo })) e.Add(pre + "O modo de eficiência define sozinho os limites da placa de vídeo: deixe os outros ajustes dela vazios ou desligue o modo.");
+        if (Json.Texto(g) != Json.Texto(new ConfigPlacaDeVideo { Modo = g.Modo })) e.Add(pre + "O modo de eficiência define os limites da placa de vídeo e não aceita outros ajustes dela ao mesmo tempo.");
     }
 
     static void Graficos(Ajustes3D a, Faixas f, List<string> e, string onde)

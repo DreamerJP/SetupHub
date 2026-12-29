@@ -155,7 +155,7 @@ sealed partial class Motor
         if (queda && maquina.Suspenso)
         {
             maquina.PendenteDesde = Formato.Agora;
-            Registro.Info("O PC ligou do zero depois de ficar suspenso ou desligado com a inicialização rápida do Windows.");
+            Registro.Info("Partida completa do PC após suspensão ou desligamento com a inicialização rápida do Windows.");
             return;
         }
         if (!queda) { AjustesConfirmados.ConfirmarPendentes(maquina, config.PerfilAtivo); return; }
@@ -170,7 +170,7 @@ sealed partial class Motor
         if (!processador && !gpu) return;
         GravarConfig(config);
         foreach (var peca in new[] { processador ? "do processador" : null, gpu ? "da placa de vídeo" : null }.OfType<string>())
-            Avisar($"O PC desligou de forma inesperada logo depois de um ajuste {peca}: ele voltou ao último valor confirmado, também no perfil {config.PerfilAtivo}.");
+            Avisar($"Desligamento inesperado após um ajuste {peca}. Último valor confirmado restaurado, também no perfil {config.PerfilAtivo}.");
     }
 
     void Confirmar()
@@ -260,12 +260,12 @@ sealed partial class Motor
         "ícone da bandeja" => "pelo ícone da bandeja",
         "atalho de teclado" => "pelo atalho de teclado",
         "comando" or "linha de comando" => "pela linha de comando",
-        "programa aberto" => "porque um programa abriu",
-        "programa fechado" => "porque o programa fechou",
-        "jogo fechado" => "porque o jogo fechou",
-        "PC parado" => "porque o PC ficou parado",
-        "PC em uso de novo" => "porque o PC voltou a ser usado",
-        _ when o.StartsWith("jogo ") => "porque o " + o.Replace(" aberto", " abriu"),
+        "programa aberto" => "por abertura de programa",
+        "programa fechado" => "por fechamento do programa",
+        "jogo fechado" => "por fechamento do jogo",
+        "PC parado" => "por inatividade do PC",
+        "PC em uso de novo" => "por retomada do uso do PC",
+        _ when o.StartsWith("jogo ") => "por abertura do " + o.Replace(" aberto", ""),
         _ when o.StartsWith("horário") || o.StartsWith("fim do horário") => "pelo " + o,
         _ => o,
     };

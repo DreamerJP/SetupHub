@@ -660,7 +660,7 @@ static class Instalador
             k?.SetValue("PreshutdownTimeout", 20000, RegistryValueKind.DWord);
         // A conta do usuário inicia, para e consulta o serviço sem administrador.
         Rodar("sc.exe", $"sdset {ServicoWindows.Nome} D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPDTLOCRRC;;;{sid})");
-        Log("Serviço registrado: inicia com o Windows, reinicia sozinho se cair.");
+        Log("Serviço registrado: inicia com o Windows, reinício automático em caso de falha.");
     }
 
     static void Caminho(bool incluir)

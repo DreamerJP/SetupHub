@@ -347,7 +347,7 @@ sealed class Processador : Tela
         if (s is null) return;
         memoriaInfo = s.MemoriaPerfil;
         memoria.Text = PerfilMemoria.Atual(s)?.ToString("N0", K.Br) ?? "–";
-        ((Run)memoriaDe.Inlines.LastInline).Text = " MT/s" + (PerfilMemoria.Escolhido(s) is not { } p ? "" : PerfilMemoria.Valendo(s) ? $", {p.nome}" : $", fora do {p.nome}");
+        ((Run)memoriaDe.Inlines.LastInline).Text = " MT/s" + (PerfilMemoria.Escolhido(s) is not { } p ? "" : PerfilMemoria.Valendo(s) ? $", {p.nome}" : $", {p.nome} inativo");
     }
 
     public override void Estado(Estado e)

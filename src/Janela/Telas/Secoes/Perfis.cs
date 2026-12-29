@@ -176,7 +176,7 @@ sealed class Perfis : Tela
         var l = AcoesJogos.Chaves.Where(x => AcoesJogos.Chave(a, x.Chave) == true).Select(x => x.Nome).ToList();
         if (a.AmpliacaoVideo == true) l.Add("Ampliação de vídeos");
         var limite = AjustesGraficos.Limite(a) is int quadros ? $"até {quadros} quadros por segundo" : null;
-        return l.Count == 0 ? limite is null ? "Nada ligado" : "A" + limite[1..] : string.Join(", ", l) + (l.Count == 1 ? " ligado" : " ligados") + (limite is null ? "" : ", " + limite);
+        return l.Count == 0 ? limite is null ? "Nenhum recurso ligado" : "A" + limite[1..] : string.Join(", ", l) + (l.Count == 1 ? " ligado" : " ligados") + (limite is null ? "" : ", " + limite);
     }
 
     Border MontarQuando()

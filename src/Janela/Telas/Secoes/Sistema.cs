@@ -163,7 +163,7 @@ sealed class Sistema : Tela
         if (nova is null)
         {
             if (falhaBios is null) return;
-            biosNova.Text = "não deu para procurar: " + falhaBios;
+            biosNova.Text = "busca não concluída: " + falhaBios;
             biosNova.Foreground = P.Morno;
             biosNova.FontWeight = FontWeights.Normal;
             return;
@@ -193,7 +193,7 @@ sealed class Sistema : Tela
         Linha("Módulos", info.MemoriaModulos);
         var velocidade = PerfilMemoria.Atual(info) is int mts ? mts.ToString("N0", K.Br) + " MT/s" : "";
         if (velocidade.Length > 0 && PerfilMemoria.Escolhido(info) is { } p)
-            velocidade += PerfilMemoria.Valendo(info) ? $" pelo perfil {p.nome}" : $", abaixo dos {p.mts.ToString("N0", K.Br)} do perfil {p.nome}";
+            velocidade += PerfilMemoria.Valendo(info) ? $" pelo perfil {p.nome}" : $", perfil {p.nome} de {p.mts.ToString("N0", K.Br)} inativo";
         Linha("Velocidade", velocidade);
         Linha("Latência", string.Join(", ", info.MemoriaTempos));
         if (memoria.Children.Count == 0) memoria.Children.Add(K.Nota("Memória ainda não lida."));
@@ -298,7 +298,7 @@ sealed class Sistema : Tela
         var versao = K.Grade("auto auto", 12, K.T(Produto.Versao, 14, P.Secundario), procurarVersao);
         return K.Cartao(K.Col(8, K.Titulo(Produto.Nome),
             Linha(Rotulo("Serviço em segundo plano", "controle de ventoinhas e luz com a janela fechada"), servico),
-            Linha(Rotulo("Versão do SetupHub", "procura sozinho uma vez por dia"), versao),
+            Linha(Rotulo("Versão do SetupHub", "busca automática diária"), versao),
             Linha(K.T("Ventoinhas"), driver),
             linhaProgramaLuz,
             Linha(Rotulo("Abrir com o Windows", "inicia minimizado na bandeja"), comWindows),

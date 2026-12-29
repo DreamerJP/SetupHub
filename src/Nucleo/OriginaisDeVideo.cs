@@ -83,7 +83,7 @@ public sealed class OriginaisDeVideo
         3 => "o driver recusou a mudança",
         4 => "o driver não aceita este valor",
         12 => "a placa não aceita este ajuste",
-        13 or 15 => "a placa está ocupada, tente de novo",
+        13 or 15 => "a placa de vídeo está ocupada no momento",
         _ => $"o driver respondeu com o código {r}",
     };
 

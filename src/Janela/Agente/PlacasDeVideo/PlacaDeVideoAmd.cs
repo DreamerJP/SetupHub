@@ -699,7 +699,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
         if (pedido3D?.Rsr != true || pedidoTelas?.Lista.Any(t => t.EscalaInteira == true) != true) return;
         var ligadas = TelasComEscalaInteira();
         if (Ler("rsr") == "false" || pedidoTelas.Lista.Any(t => t.EscalaInteira == true && !ligadas.Contains(t.Id)))
-            falhas.Add("escala inteira e Radeon Super Resolution não funcionam juntos nesta placa: deixe só um ligado");
+            falhas.Add("escala inteira e Radeon Super Resolution não funcionam juntos nesta placa: apenas um pode ficar ligado");
     }
 
     public bool LimparCache()

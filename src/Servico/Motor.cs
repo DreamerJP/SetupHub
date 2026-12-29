@@ -433,7 +433,7 @@ sealed partial class Motor
                 {
                     config = c; ultimoTextoConfig = texto;
                     if (antiga || completou) GravarConfig(c);
-                    if (completou) Registro.Info("Ventoinhas com controle novo entraram na configuração, mandadas pela BIOS até serem ajustadas.");
+                    if (completou) Registro.Info("Novas ventoinhas com controle incluídas na configuração, sob controle da BIOS até o primeiro ajuste.");
                     return;
                 }
                 avisoConfig = "O arquivo de configuração tinha erros e não foi usado: " + string.Join(" ", erros.Take(3));

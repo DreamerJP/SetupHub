@@ -682,7 +682,7 @@ public sealed class Interprete
             case "planos":
             {
                 var c = Ler<Config>(await Pedir("config"));
-                foreach (var p in c.Luz.Planos) o.WriteLine($"{(p.Nome == c.Luz.Plano ? "*" : " ")} {p.Nome,-18} {p.Efeito.Tipo} {string.Join(" ", p.Efeito.Cores)}{(p.Pronto ? "" : " (seu)")}");
+                foreach (var p in c.Luz.Planos) o.WriteLine($"{(p.Nome == c.Luz.Plano ? "*" : " ")} {p.Nome,-18} {p.Efeito.Tipo} {string.Join(" ", p.Efeito.Cores)}{(p.Pronto ? "" : " (personalizado)")}");
                 return 0;
             }
             case "sensores":

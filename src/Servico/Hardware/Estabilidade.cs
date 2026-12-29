@@ -51,7 +51,7 @@ sealed class Estabilidade
             while (relogio.Elapsed.TotalSeconds < segundos)
             {
                 await Task.Delay(1000, ct);
-                if (p.HasExited) { motivo = $"o Prime95 parou sozinho (código {p.ExitCode})"; break; }
+                if (p.HasExited) { motivo = $"o Prime95 encerrou antes do fim do teste (código {p.ExitCode})"; break; }
                 var e = estado();
                 if (nucleo < e.Cpu.Nucleos.Count && e.Cpu.Nucleos[nucleo].ClockEfetivo is double c) clocks.Add(c);
                 if (e.Cpu.TempMaisQuente > 92) { motivo = "o processador passou de 92 °C"; break; }
