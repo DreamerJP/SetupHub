@@ -12,6 +12,7 @@ sealed partial class Motor
         var r = new ResultadoAplicar();
         bool Mudou<T>(Func<Config, T> secao) => anterior is null || Json.Texto(secao(novo)) != Json.Texto(secao(anterior));
         bool MudouPlaca<T>(Func<Config, T> secao) => regravarPlacaDeVideo || Mudou(secao);
+        r.ConfiguracaoMudou = Mudou(c => c);
         var tarefas = new List<Task>();
         void Area(string nome, Func<Task<List<string>>> f)
         {

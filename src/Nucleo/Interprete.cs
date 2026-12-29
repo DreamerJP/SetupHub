@@ -122,7 +122,7 @@ public sealed class Interprete
         var r = Json.Ler<ResultadoAplicar>(d);
         if (r is null) { o.WriteLine("Feito."); return; }
         foreach (var a in r.Avisos) o.WriteLine(a);
-        if (r.Areas.Count == 0 && r.Falhas.Count == 0) { o.WriteLine("Nada mudou."); return; }
+        if (r.Areas.Count == 0 && r.Falhas.Count == 0) { o.WriteLine(r.ConfiguracaoMudou ? "Configuração salva." : "Nada mudou."); return; }
         foreach (var (area, sit) in r.Areas) o.WriteLine($"{area}: {sit}");
         foreach (var f in r.Falhas) o.WriteLine("Falhou: " + f);
     }

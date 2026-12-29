@@ -140,6 +140,7 @@ public sealed class ResultadoAplicar
     public Dictionary<string, string> Areas { get; set; } = new();
     public List<string> Falhas { get; set; } = new();
     public List<string> Avisos { get; set; } = new();
+    public bool ConfiguracaoMudou { get; set; }
 }
 
 public sealed class PedidoAgente
