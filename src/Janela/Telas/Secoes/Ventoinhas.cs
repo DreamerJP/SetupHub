@@ -131,6 +131,8 @@ sealed class Ventoinhas : Tela
         if (diagrama.Posicionando) App.Janela?.Aviso("Arraste as ventoinhas no desenho e clique em Pronto ao concluir.");
     }
 
+    TextBlock selecionadas = null!;
+
     UIElement MontarRapido()
     {
         var itens = new List<UIElement>();
@@ -147,7 +149,7 @@ sealed class Ventoinhas : Tela
             itens.Add(b);
         }
         var grade = K.Iguais(4, 6, itens);
-        grade.Margin = new Thickness(0, 0, 0, 10);
+        grade.Margin = new Thickness(0, 0, 0, 16);
         fixo = new Deslizante(0, 100, 5, 60);
         fixoTxt = K.T("60%", 20, P.Texto, FontWeights.SemiBold, P.Numero);
         fixoTxt.HorizontalAlignment = HorizontalAlignment.Right;
@@ -159,7 +161,9 @@ sealed class Ventoinhas : Tela
         var linhaBios = new Border { MinHeight = 42, BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Child = K.Grade("* 110 150", 10, K.T("Controle"), pararFan, devolver) };
         fixoNota = K.Nota("");
         fixoNota.Margin = new Thickness(0, 4, 0, 0);
-        return K.Col(0, grade, linhaFixo, linhaBios, fixoNota);
+        selecionadas = K.Titulo("");
+        selecionadas.Margin = new Thickness(0, 0, 0, 8);
+        return K.Col(0, grade, selecionadas, linhaFixo, linhaBios, fixoNota);
     }
 
     UIElement MontarCompleto()
@@ -322,7 +326,9 @@ sealed class Ventoinhas : Tela
         var controle = ControleVentoinhas;
         bool controla = controle?.Disponivel == true;
         alternarModo.Visibility = controla ? Visibility.Visible : Visibility.Collapsed;
-        tituloSel.Text = sel.Count == 0 || !controla ? "Ajuste" : string.Join(", ", sel.Select(NomeVentoinha));
+        var escolhidas = string.Join(", ", sel.Select(NomeVentoinha));
+        tituloSel.Text = sel.Count == 0 || !controla ? "Ajuste" : modoCompleto ? escolhidas : "Todas as ventoinhas";
+        selecionadas.Text = escolhidas;
         if (!controla)
         {
             soLeitura.Text = controle?.Motivo is { } motivo ? $"Só leitura: {motivo}." : "Aguardando a leitura das ventoinhas.";

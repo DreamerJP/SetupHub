@@ -5,13 +5,12 @@ namespace SetupHub.Nucleo;
 public static unsafe class DriverNvidia
 {
     // Valores que valem num jogo, já nos números do driver. Com o RivaTuner limitando os quadros, o limite do driver fica desligado.
-    public static Dictionary<uint, uint> Valores(JogoNoDriver j, bool rivaTuner, int? limiteGeral, OriginaisDeVideo globais, Func<uint, bool> aceita)
+    public static Dictionary<uint, uint> Valores(JogoNoDriver j, bool rivaTuner, OriginaisDeVideo globais, Func<uint, bool> aceita)
     {
         var r = AjustesDrs.Numeros(j.Graficos);
         if (j.ComPerfil)
             foreach (var (id, valor) in AjustesDrs.Originais(globais)) r.TryAdd(id, valor);
-        int limite = j.LimiteQuadros ?? (r.Count > 0 ? limiteGeral ?? 0 : 0);
-        if (limite > 0) r[AjustesDrs.LimiteDeQuadros] = rivaTuner ? 0 : (uint)limite;
+        if (j.Graficos.LimiteQuadros is int limite) r[AjustesDrs.LimiteDeQuadros] = rivaTuner ? 0 : (uint)limite;
         return r.Where(x => aceita(x.Key)).ToDictionary(x => x.Key, x => x.Value);
     }
 

@@ -39,7 +39,11 @@ sealed class PlacaDeVideo : Tela
     Botao assistBotao = null!;
     Fluxo ajustes = null!;
     TextBlock soLeitura = null!;
-    Border linhaZero = null!, cartaoVentoinhas = null!, cartaoAssistente = null!;
+    Border linhaZero = null!, cartaoVentoinhas = null!, cartaoAssistente = null!, cartaoImagem = null!;
+    Chave nitidezForaDosJogos = null!;
+    Deslizante ampliacao = null!;
+    TextBlock ampliacaoTxt = null!, nitidezMotivo = null!;
+    Botao limparCache = null!;
 
     static readonly (string Campo, string Nome, string Un)[] Campos =
     {
@@ -61,7 +65,7 @@ sealed class PlacaDeVideo : Tela
         ajustes.Children.Add(Fluxo.Item(direita, 320, 2));
         ajustes.EsticarAltura = false;
         soLeitura = K.Nota("");
-        var raiz = K.Col(12, agora, ajustes, soLeitura);
+        var raiz = K.Col(12, agora, ajustes, MontarImagem(), soLeitura);
         raiz.Margin = new Thickness(20, 12, 20, 20);
         MostrarAjustes();
         return raiz;
@@ -126,10 +130,45 @@ sealed class PlacaDeVideo : Tela
         camposPainel.Children.Add(linhaRapida);
         aplicar = Botao.Cheio("Aplicar", () => _ = Aplicar(), 36);
         aplicar.IsEnabled = false;
-        var voltar = Botao.Contorno("Voltar ao padrão de fábrica", () => _ = Fazer("placaDeVideo.padrao", null, "Placa de vídeo restaurada aos ajustes de fábrica."), 36);
-        ((TextBlock)voltar.Child).Foreground = P.Texto;
-        var rodape = new Border { BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0), Child = K.Grade("200 200 *", 10, aplicar, voltar, notaDesempenho = K.Nota(NotaFabricante)) };
+        var rodape = new Border { BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0), Child = K.Grade("200 *", 12, aplicar, notaDesempenho = K.Nota(NotaFabricante)) };
         return K.Cartao(K.Col(10, K.Grade("* auto", 10, K.Titulo("Desempenho"), modo), camposPainel, rodape));
+    }
+
+    Border MontarImagem()
+    {
+        nitidezForaDosJogos = new Chave();
+        nitidezForaDosJogos.Mudou += on => _ = AcoesJogos.Alternar(default, "nitidezAreaTrabalho", on, $"Nitidez na área de trabalho: {(on ? "ligada" : "desligada")}.");
+        nitidezMotivo = K.T("", 12, P.Apagado);
+        ampliacao = new Deslizante(0, 100, 1, 0);
+        ampliacaoTxt = K.T("", 12, P.Apagado);
+        ampliacao.Movendo += v => ampliacaoTxt.Text = Jogos.Porcento(v);
+        ampliacao.Mudou += v => _ = AcoesJogos.Graficos(default, g => { g.AmpliacaoVideo = v >= 1; if (v >= 1) g.AmpliacaoVideoNivel = (int)v; }, v < 1 ? "Ampliação de vídeo desligada." : $"Ampliação de vídeo em {v:0}%.");
+        limparCache = Botao.Contorno("Limpar", () => _ = Fazer("jogos.limparCache", null, "Cache de sombreadores limpo. Os jogos recompilam o cache na próxima abertura."), 32);
+        Grid Item(UIElement rotulo, string largura, UIElement controle) { var g = K.Grade("* " + largura, 10, rotulo, controle); g.MinHeight = P.E(40); return g; }
+        var itens = new Fluxo { Espaco = 28, EsticarAltura = false };
+        itens.Children.Add(Fluxo.Item(Item(K.Col(0, K.T("Nitidez na área de trabalho"), nitidezMotivo), "40", nitidezForaDosJogos), 280));
+        itens.Children.Add(Fluxo.Item(Item(K.Col(0, K.T("Ampliação de vídeo"), ampliacaoTxt), "120", ampliacao), 280));
+        itens.Children.Add(Fluxo.Item(Item(K.T("Cache de sombreadores"), "100", limparCache), 280));
+        return cartaoImagem = K.Cartao(K.Col(6, K.Titulo("Área de trabalho e vídeos"), itens));
+    }
+
+    void PintarImagem(Config c)
+    {
+        cartaoImagem.Visibility = Fx is { AjustesDeVideo: true, Pecas.PlacaDeVideo.Fabricante: Fabricante.Amd } ? Visibility.Visible : Visibility.Collapsed;
+        var g = AcoesJogos.Efetivos(c, default(AlvoGrafico), Fx);
+        Faixa? Lida(string campo) => Fx?.Campos.GetValueOrDefault("graficos." + campo);
+        bool aceita = AcoesJogos.Disponivel(Fx, "nitidezAreaTrabalho");
+        nitidezForaDosJogos.Ligada = AcoesJogos.Ligado(g, "nitidezAreaTrabalho", Fx);
+        nitidezForaDosJogos.IsEnabled = aceita;
+        nitidezMotivo.Text = aceita ? "" : Lida("nitidezAreaTrabalho")?.Motivo ?? "o driver não aceita";
+        nitidezMotivo.Visibility = aceita ? Visibility.Collapsed : Visibility.Visible;
+        var nivel = Lida("ampliacaoVideoNivel");
+        if (nivel is { Disponivel: true }) { ampliacao.Max = nivel.Max; ampliacao.Passo = Math.Max(1, nivel.Passo); }
+        double v = g.AmpliacaoVideo ?? Lida("ampliacaoVideo")?.Atual == 1 ? g.AmpliacaoVideoNivel ?? nivel?.Atual ?? 0 : 0;
+        ampliacao.Valor = v;
+        ampliacaoTxt.Text = Jogos.Porcento(v);
+        ampliacao.IsEnabled = AcoesJogos.Disponivel(Fx, "ampliacaoVideo");
+        limparCache.IsEnabled = AcoesJogos.Disponivel(Fx, "limparCache");
     }
 
     string Texto(string campo, double v) => campo switch
@@ -187,6 +226,7 @@ sealed class PlacaDeVideo : Tela
     void Atualizar()
     {
         var c = Cfg;
+        if (c is not null) PintarImagem(c);
         tituloMemoria.Text = PorDesvio("clockMemoria") ? "Desvio do clock da memória" : "Clock da memória";
         tituloClock.Text = PorDesvio("clockMax") ? "Desvio do clock máximo" : "Clock máximo";
         foreach (var (campo, nome, un, d, valor, rot, linha) in campos)

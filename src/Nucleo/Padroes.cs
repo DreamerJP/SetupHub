@@ -175,7 +175,20 @@ public static class Padroes
         c.Energia.Planos = PlanosEnergia.Select(p => PlanoEnergiaPadrao(p.Id)).ToList();
         c.Perfis = PerfisProntos(c, placaDeVideo);
         c.PerfilAtivo = "Equilibrado";
+        c.Jogos.Perfil = PerfilDosJogos(c);
+        c.Versao = Migracao.Versao;
         return c;
+    }
+
+    public static string? PerfilDosJogos(Config c) => c.Perfis.Any(p => p.Nome == NomesProntos[2]) ? NomesProntos[2] : null;
+
+    public static string NomeLivre(Config c, string nome)
+    {
+        bool Usado(string n) => c.Perfis.Any(p => p.Nome.Equals(n, StringComparison.OrdinalIgnoreCase));
+        if (!Usado(nome)) return nome;
+        int k = 2;
+        while (Usado($"{nome} {k}")) k++;
+        return $"{nome} {k}";
     }
 
     public static List<Perfil> PerfisProntos(Config baseConfig, Fabricante placaDeVideo = Fabricante.Desconhecido)
@@ -214,9 +227,9 @@ public static class Padroes
     // NVIDIA: o painel dela indica limite de quadros para gastar menos, fila de um quadro para menor latência e desempenho máximo para manter o clock.
     static Ajustes3D GraficosProntos(string nome, bool nvidia) => nome switch
     {
-        "Econômico" when nvidia => new() { AntiLag = false, ModoEnergia = "normal", Frtc = true, FrtcFps = 60 },
-        "Desempenho" when nvidia => new() { AntiLag = true, ModoEnergia = "maximo", Frtc = false },
-        _ when nvidia => new() { AntiLag = true, ModoEnergia = "normal", Frtc = false },
+        "Econômico" when nvidia => new() { AntiLag = false, ModoEnergia = "normal", LimiteQuadros = 60 },
+        "Desempenho" when nvidia => new() { AntiLag = true, ModoEnergia = "maximo", LimiteQuadros = 0 },
+        _ when nvidia => new() { AntiLag = true, ModoEnergia = "normal", LimiteQuadros = 0 },
         "Econômico" => new() { AntiLag = false, Boost = false, Chill = true, ChillMin = 60, ChillMax = 60, Rsr = false, Fsr = true, FsrQuadros = false, Afmf = true, AfmfDesempenho = "desempenho", AmpliacaoVideo = false },
         "Desempenho" => new() { AntiLag = true, Boost = true, Chill = false, Rsr = true, Fsr = true, FsrQuadros = true, Afmf = true, AfmfDesempenho = "automatico", AmpliacaoVideo = false },
         _ => new() { AntiLag = true, Boost = false, Chill = false, Rsr = false, Fsr = true, FsrQuadros = false, Afmf = false, AmpliacaoVideo = true },

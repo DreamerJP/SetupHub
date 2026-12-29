@@ -184,10 +184,10 @@ sealed class Processador : Tela
 
         smtTxt = K.T("–", 14, P.Secundario); x3dTxt = K.T("–", 14, P.Secundario); parkTxt = K.T("–", 14, P.Secundario);
         Border Info(string rotulo, TextBlock valor) => new() { Height = 40, BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Child = K.Grade("* auto", 10, K.T(rotulo, 13.5), valor) };
-        var mudarSmt = Botao.Contorno("Alterar SMT na próxima reinicialização", () => _ = TrocarSmt());
+        mudarSmt = Botao.Contorno("", () => _ = TrocarSmt());
         mudarSmt.Height = 34;
         linhaX3d = Info("X3D Gaming Mode", x3dTxt);
-        var cartaoNuc = K.Cartao(K.Col(10, K.Titulo("Núcleos"), Info("SMT, 2 linhas por núcleo", smtTxt), linhaX3d, Info("Núcleos estacionados agora", parkTxt), mudarSmt));
+        var cartaoNuc = K.Cartao(K.Col(10, K.Titulo("Núcleos"), Info("SMT", smtTxt), linhaX3d, Info("Núcleos estacionados agora", parkTxt), mudarSmt));
 
         var cartoes = new Fluxo();
         cartoes.Children.Add(Fluxo.Item(cartaoLim, 340));
@@ -236,12 +236,23 @@ sealed class Processador : Tela
         Atualizar();
     }
 
+    Botao mudarSmt = null!;
+
     async Task TrocarSmt()
     {
         var smt = Fx?.Campos.GetValueOrDefault("processador.smt");
         if (smt is not { Disponivel: true }) { App.Janela?.Aviso("O kit da AMD não permite alterar o SMT nesta máquina.", true); return; }
         bool ligado = smt.Atual == 1;
         await Gravar(c => c.Processador.Smt = !ligado, $"SMT {(ligado ? "desligado" : "ligado")} a partir do próximo reinício.");
+    }
+
+    void PintarSmt()
+    {
+        if (Fx?.Campos.GetValueOrDefault("processador.smt") is not { } smt) { smtTxt.Text = "–"; mudarSmt.Visibility = Visibility.Collapsed; return; }
+        bool ligado = smt.Atual == 1;
+        smtTxt.Text = (ligado ? "ligado" : "desligado") + (smt.AoReiniciar is double novo ? $", {(novo == 1 ? "ligado" : "desligado")} ao reiniciar" : "");
+        mudarSmt.Visibility = smt.Disponivel && smt.AoReiniciar is null ? Visibility.Visible : Visibility.Collapsed;
+        mudarSmt.TextoBotao = $"{(ligado ? "Desligar" : "Ligar")} SMT ao reiniciar";
     }
 
     async Task Aplicar()
@@ -254,6 +265,7 @@ sealed class Processador : Tela
     {
         var c = Cfg;
         if (c is null) return;
+        PintarSmt();
         aplicar.IsEnabled = Json.Texto(rascunho) != Json.Texto(c.Processador);
         foreach (var (campo, cn, rot, linha) in campos)
         {
@@ -317,7 +329,6 @@ sealed class Processador : Tela
         Atualizar();
         var fco = f.Campos.GetValueOrDefault("processador.coTodos");
         coFaixa.Text = fco is { Disponivel: true } ? $"padrão 0, de {Validacao.Numero(fco.Min)} a +{Validacao.Numero(fco.Max)}" : "travado: " + (fco?.Motivo ?? "faixa não lida");
-        smtTxt.Text = f.Campos.GetValueOrDefault("processador.smt") is { } smt ? (smt.Atual == 1 ? "ligado" : "desligado") : "–";
         var fx3d = f.Campos.GetValueOrDefault("processador.x3dJogo");
         x3dTxt.Text = fx3d is { Disponivel: true } ? (fx3d.Atual == 1 ? "ligado" : "desligado") : "–";
         linhaX3d.Visibility = fx3d is { Disponivel: false } ? Visibility.Collapsed : Visibility.Visible;

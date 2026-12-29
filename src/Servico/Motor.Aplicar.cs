@@ -28,7 +28,8 @@ sealed partial class Motor
                 }
             }));
         }
-        bool jogo = jogoAtual is not null && (anterior is null || Json.Texto(JogoNaConfig(novo)) != Json.Texto(JogoNaConfig(anterior)));
+        string DoJogo(Config c) => JogoNaConfig(c) is { } j ? $"{Json.Texto(j)}|{c.Jogos.VentoinhasDe(j)}|{c.Jogos.LuzDe(j)}" : "";
+        bool jogo = jogoAtual is not null && (anterior is null || DoJogo(novo) != DoJogo(anterior));
         if (Mudou(c => c.Ventoinhas.Saidas) || Mudou(c => c.Ventoinhas.Noite))
             lock (r) r.Areas["ventoinhas"] = ventoinhas.Disponivel ? "aplicado no próximo segundo" : "sem controle: " + ventoinhas.Motivo;
         if ((Mudou(c => c.Luz) || jogo) && luz.Disponivel) Area("luz", () => Task.FromResult(luz.Aplicar(LuzEfetiva(novo))));
@@ -60,11 +61,10 @@ sealed partial class Motor
             bool algo = false;
             if (!videoNoServico && MudouPlaca(c => c.PlacaDeVideo)) { p.PlacaDeVideo = novo.PlacaDeVideo; algo = true; MarcarPendenteGpu(novo.PlacaDeVideo); }
             if (MudouPlaca(c => c.Ventoinhas.Gpu) || jogo) { p.Ventoinha = VentoinhasEfetivas(novo).Gpu; algo = true; }
-            if (MudouPlaca(c => c.Jogos.Global) || Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.Graficos = GraficosEfetivos(novo); algo = true; }
-            if (JogosPeloDriver && (Mudou(JogoNoDriver.De) || Mudou(c => c.Jogos.LimiteQuadros) || MudouPlaca(c => c.Jogos.Global))) { p.Jogos = JogoNoDriver.De(novo); p.LimiteGeral = novo.Jogos.LimiteQuadros; algo = true; }
+            if (MudouPlaca(c => c.Jogos.Global) || jogo) { p.Graficos = GraficosEfetivos(novo); p.LimiteQuadros = LimiteEfetivo(novo); algo = true; }
+            if (JogosPeloDriver && (Mudou(JogoNoDriver.De) || MudouPlaca(c => c.Jogos.Global))) { p.Jogos = JogoNoDriver.De(novo); algo = true; }
             if (Mudou(c => c.Telas)) { p.Telas = novo.Telas; algo = true; }
             if (Mudou(c => c.Jogos.Sobreposicao)) { p.Sobreposicao = novo.Jogos.Sobreposicao; algo = true; }
-            if (Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.LimiteQuadros = LimiteEfetivo(novo); algo = true; }
             if (Mudou(c => c.Windows)) { p.Windows = novo.Windows; algo = true; }
             if (algo) Area("placa de vídeo e telas", () => PedirAgente(p));
         }
@@ -100,70 +100,88 @@ sealed partial class Motor
     {
         processadorPedido = alvo;
         await travaProcessador.WaitAsync();
-        try { return await cpu.Aplicar(processadorPedido); } finally { travaProcessador.Release(); }
+        try { return await cpu.Aplicar(processadorPedido); } finally { AtualizarProcessadorLido(); travaProcessador.Release(); }
+    }
+
+    // As faixas são lidas uma vez por início: sem isto, "agora" seguiria no valor daquele momento.
+    void AtualizarProcessadorLido()
+    {
+        var (g, i) = (cpu.Gravado, cpu.Inicial);
+        bool mudou = false;
+        void Agora(string campo, double? v)
+        {
+            if (!faixas.Campos.TryGetValue("processador." + campo, out var f) || f.Atual == v) return;
+            f.Atual = v;
+            mudou = true;
+        }
+        void SeLido(string campo, double? v) { if (v is not null) Agora(campo, v); }
+        SeLido("ppt", g.Ppt ?? i.Ppt);
+        SeLido("tdc", g.Tdc ?? i.Tdc);
+        SeLido("edc", g.Edc ?? i.Edc);
+        SeLido("limiteTemperatura", g.LimiteTemperatura ?? i.LimiteTemperatura);
+        SeLido("fmaxDeslocamento", g.FmaxDeslocamento ?? i.FmaxDeslocamento);
+        SeLido("fmax", faixas.Campos.GetValueOrDefault("processador.fmax")?.Padrao + (g.FmaxDeslocamento ?? i.FmaxDeslocamento));
+        SeLido("pboEscala", (g.PboEscala ?? i.PboEscala) is bool pbo ? pbo ? 1 : 0 : null);
+        if (g.CoNucleos.Count > 0) Agora("coTodos", g.CoNucleos.Distinct().Count() == 1 ? g.CoNucleos[0] : null);
+        double? smt = cpu.SmtAoReiniciar is bool novo ? novo ? 1 : 0 : null;
+        if (faixas.Campos.TryGetValue("processador.smt", out var fs) && fs.AoReiniciar != smt)
+        {
+            fs.AoReiniciar = smt;
+            mudou = true;
+            lock (travaMaquina) maquina.SmtAoReiniciar = cpu.SmtAoReiniciar;
+            SalvarMaquina();
+        }
+        if (!mudou) return;
+        SalvarFaixas();
+        _ = Evento("faixas", null);
     }
 
     void MarcarPendenteProcessador(ConfigProcessador alvo)
     {
-        var confirmado = maquina.ProcessadorConfirmado ?? new ConfigProcessador();
-        if (Json.Texto(alvo) != Json.Texto(confirmado))
-        {
-            maquina.ProcessadorPendente = Json.Copia(alvo);
-            maquina.PendenteDesde = Formato.Agora;
-        }
-        else maquina.ProcessadorPendente = null;
+        lock (travaMaquina) AjustesConfirmados.Aplicado(maquina, config.PerfilAtivo, alvo, Formato.Agora);
         SalvarMaquina();
     }
 
     void MarcarPendenteGpu(ConfigPlacaDeVideo alvo)
     {
-        var confirmado = maquina.GpuConfirmada ?? new ConfigPlacaDeVideo();
-        if (Json.Texto(alvo) != Json.Texto(confirmado)) { maquina.GpuPendente = Json.Copia(alvo); maquina.PendenteDesde = Formato.Agora; }
-        else maquina.GpuPendente = null;
+        lock (travaMaquina) AjustesConfirmados.Aplicado(maquina, config.PerfilAtivo, alvo, Formato.Agora);
         SalvarMaquina();
     }
 
     void ConferirPendentes(bool queda)
     {
-        bool mudou = false;
-        if (maquina.ProcessadorPendente is not null)
+        AjustesConfirmados.Completar(config, maquina);
+        // Com a inicialização rápida do Windows, "Desligar" também só suspende os serviços: ficar sem energia nesse meio não é culpa do ajuste, que segue pendente.
+        if (queda && maquina.Suspenso)
         {
-            if (queda)
-            {
-                config.Processador = Json.Copia(maquina.ProcessadorConfirmado ?? new ConfigProcessador());
-                foreach (var p in config.Perfis.Where(p => p.Processador is not null && Json.Texto(p.Processador) == Json.Texto(maquina.ProcessadorPendente)))
-                    p.Processador = Json.Copia(config.Processador);
-                avisos.Add("O PC desligou de forma inesperada logo depois de um ajuste do processador: a partida voltou ao último ajuste confirmado.");
-                mudou = true;
-            }
-            else maquina.ProcessadorConfirmado = maquina.ProcessadorPendente;
-            maquina.ProcessadorPendente = null;
+            maquina.PendenteDesde = Formato.Agora;
+            Registro.Info("O PC ligou do zero depois de ficar suspenso ou desligado com a inicialização rápida do Windows.");
+            return;
         }
-        if (maquina.GpuPendente is not null)
+        if (!queda) { AjustesConfirmados.ConfirmarPendentes(maquina, config.PerfilAtivo); return; }
+        Registro.Aviso("A sessão anterior terminou sem desligamento normal do SetupHub.");
+        Perfil? DeFabrica(Perfil p)
         {
-            if (queda)
-            {
-                config.PlacaDeVideo = Json.Copia(maquina.GpuConfirmada ?? new ConfigPlacaDeVideo());
-                avisos.Add("O PC desligou de forma inesperada logo depois de um ajuste da placa de vídeo: voltou ao último ajuste confirmado.");
-                mudou = true;
-            }
-            else maquina.GpuConfirmada = maquina.GpuPendente;
-            maquina.GpuPendente = null;
+            var f = Padroes.Fabrica(p, Controlaveis(), faixas.Pecas.PlacaDeVideo.Fabricante);
+            if (f is not null) Padroes.AjustarAoHardware(new Config { Perfis = new() { f } }, faixas);
+            return f;
         }
-        // Com a inicialização rápida do Windows, "Desligar" também só suspende os serviços: sem energia nesse meio, o PC liga do zero.
-        if (queda && maquina.Suspenso) Registro.Info("O PC ligou do zero depois de ficar suspenso ou desligado com a inicialização rápida do Windows.");
-        else if (queda) Registro.Aviso("A sessão anterior terminou sem desligamento normal do SetupHub.");
-        if (mudou) { GravarConfig(config); foreach (var a in avisos) Registro.Aviso(a); }
+        var (processador, gpu) = AjustesConfirmados.Voltar(config, maquina, DeFabrica, faixas);
+        if (!processador && !gpu) return;
+        GravarConfig(config);
+        foreach (var peca in new[] { processador ? "do processador" : null, gpu ? "da placa de vídeo" : null }.OfType<string>())
+            Avisar($"O PC desligou de forma inesperada logo depois de um ajuste {peca}: ele voltou ao último valor confirmado, também no perfil {config.PerfilAtivo}.");
     }
 
     void Confirmar()
     {
-        if (maquina.PendenteDesde == 0) return;
-        if (Formato.Agora - maquina.PendenteDesde < 30 * 60 * 1000) return;
-        bool algo = false;
-        if (maquina.ProcessadorPendente is not null) { maquina.ProcessadorConfirmado = maquina.ProcessadorPendente; maquina.ProcessadorPendente = null; algo = true; }
-        if (maquina.GpuPendente is not null) { maquina.GpuConfirmada = maquina.GpuPendente; maquina.GpuPendente = null; algo = true; }
-        maquina.PendenteDesde = 0;
+        bool algo;
+        lock (travaMaquina)
+        {
+            if (maquina.PendenteDesde == 0 || Formato.Agora - maquina.PendenteDesde < 30 * 60 * 1000) return;
+            algo = AjustesConfirmados.ConfirmarPendentes(maquina, config.PerfilAtivo);
+            maquina.PendenteDesde = 0;
+        }
         if (algo) { SalvarMaquina(); Registro.Info("Ajustes de processador e placa de vídeo confirmados por 30 minutos de uso."); }
     }
 
@@ -214,12 +232,15 @@ sealed partial class Motor
                     break;
                 // Campo travado neste hardware fica de fora; o perfil continua com ele para quando voltar a valer.
                 case "processador" when p.Processador is not null:
+                    var smt = n.Processador.Smt;
                     n.Processador = Validacao.SemTravados(p.Processador, faixas, "processador");
+                    n.Processador.Smt = smt;
                     n.Processador.Ppt = Padroes.Ppt(faixas, n.Processador.Ppt);
                     if (n.Processador.Ppt < 0) n.Processador.Ppt = null;
                     break;
-                // Placa sem ajustes: o que o perfil guarda dela não vale aqui, e copiá-lo faria a troca de perfil ser recusada.
-                case "placaDeVideo" or "graficos" when Validacao.PlacaDeVideoSemAjustes(faixas) is not null: break;
+                // Placa sem ajustes: o que o perfil guarda dela não vale aqui, e copiá-lo faria a troca de perfil ser recusada. O limite de quadros vai pelo RivaTuner.
+                case "graficos" when Validacao.PlacaDeVideoSemAjustes(faixas) is not null: n.Jogos.Global.LimiteQuadros = p.Graficos?.LimiteQuadros; break;
+                case "placaDeVideo" when Validacao.PlacaDeVideoSemAjustes(faixas) is not null: break;
                 case "placaDeVideo" when p.PlacaDeVideo is not null: n.PlacaDeVideo = Validacao.SemTravados(p.PlacaDeVideo, faixas, "placaDeVideo"); break;
                 case "graficos" when p.Graficos is not null: n.Jogos.Global = Validacao.SemTravados(p.Graficos, faixas, "graficos"); break;
                 case "sobreposicao" when p.Sobreposicao is not null: n.Jogos.Sobreposicao = Json.Copia(p.Sobreposicao); break;
@@ -242,18 +263,22 @@ sealed partial class Motor
         "programa aberto" => "porque um programa abriu",
         "programa fechado" => "porque o programa fechou",
         "jogo fechado" => "porque o jogo fechou",
+        "PC parado" => "porque o PC ficou parado",
+        "PC em uso de novo" => "porque o PC voltou a ser usado",
         _ when o.StartsWith("jogo ") => "porque o " + o.Replace(" aberto", " abriu"),
         _ when o.StartsWith("horário") || o.StartsWith("fim do horário") => "pelo " + o,
         _ => o,
     };
 
-    async Task<ResultadoAplicar> AplicarPerfil(string nome, string origem)
+    async Task<ResultadoAplicar> AplicarPerfil(string nome, string origem, Perfil? areasDeAntes = null)
     {
         Config atual;
         lock (trava) atual = config;
         var p = atual.Perfis.FirstOrDefault(x => string.Equals(x.Nome, nome, StringComparison.OrdinalIgnoreCase))
             ?? throw new ErroSetupHub($"O perfil \"{nome}\" não existe. Perfis: {string.Join(", ", atual.Perfis.Select(x => x.Nome))}.");
-        var r = await Trocar(ComPerfil(atual, p), origem, guardarNoPerfil: false, regravarPlacaDeVideo: p.Nome == atual.PerfilAtivo);
+        var novo = ComPerfil(atual, p);
+        if (areasDeAntes is not null) { novo = ComPerfil(novo, areasDeAntes); novo.PerfilAtivo = p.Nome; }
+        var r = await Trocar(novo, origem, guardarNoPerfil: false, regravarPlacaDeVideo: p.Nome == atual.PerfilAtivo);
         int ok = r.Areas.Count(kv => !kv.Value.StartsWith("falhou"));
         ultimaTroca = $"{p.Nome} às {DateTime.Now:HH:mm}, {Origem(origem)}. {ok} de {r.Areas.Count} áreas aplicadas e conferidas" + (r.Falhas.Count > 0 ? $"; falhou: {string.Join(", ", r.Falhas)}" : ".");
         Registro.Info("Perfil " + ultimaTroca);
@@ -268,14 +293,7 @@ sealed partial class Motor
         var p = n.Perfis.FirstOrDefault(x => string.Equals(x.Nome, nome, StringComparison.OrdinalIgnoreCase));
         if (p is null) { p = new Perfil { Nome = nome, Areas = areas ?? new() { "ventoinhas", "processador", "placaDeVideo", "luz", "energia" } }; n.Perfis.Add(p); }
         else if (areas is not null) p.Areas = areas;
-        p.Ventoinhas = Json.Copia(n.Ventoinhas);
-        p.Ventoinhas.Grupos = new();
-        p.Luz = GuardaPerfil.Luz(n);
-        p.Processador = Json.Copia(n.Processador);
-        p.PlacaDeVideo = Json.Copia(n.PlacaDeVideo);
-        p.Graficos = Json.Copia(n.Jogos.Global);
-        p.Sobreposicao = Json.Copia(n.Jogos.Sobreposicao);
-        p.Energia = new ConfigEnergia { Plano = n.Energia.Plano };
+        GuardaPerfil.Tudo(n, p);
         n.PerfilAtivo = p.Nome;
         await Trocar(n, "perfil salvo");
     }

@@ -307,13 +307,15 @@ public sealed class Interprete
         return Saida(Json.Elemento(g), () =>
         {
             o.WriteLine($"{j.Nome}: {j.Executavel}");
-            o.WriteLine($"  {"perfil",-20} {j.Perfil ?? "não muda"}");
-            o.WriteLine($"  {"ventoinhas",-20} {j.Ventoinhas ?? "do perfil"}");
-            o.WriteLine($"  {"luz",-20} {j.Luz ?? "não muda"}{(j.Cor is null ? "" : " " + j.Cor)}");
-            o.WriteLine($"  {"limiteQuadros",-20} {(j.LimiteQuadros is int l ? $"{l} fps" : c.Jogos.LimiteQuadros is int geral ? $"{geral} fps, o de todos os jogos" : "sem limite")}");
+            void Linha(string nome, string? valor, string semValor, bool doJogo) => o.WriteLine($"  {nome,-20} {valor ?? semValor}{(doJogo ? "  (deste jogo)" : "")}");
+            Linha("perfil", c.Jogos.PerfilDe(j), "não muda", j.Perfil is not null);
+            Linha("ventoinhas", c.Jogos.VentoinhasDe(j), "do perfil", j.Ventoinhas is not null);
+            Linha("luz", c.Jogos.LuzDe(j) is { } luz ? luz + (j.Cor is null ? "" : " " + j.Cor) : null, "não muda", j.Luz is not null);
+            Linha("limiteQuadros", AjustesGraficos.Limite(g) is int l ? $"{l} fps" : null, "sem limite", j.LimiteQuadros is not null);
             o.WriteLine("Ajustes gráficos com o jogo aberto");
             var proprios = AjustesGraficos.Valores(j.Graficos ?? new());
             var valem = AjustesGraficos.Valores(g);
+            valem.Remove("limiteQuadros");
             if (valem.Count == 0) o.WriteLine("  nenhum: valem os do driver");
             foreach (var (k, v) in valem) o.WriteLine($"  {k,-20} {v}{(proprios.ContainsKey(k) ? "  (deste jogo)" : "")}");
         });
@@ -471,7 +473,7 @@ public sealed class Interprete
                 return Saida(c, () =>
                 {
                     var cfg = Ler<Config>(c);
-                    foreach (var p in cfg.Perfis) o.WriteLine($"{(p.Nome == cfg.PerfilAtivo ? "*" : " ")} {p.Nome,-14} áreas: {string.Join(", ", p.Areas)}{(p.Atalho is null ? "" : $"; atalho {p.Atalho}")}{(string.IsNullOrEmpty(p.Horario) ? "" : $"; horário {p.Horario}")}{(p.Programas.Count > 0 ? $"; ao abrir {string.Join(", ", p.Programas)}" : "")}");
+                    foreach (var p in cfg.Perfis) o.WriteLine($"{(p.Nome == cfg.PerfilAtivo ? "*" : " ")} {p.Nome,-14} áreas: {string.Join(", ", p.Areas)}{(p.Atalho is null ? "" : $"; atalho {p.Atalho}")}{(string.IsNullOrEmpty(p.Horario) ? "" : $"; horário {p.Horario}")}{(p.MinutosSemUso is int m ? $"; com o PC parado por {m} min" : "")}{(p.Programas.Count > 0 ? $"; ao abrir {string.Join(", ", p.Programas)}" : "")}");
                 });
             }
             case "jogos":
@@ -487,7 +489,10 @@ public sealed class Interprete
                     if (j.TryGetProperty("global", out var g) && Preenchidos(g).ToList() is { Count: > 0 } ajustes)
                         foreach (var (k, v) in ajustes) o.WriteLine($"  {k,-20} {v}");
                     else o.WriteLine("  nenhum: valem os do driver");
-                    o.WriteLine("Limite de quadros (jogos.limiteQuadros): " + (j.TryGetProperty("limiteQuadros", out var lq) && lq.ValueKind == JsonValueKind.Number ? $"{lq.GetRawText()} fps" : "sem limite"));
+                    o.WriteLine("Padrão dos jogos");
+                    o.WriteLine($"  {"jogos.perfil",-20} {(cfg!.Jogos.Perfil is { Length: > 0 } perfil ? perfil : "não muda")}");
+                    o.WriteLine($"  {"jogos.ventoinhas",-20} {(cfg.Jogos.Ventoinhas is { Length: > 0 } vent ? vent : "do perfil")}");
+                    o.WriteLine($"  {"jogos.luz",-20} {(cfg.Jogos.Luz is { Length: > 0 } luz ? luz : "não muda")}");
                     if (j.TryGetProperty("sobreposicao", out var so))
                     {
                         o.WriteLine("Sobreposição (jogos.sobreposicao)");
@@ -514,13 +519,6 @@ public sealed class Interprete
                     o.WriteLine($"Plano: {(c.Energia.Plano is string id ? Padroes.NomePlano(id) : "não mexe")}");
                     foreach (var p in c.Energia.Planos)
                         o.WriteLine($"  {p.Id}: processador {p.ProcessadorMinimo} a {p.ProcessadorMaximo}%, núcleos acordados {p.NucleosMinimos}%, preferência de energia {p.PreferenciaEnergia}, turbo {p.Impulso}, suspensão USB {(p.SuspensaoUsb ? "ligada" : "desligada")}, economia PCIe {p.EconomiaPcie}, tela {p.DesligarTela} min, suspender {p.Suspender} min");
-                    foreach (var r in c.Energia.Regras)
-                        o.WriteLine($"  {(r.Ligada ? "ligada" : "desligada")}: " + r.Tipo switch
-                        {
-                            "programa" => $"quando {r.Programa} abrir",
-                            "ocioso" => $"depois de {r.Minutos} minutos sem uso",
-                            _ => $"das {r.Inicio} às {r.Fim}",
-                        } + $", plano {Padroes.NomePlano(r.Plano)}");
                 });
             }
             case "alertas":
@@ -557,7 +555,7 @@ public sealed class Interprete
                     var pre = a.Count > 1 ? a[1] : "";
                     foreach (var (k, x) in f.Campos.Where(kv => kv.Key.StartsWith(pre, StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key))
                         o.WriteLine($"{k}: " + (!x.Disponivel ? "travado (" + x.Motivo + ")" : k.EndsWith(".ajustes", StringComparison.Ordinal) ? "disponível"
-                            : $"{Validacao.Numero(x.Min)} a {Validacao.Numero(x.Max)}{Validacao.Unidade(x.Unidade)}, passo {Validacao.Numero(x.Passo)}" + (x.Padrao is double p ? $", padrão {Validacao.Numero(p)}" : "") + (x.Atual is double at ? $", agora {Validacao.Numero(at)}" : "")));
+                            : $"{Validacao.Numero(x.Min)} a {Validacao.Numero(x.Max)}{Validacao.Unidade(x.Unidade)}, passo {Validacao.Numero(x.Passo)}" + (x.Padrao is double p ? $", padrão {Validacao.Numero(p)}" : "") + (x.Atual is double at ? $", agora {Validacao.Numero(at)}" : "") + (x.AoReiniciar is double ar ? $", {Validacao.Numero(ar)} ao reiniciar" : "")));
                 });
             }
             case "sistema":
@@ -632,7 +630,7 @@ public sealed class Interprete
         {
             var campo = k[prefixo.Length..];
             string valor = cfg.TryGetProperty(campo, out var v) && v.ValueKind != JsonValueKind.Null ? v.GetRawText() : "padrão";
-            o.WriteLine($"  {campo,-20} {valor,-8} " + (x.Disponivel ? (x.Max > 1 || x.Min < 0 ? $"faixa {Validacao.Numero(x.Min)} a {Validacao.Numero(x.Max)}{Validacao.Unidade(x.Unidade)}" : "disponível") + (x.Padrao is double p ? $", fábrica {Validacao.Numero(p)}" : "") + (x.Atual is double at ? $", agora {Validacao.Numero(at)}" : "") : "travado: " + x.Motivo));
+            o.WriteLine($"  {campo,-20} {valor,-8} " + (x.Disponivel ? (x.Max > 1 || x.Min < 0 ? $"faixa {Validacao.Numero(x.Min)} a {Validacao.Numero(x.Max)}{Validacao.Unidade(x.Unidade)}" : "disponível") + (x.Padrao is double p ? $", fábrica {Validacao.Numero(p)}" : "") + (x.Atual is double at ? $", agora {Validacao.Numero(at)}" : "") + (x.AoReiniciar is double ar ? $", {Validacao.Numero(ar)} ao reiniciar" : "") : "travado: " + x.Motivo));
         }
     }
 

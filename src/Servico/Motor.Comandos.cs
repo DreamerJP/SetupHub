@@ -153,7 +153,11 @@ sealed partial class Motor
                 if (n.PerfilAtivo == p.Nome) throw new ErroSetupHub("O perfil ativo não pode ser excluído. Aplique outro perfil antes.");
                 n.Perfis.Remove(p);
                 foreach (var j in n.Jogos.Lista.Where(j => j.Perfil == p.Nome)) j.Perfil = null;
-                return Ok(await Trocar(n, "perfil excluído"));
+                if (n.Jogos.Perfil == p.Nome) n.Jogos.Perfil = null;
+                var r = await Trocar(n, "perfil excluído");
+                lock (travaMaquina) AjustesConfirmados.Esquecer(maquina, p.Nome);
+                SalvarMaquina();
+                return Ok(r);
             }
             case "perfil.renomear":
             {
@@ -162,15 +166,27 @@ sealed partial class Motor
                 if (n.Perfis.Any(x => x.Nome.Equals(novo, StringComparison.OrdinalIgnoreCase))) throw new ErroSetupHub($"Já existe um perfil \"{novo}\".");
                 if (n.PerfilAtivo == p.Nome) n.PerfilAtivo = novo;
                 foreach (var j in n.Jogos.Lista.Where(j => j.Perfil == p.Nome)) j.Perfil = novo;
+                if (n.Jogos.Perfil == p.Nome) n.Jogos.Perfil = novo;
                 p.Nome = novo;
-                return Ok(await Trocar(n, "perfil renomeado"));
+                // Entre o nome novo e a troca em curso com o antigo, a mudança passaria por escolha manual.
+                await travaTroca.WaitAsync();
+                try
+                {
+                    var r = await Trocar(n, "perfil renomeado");
+                    lock (travaMaquina) { AjustesConfirmados.Renomear(maquina, nome!, novo); TrocaAutomatica.Renomear(maquina.Troca, nome!, novo); }
+                    SalvarMaquina();
+                    return Ok(r);
+                }
+                finally { travaTroca.Release(); }
             }
             case "perfil.duplicar":
             {
                 var n = Copia(); var nome = S(a, "nome");
                 var p = n.Perfis.FirstOrDefault(x => x.Nome == nome) ?? throw new ErroSetupHub($"O perfil \"{nome}\" não existe.");
                 var copia = Json.Copia(p); copia.Pronto = false; copia.Atalho = null;
-                int k = 2; do { copia.Nome = $"{p.Nome} {k++}"; } while (n.Perfis.Any(x => x.Nome == copia.Nome));
+                // Com o mesmo motivo para entrar sozinho, a cópia nunca entraria: vale o primeiro da lista.
+                copia.Horario = null; copia.Programas = new(); copia.MinutosSemUso = null;
+                copia.Nome = Padroes.NomeLivre(n, p.Nome);
                 n.Perfis.Add(copia);
                 await Trocar(n, "perfil duplicado");
                 return Ok(copia.Nome);
@@ -299,8 +315,14 @@ sealed partial class Motor
 
             case "processador.padrao":
             {
-                var n = Copia(); n.Processador = new ConfigProcessador();
-                return Ok(await Trocar(n, "processador no padrão"));
+                var n = Copia();
+                var smt = faixas.Campos.GetValueOrDefault("processador.smt");
+                bool semSmt = n.Processador.Smt == false || smt is { Disponivel: true, Atual: 0 };
+                bool desligaAoReiniciar = smt is { AoReiniciar: 0 };
+                n.Processador = new ConfigProcessador { Smt = desligaAoReiniciar ? n.Processador.Smt : semSmt ? true : null };
+                var r = await Trocar(n, "processador no padrão");
+                if (desligaAoReiniciar) r.Falhas.Add("SMT: " + Validacao.SmtGravado(0));
+                return Ok(r);
             }
             case "processador.assistente":
             {
@@ -320,8 +342,7 @@ sealed partial class Motor
                     foreach (var r in finais) n.Processador.CoNucleos[r.Nucleo] = r.Valor;
                     lock (trava) { GuardaPerfil.NoAtivo(n, config); config = n; }
                     GravarConfig(n);
-                    maquina.ProcessadorConfirmado = Json.Copia(n.Processador);
-                    maquina.ProcessadorPendente = null;
+                    lock (travaMaquina) AjustesConfirmados.Confirmar(maquina, n.PerfilAtivo, n.Processador);
                     SalvarMaquina();
                     _ = Evento("config", null);
                     return "Gravado com uma etapa de margem: " + string.Join(", ", finais.Select(r => $"núcleo {r.Nucleo} em {r.Valor}"));
@@ -330,9 +351,14 @@ sealed partial class Motor
             }
             case "placaDeVideo.padrao":
             {
-                var n = Copia(); n.PlacaDeVideo = new ConfigPlacaDeVideo(); n.Ventoinhas.Gpu = new VentoinhaGpu();
+                var n = Copia(); n.PlacaDeVideo = new ConfigPlacaDeVideo();
                 var r = await Trocar(n, "placa de vídeo no padrão");
-                if (agente is not null && await agente.PedirAsync("agente.fabrica", null, 30000) is { Ok: false } semFabrica) r.Falhas.Add(semFabrica.Erro ?? "o driver não respondeu à volta de fábrica");
+                if (agente is not null)
+                {
+                    if (await agente.PedirAsync("agente.fabrica", null, 30000) is { Ok: false } semFabrica) r.Falhas.Add(semFabrica.Erro ?? "o driver não respondeu à volta de fábrica");
+                    // A volta de fábrica do driver leva junto a curva da ventoinha, que é da tela Ventoinhas.
+                    r.Falhas.AddRange(await PedirAgente(new PedidoAgente { Ventoinha = VentoinhasEfetivas(n).Gpu }));
+                }
                 _ = RelerFaixas();
                 return Ok(r);
             }
@@ -349,7 +375,8 @@ sealed partial class Motor
                     var n = Copia(); n.PlacaDeVideo.Tensao = fim.Tensao; n.PlacaDeVideo.Modo = null;
                     lock (trava) { GuardaPerfil.NoAtivo(n, config); config = n; }
                     GravarConfig(n);
-                    maquina.GpuConfirmada = Json.Copia(n.PlacaDeVideo); maquina.GpuPendente = null; SalvarMaquina();
+                    lock (travaMaquina) AjustesConfirmados.Confirmar(maquina, n.PerfilAtivo, n.PlacaDeVideo);
+                    SalvarMaquina();
                     _ = Evento("config", null);
                     return fim.Texto();
                 });

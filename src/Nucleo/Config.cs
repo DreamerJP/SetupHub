@@ -5,6 +5,8 @@ namespace SetupHub.Nucleo;
 // Campo de hardware nulo é padrão de fábrica: o SetupHub não mexe nele.
 public sealed class Config
 {
+    // Zero é de antes de existir versão: Migracao.Atualizar passa o que mudou de lugar.
+    public int Versao { get; set; }
     public string PerfilAtivo { get; set; } = "Equilibrado";
     public ConfigVentoinhas Ventoinhas { get; set; } = new();
     // Fica fora de ConfigVentoinhas para não ir junto na cópia que cada perfil guarda.
@@ -153,6 +155,7 @@ public sealed class ConfigProcessador
     public List<int?> CoNucleos { get; set; } = new();
     public bool? Eco { get; set; }
     public int? NucleosEstacionados { get; set; }
+    // Só muda ao reiniciar: vale para o PC, e a cópia de cada perfil ou jogo fica sem ele.
     public bool? Smt { get; set; }
     public bool? X3dJogo { get; set; }
     public int? FmaxDeslocamento { get; set; }
@@ -205,7 +208,12 @@ public sealed class Ajustes3D
     public int? AnisotropicaNivel { get; set; }
     public string? Tesselacao { get; set; }
     public int? TesselacaoNivel { get; set; }
+    // Zero é sem limite; nulo não mexe no do driver.
+    public int? LimiteQuadros { get; set; }
+    // Forma em que o driver recebe o limite: só existe no envio, nunca na configuração.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Frtc { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? FrtcFps { get; set; }
     // normal, adaptativo, maximo.
     public string? ModoEnergia { get; set; }
@@ -214,9 +222,20 @@ public sealed class Ajustes3D
 public sealed class ConfigJogos
 {
     public Ajustes3D Global { get; set; } = new();
+    // De antes de o limite ser de cada perfil.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? LimiteQuadros { get; set; }
+    // O que vale para o jogo sem escolha própria. Perfil e luz vazios não mudam; ventoinhas vazias seguem o perfil.
+    public string? Perfil { get; set; }
+    public string? Ventoinhas { get; set; }
+    public string? Luz { get; set; }
     public Sobreposicao Sobreposicao { get; set; } = new();
     public List<PerfilJogo> Lista { get; set; } = new();
+
+    static string? Escolhido(string? doJogo, string? padrao) => (doJogo ?? padrao) is { Length: > 0 } v ? v : null;
+    public string? PerfilDe(PerfilJogo j) => Escolhido(j.Perfil, Perfil);
+    public string? VentoinhasDe(PerfilJogo j) => Escolhido(j.Ventoinhas, Ventoinhas);
+    public string? LuzDe(PerfilJogo j) => Escolhido(j.Luz, Luz);
 }
 
 public sealed class Sobreposicao
@@ -237,14 +256,14 @@ public sealed class PerfilJogo
 {
     public string Nome { get; set; } = "";
     public string Executavel { get; set; } = "";
+    // Em perfil, ventoinhas e luz, nulo segue o padrão dos jogos e vazio é a escolha de não mudar.
     public string? Perfil { get; set; }
-    // Nível das ventoinhas enquanto o jogo estiver aberto; nulo segue o perfil.
     public string? Ventoinhas { get; set; }
-    // Plano de luz enquanto o jogo estiver aberto; nulo não muda.
     public string? Luz { get; set; }
     // Cor da luz no plano "Jogo" enquanto este jogo estiver aberto.
     public string? Cor { get; set; }
     public Ajustes3D? Graficos { get; set; }
+    // Nulo segue o perfil; zero é sem limite.
     public int? LimiteQuadros { get; set; }
     public ConfigProcessador? Processador { get; set; }
 }
@@ -283,12 +302,13 @@ public sealed class ConfigEnergia
 {
     // Plano do SetupHub em uso (economia, equilibrado, desempenho, maximo) ou nulo para não mexer.
     public string? Plano { get; set; }
-    public List<RegraEnergia> Regras { get; set; } = new();
+    // De antes de as trocas automáticas serem dos perfis.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RegraEnergia>? Regras { get; set; }
     // Cada plano guarda o próprio ajuste: o que muda com um plano escolhido fica nele.
     public List<PlanoEnergia> Planos { get; set; } = new();
 }
 
-// Quando a condição acaba, volta ao plano anterior.
 public sealed class RegraEnergia
 {
     // programa, horario, ocioso.
@@ -343,8 +363,10 @@ public sealed class Perfil
     public Sobreposicao? Sobreposicao { get; set; }
     public ConfigEnergia? Energia { get; set; }
     public string? Atalho { get; set; }
+    // Os três momentos em que o perfil entra sozinho; quando acabam, volta o perfil de antes.
     public string? Horario { get; set; }
     public List<string> Programas { get; set; } = new();
+    public int? MinutosSemUso { get; set; }
 }
 
 public sealed class Alerta

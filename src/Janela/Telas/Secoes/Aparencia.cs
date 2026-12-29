@@ -14,6 +14,7 @@ sealed class Aparencia : Tela
     Deslizante texto = null!;
     TextBlock textoValor = null!;
     StackPanel quadros = null!;
+    Chave transparencia = null!;
 
     protected override FrameworkElement Montar()
     {
@@ -41,6 +42,8 @@ sealed class Aparencia : Tela
         textoValor.HorizontalAlignment = HorizontalAlignment.Right;
         texto.Movendo += v => textoValor.Text = $"{v:0}%";
         texto.Mudou += v => _ = Gravar(c => c.Aparencia.TamanhoTexto = (int)v);
+        transparencia = new Chave { HorizontalAlignment = HorizontalAlignment.Right };
+        transparencia.Mudou += on => _ = Gravar(c => c.Windows.Transparencia = on, $"Transparência do Windows: {(on ? "ligada" : "desligada")}.");
         var titulo = K.Titulo("Cores e tamanho");
         titulo.Height = 34;
         titulo.Padding = new Thickness(0, 7, 0, 0);
@@ -49,7 +52,8 @@ sealed class Aparencia : Tela
             K.LinhaAjuste("Espaçamento", densidade, 270, 46),
             K.LinhaAjuste("Cor do processador nos gráficos", corCpu, 270, 46),
             K.LinhaAjuste("Cor da placa de vídeo nos gráficos", corGpu, 270, 46),
-            K.LinhaAjuste("Tamanho do texto", K.Grade("* 46", 10, texto, textoValor), 270, 46)), new Thickness(16, 12, 16, 10));
+            K.LinhaAjuste("Tamanho do texto", K.Grade("* 46", 10, texto, textoValor), 270, 46),
+            K.LinhaAjuste("Transparência das janelas do Windows", transparencia, 270, 46)), new Thickness(16, 12, 16, 10));
     }
 
     Border MontarQuadros()
@@ -123,6 +127,7 @@ sealed class Aparencia : Tela
         corGpu.Definir(aparencia.CorPlacaDeVideo);
         texto.Valor = aparencia.TamanhoTexto;
         textoValor.Text = $"{aparencia.TamanhoTexto}%";
+        transparencia.Ligada = c.Windows.Transparencia ?? AcoesJogos.WindowsAgora().Transparencia ?? false;
         PintarQuadros(c);
     }
 }

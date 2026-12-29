@@ -109,14 +109,14 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
         }
     }
 
-    public List<string> AplicarJogos(List<JogoNoDriver> jogos, int? limiteGeral, bool rivaTuner)
+    public List<string> AplicarJogos(List<JogoNoDriver> jogos, bool rivaTuner)
     {
         lock (trava)
         {
             if (jogosNoDriver is not { Disponivel: true } || perfil3D is null) return new();
             var globais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, Placa());
             return JogosNoDriver.Sincronizar(jogosNoDriver, Caminhos.OriginaisDosJogos,
-                jogos.Select(j => (j.Nome, j.Executavel, DriverNvidia.Valores(j, rivaTuner, limiteGeral, globais, id => perfil3D.Aceitos(id) is not null))));
+                jogos.Select(j => (j.Nome, j.Executavel, DriverNvidia.Valores(j, rivaTuner, globais, id => perfil3D.Aceitos(id) is not null))));
         }
     }
 

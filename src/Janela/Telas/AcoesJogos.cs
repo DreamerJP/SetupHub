@@ -8,7 +8,9 @@ using SetupHub.Nucleo;
 
 namespace SetupHub.Janela.Telas;
 
-// "Todos os jogos" (nulo) edita os ajustes globais.
+// De quem são os ajustes gráficos em edição: de um jogo ou de um perfil. Sem nenhum dos dois, do perfil ativo.
+readonly record struct AlvoGrafico(string? Exe = null, string? Perfil = null);
+
 static class AcoesJogos
 {
     public static readonly (string Chave, string Nome, string Desc)[] Chaves =
@@ -21,8 +23,14 @@ static class AcoesJogos
         ("fsr", "FSR Upscaling", "usa a versão mais nova do FSR nos jogos que o têm"),
         ("fsrQuadros", "FSR Frame Generation", "usa a geração de quadros mais nova nos jogos com FSR"),
         ("afmf", "Fluid Motion Frames", "gera quadros intermediários em qualquer jogo"),
-        ("nitidezAreaTrabalho", "Nitidez na área de trabalho", "a nitidez vale também fora dos jogos"),
         ("morfologica", "Filtragem morfológica", "suaviza as bordas da imagem pronta"),
+    };
+
+    static string NomeDe(string chave) => chave switch
+    {
+        "nitidez" => "Nitidez de imagem",
+        "nitidezAreaTrabalho" => "Nitidez na área de trabalho",
+        _ => Chaves.First(x => x.Chave == chave).Nome,
     };
 
     public static readonly (string Leitura, string Nome)[] Sobreposicao =
@@ -73,7 +81,6 @@ static class AcoesJogos
         ("vrrJanela", "Taxa variável em janela", "FreeSync ou G-SYNC em jogos no modo janela"),
         ("gravacaoFundo", "Gravação da Xbox Game Bar", "gravação de clipes e capturas durante o jogo"),
         ("precisaoPonteiro", "Precisão do ponteiro", "aceleração do mouse do Windows"),
-        ("transparencia", "Transparência do Windows", "efeito translúcido nas janelas"),
         ("naoPerturbeEmJogo", "Não perturbe durante o jogo", "silencia notificações durante o jogo"),
     };
 
@@ -104,43 +111,62 @@ static class AcoesJogos
     public static Ajustes3D Efetivos(Config c, PerfilJogo? j, Faixas? f) =>
         AjustesGraficos.ComJogoAberto(c, j, () => OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, f?.Pecas.PlacaDeVideo.Modelo ?? ""));
 
+    // Perfil que não está em uso mostra o que ele guarda; o ativo, o que está valendo.
+    public static Ajustes3D Efetivos(Config c, AlvoGrafico alvo, Faixas? f) => Efetivos(c, DoAlvo(c, alvo), f);
+
+    static PerfilJogo? DoAlvo(Config c, AlvoGrafico alvo) =>
+        alvo.Exe is { } exe ? c.Jogos.Lista.FirstOrDefault(x => x.Executavel == exe)
+        : alvo.Perfil is { } p && p != c.PerfilAtivo ? new PerfilJogo { Perfil = p } : null;
+
     public static bool Ligado(Ajustes3D efetivos, string chave, Faixas? f) =>
         Chave(efetivos, chave) ?? f?.Campos.GetValueOrDefault("graficos." + chave)?.Atual == 1;
 
     public static bool Disponivel(Faixas? f, string chave) => f?.Campos.GetValueOrDefault("graficos." + chave) is { Disponivel: true };
 
     // Os que não funcionam juntos mudam na mesma gravação, e o aviso diz quais.
-    public static Task<bool> Alternar(string? exe, string chave, bool ligar, string ok, Action<Ajustes3D>? mais = null)
+    public static Task<bool> Alternar(AlvoGrafico alvo, string chave, bool ligar, string ok, Action<Ajustes3D>? mais = null)
     {
         var c = App.Lig.Config;
         if (c is null) return Task.FromResult(false);
-        var j = exe is null ? null : c.Jogos.Lista.FirstOrDefault(x => x.Executavel == exe);
-        var emUso = Efetivos(c, j, App.Lig.Faixas);
+        var emUso = Efetivos(c, alvo, App.Lig.Faixas);
         var junto = AjustesGraficos.Acompanham(chave, ligar, k => Ligado(emUso, k, App.Lig.Faixas));
-        foreach (var (k, v) in junto) ok += $" {(k == "nitidez" ? "Nitidez de imagem" : Chaves.First(x => x.Chave == k).Nome)}: {(v ? "ligado" : "desligado")} junto.";
-        return Graficos(exe, g =>
+        foreach (var (k, v) in junto) ok += $" {NomeDe(k)}: {(v ? "ligado" : "desligado")} junto.";
+        return Graficos(alvo, g =>
         {
             Chave(g, chave, ligar);
+            if (chave == "chill" && ligar && emUso.LimiteQuadros is > 0 and var limite) AjustesGraficos.DefinirLimite(g, limite);
             foreach (var (k, v) in junto) Chave(g, k, v);
             mais?.Invoke(g);
         }, ok);
     }
 
-    public static Task<bool> Graficos(string? exe, Action<Ajustes3D> mudar, string? ok = null)
+    public static Task<bool> Graficos(AlvoGrafico alvo, Action<Ajustes3D> mudar, string? ok = null)
     {
         var c = App.Lig.Config;
         if (c is null) return Task.FromResult(false);
         var n = Json.Copia(c);
-        if (exe is null) mudar(n.Jogos.Global);
-        else
+        if (alvo.Exe is { } exe)
         {
             var j = n.Jogos.Lista.FirstOrDefault(x => x.Executavel == exe);
             if (j is null) return Task.FromResult(false);
             j.Graficos ??= new Ajustes3D();
             mudar(j.Graficos);
+            j.Graficos = AjustesGraficos.SoProprios(j.Graficos, SemProprios(c, j));
+        }
+        else if (alvo.Perfil is null || alvo.Perfil == n.PerfilAtivo) mudar(n.Jogos.Global);
+        else
+        {
+            var p = n.Perfis.FirstOrDefault(x => x.Nome == alvo.Perfil);
+            if (p is null) return Task.FromResult(false);
+            mudar(p.Graficos ??= new Ajustes3D());
         }
         return Enviar(n, ok);
     }
+
+    public static Ajustes3D SemProprios(Config c, PerfilJogo j) => Efetivos(c, new PerfilJogo { Perfil = j.Perfil }, App.Lig.Faixas);
+
+    public static Task<bool> VoltarAoPerfil(string exe, string? recurso, string ok) =>
+        Jogo(exe, j => { j.Graficos = recurso is null ? null : AjustesGraficos.Sem(j.Graficos, recurso); if (recurso is null) j.LimiteQuadros = null; }, ok);
 
     public static Task<bool> Jogo(string exe, Action<PerfilJogo> mudar, string? ok = null)
     {

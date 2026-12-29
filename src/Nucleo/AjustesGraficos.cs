@@ -78,24 +78,98 @@ public static class AjustesGraficos
         return Json.DeTexto<Ajustes3D>(r.ToJsonString())!;
     }
 
+    public static Ajustes3D Efetivos(Ajustes3D doPerfil, PerfilJogo? j)
+    {
+        var r = Efetivos(doPerfil, j?.Graficos);
+        if (j?.LimiteQuadros is int l) DefinirLimite(r, l);
+        return r;
+    }
+
+    static IEnumerable<string> DoRecurso(string recurso) => Recurso(recurso).Niveis.Select(n => n.Campo).Prepend(recurso);
+
+    public static bool Proprio(Ajustes3D? a, string recurso) => a is not null && Valores(a) is var v && DoRecurso(recurso).Any(v.ContainsKey);
+
+    public static int Proprios(Ajustes3D? a) => a is null ? 0 : Recursos.Count(r => Proprio(a, r.Campo));
+
+    public static Ajustes3D? Sem(Ajustes3D? a, string recurso)
+    {
+        if (a is null) return null;
+        var r = JsonNode.Parse(Json.Texto(a))!.AsObject();
+        foreach (var campo in DoRecurso(recurso)) r[campo] = null;
+        var n = Json.DeTexto<Ajustes3D>(r.ToJsonString())!;
+        return Valores(n).Count == 0 ? null : n;
+    }
+
+    // Escolha do jogo igual à do perfil não é própria: segue o perfil quando ele mudar.
+    public static Ajustes3D? SoProprios(Ajustes3D? doJogo, Ajustes3D doPerfil)
+    {
+        if (doJogo is null) return null;
+        var perfil = Valores(doPerfil);
+        var r = JsonNode.Parse(Json.Texto(doJogo))!.AsObject();
+        foreach (var (campo, valor) in Valores(doJogo)) if (perfil.GetValueOrDefault(campo) == valor) r[campo] = null;
+        var n = Json.DeTexto<Ajustes3D>(r.ToJsonString())!;
+        return Valores(n).Count == 0 ? null : n;
+    }
+
+    public const int LimiteUsual = 60, MenorLimite = 20, MaiorLimite = 1000;
+    const int MenorChill = 30, MaiorChill = 300;
+
+    // O Chill ligado também segura os quadros: vale o menor dos dois.
+    public static int? Limite(Ajustes3D a)
+    {
+        int? geral = a.LimiteQuadros is > 0 and var l ? l : null;
+        return a.Chill != true || a.ChillMax is not int chill ? geral : geral is int g ? Math.Min(g, chill) : chill;
+    }
+
+    // Com o Chill ligado o limite é o máximo dele; fora do que ele aceita, o Chill sai e o limite fica.
+    public static void DefinirLimite(Ajustes3D a, int? quadros)
+    {
+        if (a.Chill == true && quadros is >= MenorChill and <= MaiorChill)
+        {
+            a.ChillMax = quadros;
+            a.ChillMin = Math.Min(a.ChillMin ?? quadros.Value, quadros.Value);
+            if (a.LimiteQuadros > 0) a.LimiteQuadros = quadros;
+            return;
+        }
+        if (a.Chill == true) a.Chill = false;
+        a.LimiteQuadros = quadros;
+    }
+
+    // Nulo segue o perfil. O Chill próprio do jogo acompanha, senão ele continuaria segurando no valor anterior.
+    public static void DefinirLimiteDoJogo(PerfilJogo j, Ajustes3D doPerfil, int? limiteDoPerfil, int? quadros)
+    {
+        int alvo = quadros ?? limiteDoPerfil ?? 0;
+        if (j.Graficos is { Chill: true } g)
+        {
+            DefinirLimite(g, alvo);
+            g.LimiteQuadros = null;
+            if (g.Chill == false && doPerfil.Chill != true) j.Graficos = Sem(g, "chill");
+        }
+        j.LimiteQuadros = alvo == (limiteDoPerfil ?? 0) ? null : alvo;
+    }
+
+    // O RivaTuner instalado aplica o limite no lugar do driver, para os dois nunca ficarem ligados juntos.
+    public static void LimiteParaODriver(Ajustes3D a, bool rivaTuner, bool semLimiteDesliga)
+    {
+        a.Frtc = a.LimiteQuadros is int l ? l > 0 && !rivaTuner : semLimiteDesliga ? false : null;
+        a.FrtcFps = a.Frtc == true ? a.LimiteQuadros : null;
+        a.LimiteQuadros = null;
+    }
+
     public static Ajustes3D? DoPerfil(Config c, PerfilJogo j) =>
-        c.Perfis.FirstOrDefault(p => p.Nome == j.Perfil) is { } p && p.Areas.Contains("graficos") ? p.Graficos : null;
+        c.Perfis.FirstOrDefault(p => p.Nome == c.Jogos.PerfilDe(j)) is { } p && p.Areas.Contains("graficos") ? p.Graficos : null;
 
     // O que vale com o jogo aberto: o campo vazio do perfil dele volta ao original do driver, não ao global em uso.
     public static Ajustes3D ComJogoAberto(Config c, PerfilJogo? j, Func<OriginaisDeVideo> originais)
     {
-        if (j is null || DoPerfil(c, j) is not { } doPerfil) return Efetivos(c.Jogos.Global, j?.Graficos);
+        if (j is null || DoPerfil(c, j) is not { } doPerfil) return Efetivos(c.Jogos.Global, j);
         var valores = originais().Valores;
-        var r = JsonNode.Parse(Json.Texto(Efetivos(doPerfil, j.Graficos)))!.AsObject();
+        var r = JsonNode.Parse(Json.Texto(Efetivos(doPerfil, j)))!.AsObject();
         void Completar(string campo, JsonNode? valor) { if (r[campo] is null) r[campo] = valor; }
-        foreach (var campo in Recursos.SelectMany(x => x.Niveis.Select(n => n.Campo).Prepend(x.Campo)))
+        foreach (var campo in Recursos.Where(x => x.Campo != "frtc").SelectMany(x => x.Niveis.Select(n => n.Campo).Prepend(x.Campo)))
             if (valores.TryGetValue("graficos." + campo, out var v) && !v.StartsWith('#'))
                 Completar(campo, bool.TryParse(v, out bool ligado) ? ligado : campo != "suavizacaoNivel" && int.TryParse(v, out int n) ? n : v);
-        if (int.TryParse(valores.GetValueOrDefault("graficos.limite"), out int fps) && r["frtc"] is null)
-        {
-            r["frtc"] = fps > 0;
-            if (fps > 0) r["frtcFps"] = fps;
-        }
+        if (int.TryParse(valores.GetValueOrDefault("graficos.limite"), out int fps)) Completar("limiteQuadros", fps);
         return Json.DeTexto<Ajustes3D>(r.ToJsonString())!;
     }
 

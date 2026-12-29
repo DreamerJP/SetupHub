@@ -12,6 +12,10 @@ interface IProcessador
     // O que a BIOS deixou ao ligar: é o que "padrão" devolve.
     ConfigProcessador Inicial { get; }
     List<int?> CoInicial { get; }
+    // Vazio no que ainda está como a BIOS deixou.
+    ConfigProcessador Gravado { get; }
+    // O que a BIOS já tem gravado para a próxima partida; nulo sem mudança à espera. O kit não informa: o serviço guarda.
+    bool? SmtAoReiniciar { get; set; }
     (ConfigProcessador cfg, List<int?> co)? PartidaGuardada { get; set; }
     HashSet<string> Recusados { get; }
     event Action<string>? Recusou;

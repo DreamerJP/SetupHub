@@ -12,6 +12,8 @@ sealed class ProcessadorSemAjustes : IProcessador
     public int Nucleos => 0;
     public ConfigProcessador Inicial { get; } = new();
     public List<int?> CoInicial { get; } = new();
+    public ConfigProcessador Gravado { get; } = new();
+    public bool? SmtAoReiniciar { get; set; }
     public (ConfigProcessador cfg, List<int?> co)? PartidaGuardada { get; set; }
     public HashSet<string> Recusados { get; } = new();
     public event Action<string>? Recusou { add { } remove { } }

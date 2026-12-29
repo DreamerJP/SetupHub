@@ -1,24 +1,20 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.Text.Json.Nodes;
 using SetupHub.Nucleo;
-using SetupHub.Servico.Hardware;
 
 namespace SetupHub.Servico;
 
 sealed partial class Motor
 {
     PerfilJogo? jogoAtual;
-    string? perfilAntesDoJogo;
-    string? perfilAutomatico;
-    string? perfilAntesAutomatico;
-    string? perfilAntesHorario;
-    string ultimoMinuto = "";
     readonly Dictionary<string, long> alertaDesde = new();
     readonly HashSet<string> alertasAvisados = new();
+    public double SegundosOcioso;
+    // Uma troca por vez: a seguinte é decidida com o resultado da anterior.
+    readonly SemaphoreSlim travaTroca = new(1, 1);
 
-    void Automacao(Config c)
+    void Automacao()
     {
+        if (!hardwareLido.Task.IsCompleted) return;
         HashSet<string> abertos;
         try
         {
@@ -26,70 +22,68 @@ sealed partial class Motor
             foreach (var p in Process.GetProcesses()) { try { abertos.Add(p.ProcessName + ".exe"); } catch { } finally { p.Dispose(); } }
         }
         catch { return; }
+        bool Aberto(string exe) => abertos.Contains(Path.GetFileName(exe));
 
-        var jogo = c.Jogos.Lista.FirstOrDefault(j => abertos.Contains(Path.GetFileName(j.Executavel)));
-        if (jogo?.Executavel != jogoAtual?.Executavel)
+        if (!travaTroca.Wait(0)) return;
+        bool soltar = true;
+        try
         {
-            var antes = jogoAtual;
-            jogoAtual = jogo;
-            _ = Task.Run(() => TrocarJogo(antes, jogo));
-        }
-        else if (jogo is null)
-        {
-            var prog = c.Perfis.FirstOrDefault(p => p.Programas.Any(x => abertos.Contains(Path.GetFileName(x))));
-            if (prog?.Nome != perfilAutomatico)
+            Config c; lock (trava) c = config;
+            var jogo = c.Jogos.Lista.FirstOrDefault(j => Aberto(j.Executavel));
+            var presentes = TrocaAutomatica.Presentes(c, jogo, Aberto, SegundosOcioso, DateTime.Now);
+            DecisaoDeTroca? decisao;
+            bool guardar;
+            lock (travaMaquina)
             {
-                if (prog is not null)
-                {
-                    perfilAntesAutomatico ??= c.PerfilAtivo;
-                    perfilAutomatico = prog.Nome;
-                    _ = Task.Run(() => AplicarPerfil(prog.Nome, "programa aberto"));
-                }
-                else if (perfilAutomatico is not null)
-                {
-                    var volta = perfilAntesAutomatico;
-                    perfilAutomatico = null; perfilAntesAutomatico = null;
-                    if (volta is not null) _ = Task.Run(() => AplicarPerfil(volta, "programa fechado"));
-                }
+                var antes = Json.Texto(maquina.Troca);
+                decisao = TrocaAutomatica.Decidir(c, maquina.Troca, presentes);
+                guardar = Json.Texto(maquina.Troca) != antes;
             }
+            if (guardar) SalvarMaquina();
+            var anterior = jogoAtual;
+            bool outroJogo = jogo?.Executavel != anterior?.Executavel;
+            if (!outroJogo && decisao is null) return;
+            soltar = false;
+            _ = Task.Run(async () => { try { await Executar(decisao, outroJogo, anterior, jogo); } finally { travaTroca.Release(); } });
         }
-
-        var minuto = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
-        if (minuto != ultimoMinuto)
-        {
-            ultimoMinuto = minuto;
-            Horarios(c, minuto);
-        }
-        RegrasEnergia(c, abertos);
+        finally { if (soltar) travaTroca.Release(); }
     }
 
-    string? planoPorRegra;
-    public double SegundosOcioso;
-
-    void RegrasEnergia(Config c, HashSet<string> abertos)
+    async Task Executar(DecisaoDeTroca? decisao, bool outroJogo, PerfilJogo? anterior, PerfilJogo? jogo)
     {
-        string? alvo = null;
-        foreach (var r in c.Energia.Regras.Where(x => x.Ligada))
+        if (outroJogo)
         {
-            bool ativa = r.Tipo switch
-            {
-                "programa" => r.Programa is not null && abertos.Contains(Path.GetFileName(r.Programa)),
-                "horario" => Horario.Dentro(r.Inicio, r.Fim, DateTime.Now),
-                "ocioso" => SegundosOcioso >= r.Minutos * 60,
-                _ => false,
-            };
-            if (ativa) { alvo = r.Plano; break; }
+            if (anterior is not null) Registro.Info($"Jogo fechado: {anterior.Nome}.");
+            if (jogo is not null) Registro.Info($"Jogo aberto: {jogo.Nome}.");
+            Config c; lock (trava) c = config;
+            graficosAntesDoJogo = jogo is null ? null : decisao is not null ? Json.Copia(c.Jogos.Global) : GraficosDaBase(c);
+            jogoAtual = jogo;
         }
-        if (alvo == planoPorRegra) return;
-        var antes = planoPorRegra;
-        planoPorRegra = alvo;
-        var plano = alvo ?? c.Energia.Plano;
-        if (plano is null) return;
-        _ = Task.Run(() =>
-        {
-            var f = Energia.Aplicar(new ConfigEnergia { Plano = plano, Planos = c.Energia.Planos });
-            Registro.Info($"Plano de energia {(alvo is null ? "de volta para" : "trocado para")} {Padroes.NomePlano(plano)}" + (f.Count > 0 ? ": " + string.Join(", ", f) : "."));
-        });
+        try { if (decisao is not null) await AplicarPerfil(decisao.Perfil, decisao.Motivo, decisao.AreasDeAntes); }
+        catch (Exception e) { Avisar($"O perfil {decisao!.Perfil} não entrou ({decisao.Motivo}): {e.Message}"); }
+        if (!outroJogo) return;
+        try { await AjustesDoJogo(anterior, jogo); }
+        catch (Exception e) { Registro.Erro("Troca de jogo", e); }
+        await Evento("jogo", Json.Elemento(new EventoTexto { Tipo = jogo is null ? "fechado" : "aberto", Texto = jogo?.Nome ?? anterior?.Nome ?? "" }));
+    }
+
+    // Serviço reiniciado com o jogo aberto: o perfil do jogo já está em uso, e o ajuste dos demais programas é o do perfil que volta.
+    Ajustes3D? GraficosDaBase(Config c)
+    {
+        string? nome; lock (travaMaquina) nome = maquina.Troca.Base;
+        return nome is not null && nome != c.PerfilAtivo && c.Perfis.FirstOrDefault(p => p.Nome == nome) is { Graficos: { } g } b && b.Areas.Contains("graficos") ? Json.Copia(g) : null;
+    }
+
+    async Task AjustesDoJogo(PerfilJogo? antes, PerfilJogo? agora)
+    {
+        Config c; lock (trava) c = config;
+        bool Algum(Func<PerfilJogo, object?> campo) => new[] { antes, agora }.Any(j => j is not null && campo(j) is not null);
+        if (agora?.Processador is { } proprio) await GravarProcessador(proprio);
+        else if (antes?.Processador is not null) await GravarProcessador(c.Processador);
+        if (Algum(c.Jogos.LuzDe) && luz.Disponivel) luz.Aplicar(LuzEfetiva(c));
+        bool ventoinha = Algum(c.Jogos.VentoinhasDe);
+        if (agente is not null && (antes is not null || ventoinha || agora is { Graficos: not null } or { LimiteQuadros: not null }))
+            await PedirAgente(new PedidoAgente { Graficos = GraficosEfetivos(c), LimiteQuadros = LimiteEfetivo(c), Ventoinha = ventoinha ? VentoinhasEfetivas(c).Gpu : null });
     }
 
     // A entrada pode ter sido editada com o jogo aberto.
@@ -99,7 +93,7 @@ sealed partial class Motor
 
     ConfigVentoinhas VentoinhasEfetivas(Config c)
     {
-        var nivel = JogoNaConfig(c)?.Ventoinhas;
+        var nivel = JogoNaConfig(c) is { } j ? c.Jogos.VentoinhasDe(j) : null;
         if (nivel is null) return c.Ventoinhas;
         var cache = ventoinhasJogo;
         if (ReferenceEquals(cache.de, c) && cache.nivel == nivel) return cache.v!;
@@ -109,9 +103,11 @@ sealed partial class Motor
         return v;
     }
 
+    string? LuzDoJogo(Config c) => JogoNaConfig(c) is { } j ? c.Jogos.LuzDe(j) : null;
+
     ConfigLuz LuzEfetiva(Config c)
     {
-        var plano = JogoNaConfig(c)?.Luz;
+        var plano = LuzDoJogo(c);
         if (plano is null || !c.Luz.Planos.Any(p => p.Nome == plano)) return c.Luz;
         var l = Json.Copia(c.Luz);
         l.Plano = plano;
@@ -120,72 +116,14 @@ sealed partial class Motor
     }
 
     // Campo vazio no envio devolve o valor do driver.
-    Ajustes3D GraficosEfetivos(Config c) => JogosPeloDriver ? graficosAntesDoJogo ?? c.Jogos.Global : AjustesGraficos.Efetivos(c.Jogos.Global, JogoNaConfig(c)?.Graficos);
+    Ajustes3D GraficosEfetivos(Config c) => JogosPeloDriver ? graficosAntesDoJogo ?? c.Jogos.Global : AjustesGraficos.Efetivos(c.Jogos.Global, JogoNaConfig(c));
 
     // O RivaTuner limita o jogo aberto; o limite do driver já está no perfil do jogo.
-    int LimiteEfetivo(Config c) => (JogosPeloDriver && !faixas.RivaTuner ? null : JogoNaConfig(c)?.LimiteQuadros) ?? c.Jogos.LimiteQuadros ?? 0;
+    int LimiteEfetivo(Config c) => (JogosPeloDriver && !faixas.RivaTuner ? GraficosEfetivos(c) : AjustesGraficos.Efetivos(c.Jogos.Global, JogoNaConfig(c))).LimiteQuadros ?? 0;
 
     // O driver lê os ajustes ao abrir o programa: ficam gravados antes, no perfil de cada jogo, e o global não muda com o jogo aberto.
     bool JogosPeloDriver => faixas.Campos.GetValueOrDefault("graficos.jogosNoDriver") is { Disponivel: true };
     Ajustes3D? graficosAntesDoJogo;
-
-    async Task TrocarJogo(PerfilJogo? antes, PerfilJogo? agora)
-    {
-        try
-        {
-            if (antes is not null)
-            {
-                Registro.Info($"Jogo fechado: {antes.Nome}.");
-                var volta = perfilAntesDoJogo;
-                perfilAntesDoJogo = null;
-                graficosAntesDoJogo = null;
-                if (volta is not null && antes.Perfil is not null) await AplicarPerfil(volta, "jogo fechado");
-                Config c; lock (trava) c = config;
-                if (antes.Processador is not null) await GravarProcessador(c.Processador);
-                if (antes.Luz is not null && luz.Disponivel) luz.Aplicar(LuzEfetiva(c));
-                if (agente is not null)
-                    await PedirAgente(new PedidoAgente { Graficos = GraficosEfetivos(c), LimiteQuadros = LimiteEfetivo(c), Ventoinha = antes.Ventoinhas is null ? null : VentoinhasEfetivas(c).Gpu });
-            }
-            if (agora is not null)
-            {
-                Registro.Info($"Jogo aberto: {agora.Nome}.");
-                Config c; lock (trava) c = config;
-                if (agora.Perfil is not null && agora.Perfil != c.PerfilAtivo)
-                {
-                    perfilAntesDoJogo = c.PerfilAtivo;
-                    graficosAntesDoJogo = Json.Copia(c.Jogos.Global);
-                    await AplicarPerfil(agora.Perfil, $"jogo {agora.Nome} aberto");
-                    lock (trava) c = config;
-                }
-                if (agora.Processador is not null) await GravarProcessador(agora.Processador);
-                if (agora.Luz is not null && luz.Disponivel) luz.Aplicar(LuzEfetiva(c));
-                if (agente is not null && (agora.Graficos is not null || agora.LimiteQuadros is not null || agora.Ventoinhas is not null))
-                    await PedirAgente(new PedidoAgente { Graficos = GraficosEfetivos(c), LimiteQuadros = LimiteEfetivo(c), Ventoinha = agora.Ventoinhas is null ? null : VentoinhasEfetivas(c).Gpu });
-            }
-            await Evento("jogo", Json.Elemento(new EventoTexto { Tipo = agora is null ? "fechado" : "aberto", Texto = agora?.Nome ?? antes?.Nome ?? "" }));
-        }
-        catch (Exception e) { Registro.Erro("Troca de jogo", e); }
-    }
-
-    void Horarios(Config c, string minuto)
-    {
-        foreach (var p in c.Perfis)
-        {
-            if (string.IsNullOrEmpty(p.Horario)) continue;
-            var partes = p.Horario.Split('-', StringSplitOptions.TrimEntries);
-            if (partes[0] == minuto && c.PerfilAtivo != p.Nome && jogoAtual is null)
-            {
-                perfilAntesHorario = c.PerfilAtivo;
-                _ = Task.Run(() => AplicarPerfil(p.Nome, $"horário {minuto}"));
-            }
-            else if (partes.Length > 1 && partes[1] == minuto && c.PerfilAtivo == p.Nome && perfilAntesHorario is not null)
-            {
-                var volta = perfilAntesHorario;
-                perfilAntesHorario = null;
-                _ = Task.Run(() => AplicarPerfil(volta, $"fim do horário de {p.Nome}"));
-            }
-        }
-    }
 
     // Temperatura só alerta depois de 5 s acima do valor.
     void Alertas(Config c, Estado e, Dictionary<string, double> l)

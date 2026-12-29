@@ -24,25 +24,25 @@ sealed class Jogos : Tela
     Escolha perfil = null!, ventoinhas = null!, luzPlano = null!;
     CorEscolha corJogo = null!;
     CampoNum limite = null!;
-    UIElement colPerfil = null!, colVentoinhas = null!, colLuz = null!, colLimite = null!;
-    TextBlock notaLimite = null!;
-    UIElement blocoLimite = null!, linhaTodos = null!;
-    Grid gradeAbrir = null!;
-    readonly Border vagaCab = new(), vagaGrade = new(), vagaAtalhos = new();
+    UIElement colVentoinhas = null!, colLuz = null!, linhaLimite = null!;
+    TextBlock notaLimite = null!, tituloGraficos = null!;
+    Escolha perfilEditado = null!;
+    Botao voltarTudo = null!;
+    readonly Border vagaAtalhos = new();
+    string? editando;
     Segmentado? atalhosLimite;
     List<string> presetsLimite = new();
     double hzAtalhos = -1;
     readonly Dictionary<string, (Chave c, TextBlock desc)> chaves = new();
-    Deslizante nitidez = null!, ampliacao = null!;
-    TextBlock nitidezTxt = null!, ampliacaoTxt = null!, vsyncTxt = null!;
+    readonly List<(string Recurso, Botao Voltar)> marcas = new();
+    Deslizante nitidez = null!;
+    TextBlock nitidezTxt = null!, vsyncTxt = null!;
     Escolha vsync = null!, texturas = null!, suavizacao = null!, metodo = null!, tesselacao = null!;
     Border linhaMetodo = null!;
     readonly List<(string Recurso, Border Linha, Action<Ajustes3D, Faixas?> Pintar)> niveis = new();
-    Botao limpar = null!;
-    Border cartaoAmd = null!, cartaoNvidia = null!, linhaLimiteDriver = null!;
+    Border cartaoAmd = null!, cartaoNvidia = null!, cartaoWindows = null!, cartaoSobreposicao = null!;
     Chave latencia = null!;
     Escolha energiaNvidia = null!, vsyncNvidia = null!, texturasNvidia = null!;
-    CampoNum limiteDriver = null!;
     Chave sobreLigada = null!;
     readonly Dictionary<string, Chave> sobreItens = new();
     Border linhaConsumo = null!;
@@ -62,7 +62,7 @@ sealed class Jogos : Tela
     {
         windowsLido = AcoesJogos.WindowsAgora();
         Cabecalho("Jogos", () => "perfil aplicado ao abrir o jogo e desfeito ao fechar");
-        var direita = K.Col(12, MontarAbrir(), MontarMeio());
+        var direita = K.Col(12, MontarAbrir(), MontarGraficos(), MontarMeio());
         direita.Margin = new Thickness(0, 12, 20, 20);
         ajustes = Rolagem(direita);
         var jogos = MontarLista();
@@ -101,8 +101,8 @@ sealed class Jogos : Tela
         lista.Children.Clear();
         var c = Cfg;
         if (c is null) return;
-        var itens = c.Jogos.Lista.Select(j => (Executavel: (string?)j.Executavel, j.Nome, Est?.Jogo == j.Nome ? "aberto agora" : j.Perfil is null ? "sem perfil" : "perfil " + j.Perfil)).ToList();
-        itens.Insert(0, (null, "Todos os jogos", "jogos sem perfil próprio"));
+        var itens = c.Jogos.Lista.Select(j => (Executavel: (string?)j.Executavel, j.Nome, Est?.Jogo == j.Nome ? "aberto agora" : Resumo(c.Jogos.PerfilDe(j), Personalizado(j)))).ToList();
+        itens.Insert(0, (null, "Todos os jogos", Resumo(c.Jogos.Perfil, false)));
         foreach (var (e, nome, sub) in itens)
         {
             bool on = e == exe;
@@ -123,6 +123,11 @@ sealed class Jogos : Tela
             if (e is null) todos.Content = b; else lista.Children.Add(b);
         }
     }
+
+    static bool Personalizado(PerfilJogo j) => j.Perfil is not null || j.Ventoinhas is not null || j.Luz is not null || j.LimiteQuadros is not null || AjustesGraficos.Proprios(j.Graficos) > 0;
+
+    static string Resumo(string? perfil, bool personalizado) =>
+        perfil is not { Length: > 0 } ? personalizado ? "personalizado" : "sem perfil" : personalizado ? perfil + ", personalizado" : "perfil " + perfil;
 
     ImageSource? Icone(string arquivo)
     {
@@ -155,37 +160,82 @@ sealed class Jogos : Tela
         if (Cfg is not null) PintarLista();
     }
 
+    static readonly (string, string)[] Niveis = { ("", "Do perfil"), ("silencioso", "Silencioso"), ("equilibrado", "Equilibrado"), ("forte", "Forte"), ("maximo", "Máximo") };
+
+    // Na página de um jogo, a escolha de seguir o padrão dos jogos.
+    const string Padrao = "*";
+
     Border MontarAbrir()
     {
         tituloAbrir = K.Titulo("");
+        tituloAbrir.VerticalAlignment = VerticalAlignment.Center;
         tirar = Botao.Contorno("Remover da lista", () => { if (exe is string e) _ = Tirar(e); }, 30);
         tirar.Width = 120;
-        perfil = new Escolha(Array.Empty<(string, string)>(), null, 36);
-        perfil.Escolheu += v => _ = Jogo(j => j.Perfil = v == "" ? null : v, "Perfil do jogo atualizado.");
-        ventoinhas = new Escolha(new[] { ("", "Do perfil"), ("silencioso", "Silencioso"), ("equilibrado", "Equilibrado"), ("forte", "Forte"), ("maximo", "Máximo") }, "", 36);
-        ventoinhas.Escolheu += v => _ = Jogo(j => j.Ventoinhas = v == "" ? null : v, "Ventoinhas do jogo atualizadas.");
-        luzPlano = new Escolha(Array.Empty<(string, string)>(), null, 36);
-        luzPlano.Escolheu += v => _ = Jogo(j => j.Luz = v == "" ? null : v, "Luz do jogo atualizada.");
+        Escolha Campo(string nome, Action<PerfilJogo, string?> noJogo, Action<ConfigJogos, string?> emTodos)
+        {
+            var e = new Escolha(Array.Empty<(string, string)>(), null, 36);
+            e.Escolheu += v => _ = exe is null
+                ? Gravar(c => emTodos(c.Jogos, v == "" ? null : v), $"{nome} de todos os jogos atualizado.")
+                : Jogo(j => noJogo(j, v == Padrao ? null : v), $"{nome} do jogo atualizado.");
+            return e;
+        }
+        perfil = Campo("Perfil do PC", (j, v) => j.Perfil = v, (j, v) => j.Perfil = v);
+        ventoinhas = Campo("Nível das ventoinhas", (j, v) => j.Ventoinhas = v, (j, v) => j.Ventoinhas = v);
+        luzPlano = Campo("Plano de luz", (j, v) => j.Luz = v, (j, v) => j.Luz = v);
         corJogo = new CorEscolha("#6FC3E8", 36);
         corJogo.Escolheu += v => _ = Jogo(j => j.Cor = v, "Cor do jogo atualizada.");
-        limite = new CampoNum(null, "", double.NaN, 36) { Width = double.NaN };
-        limite.Confirmou += v => _ = Limite(v);
         UIElement Coluna(string rotulo, UIElement controle) => K.Col(5, K.T(rotulo, 12.5, P.Apagado), controle);
-        colPerfil = Coluna("Perfil do PC", perfil);
         colVentoinhas = Coluna("Ventoinhas", ventoinhas);
         colLuz = Coluna("Luz", K.Grade("* auto", 6, luzPlano, corJogo));
-        // O mesmo campo muda de lugar: na grade do jogo escolhido, ou ao lado dos atalhos quando vale para todos os jogos.
-        blocoLimite = K.Grade("* auto", 6, limite, K.T("por segundo", 13, P.Apagado));
-        colLimite = Coluna("Limite de quadros", vagaGrade);
-        vagaCab.Width = 170; vagaCab.VerticalAlignment = VerticalAlignment.Top;
-        var ou = K.T("ou", 13, P.Apagado); ou.VerticalAlignment = VerticalAlignment.Top; ou.Margin = new Thickness(0, 8, 0, 0);
+        return K.Cartao(K.Col(10, K.Grade("* auto", 10, tituloAbrir, tirar), K.Iguais(3, 12, new[] { Coluna("Perfil do PC", perfil), colVentoinhas, colLuz })));
+    }
+
+    // Os gráficos são de cada perfil: em "Todos os jogos" escolhe-se qual, e o jogo muda só o que for dele.
+    AlvoGrafico Alvo => exe is null ? new(null, editando) : new(exe);
+
+    Border MontarGraficos()
+    {
+        tituloGraficos = K.Titulo("");
+        tituloGraficos.VerticalAlignment = VerticalAlignment.Center;
+        perfilEditado = new Escolha(Array.Empty<(string, string)>(), null, 32) { Width = 200 };
+        perfilEditado.Escolheu += v => { editando = v == "" ? null : v; Atualizar(); };
+        voltarTudo = Botao.Contorno("Voltar tudo ao perfil", () => { if (exe is string e) _ = AcoesJogos.VoltarAoPerfil(e, null, "Gráficos e limite do jogo iguais aos do perfil."); }, 30);
+        voltarTudo.Width = 160;
+        limite = new CampoNum(null, "por segundo", 170, 36);
+        limite.Confirmou += v => _ = Limite(v is double d ? (int)Math.Round(d) : exe is null ? 0 : null);
+        limite.VerticalAlignment = VerticalAlignment.Top;
+        var ou = K.T("ou", 13, P.Apagado);
+        ou.VerticalAlignment = VerticalAlignment.Top;
         ou.Margin = new Thickness(12, 8, 12, 0);
-        var atalhosECampo = new WrapPanel { Children = { vagaAtalhos, new StackPanel { Orientation = Orientation.Horizontal, Children = { ou, vagaCab } } } };
-        linhaTodos = K.Col(6, K.T("Limite de quadros", 12.5, P.Apagado), atalhosECampo);
-        notaLimite = K.Nota("");
-        gradeAbrir = K.Iguais(4, 12, new[] { colPerfil, colVentoinhas, colLuz, colLimite });
-        tituloAbrir.VerticalAlignment = VerticalAlignment.Center;
-        return K.Cartao(K.Col(10, K.Grade("* auto", 10, tituloAbrir, tirar), linhaTodos, gradeAbrir, notaLimite));
+        var rotulo = K.T("Limite de quadros", 12.5, P.Apagado);
+        var marca = Marca(() => { if (exe is not null) _ = Limite(null); });
+        marcaLimite = marca;
+        var cabecalho = K.Lin(0, rotulo, marca);
+        cabecalho.MinHeight = 24;
+        linhaLimite = K.Col(4, cabecalho, new WrapPanel { Children = { vagaAtalhos, new StackPanel { Orientation = Orientation.Horizontal, Children = { ou, limite } } } });
+        notaLimite = K.Nota("Limite de quadros indisponível: RivaTuner não instalado.");
+        return K.Cartao(K.Col(10, K.Grade("* auto", 10, tituloGraficos, new Grid { Children = { perfilEditado, voltarTudo } }), linhaLimite, notaLimite));
+    }
+
+    Botao marcaLimite = null!;
+
+    static Botao Marca(Action voltar)
+    {
+        var b = new Botao
+        {
+            Width = 24, Height = 24, CornerRadius = new CornerRadius(6), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Próprio deste jogo. Voltar ao do perfil", Child = K.IconeCaixa("M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11", 14, P.Texto, 2), Visibility = Visibility.Collapsed,
+        };
+        b.Fundo(P.Poco); b.FundoSobre = P.BordaForte;
+        b.Clique += (_, _) => voltar();
+        return b;
+    }
+
+    Grid ComMarca(UIElement rotulo, string recurso, string nome)
+    {
+        var b = Marca(() => { if (exe is string e) _ = AcoesJogos.VoltarAoPerfil(e, recurso, $"{nome}: igual ao perfil."); });
+        marcas.Add((recurso, b));
+        return K.Grade("* auto", 0, rotulo, b);
     }
 
     // Os atalhos dependem da taxa da tela: refeitos só quando ela muda.
@@ -204,7 +254,7 @@ sealed class Jogos : Tela
         presetsLimite = ops.Select(o => o.Valor).ToList();
         const double largura = 118;
         atalhosLimite = new Segmentado(ops.Select(o => (o.Valor, o.Texto)), 34, largura);
-        atalhosLimite.Escolheu += v => _ = Limite(v.Length == 0 ? null : double.Parse(v, System.Globalization.CultureInfo.InvariantCulture));
+        atalhosLimite.Escolheu += v => _ = Limite(v.Length == 0 ? 0 : int.Parse(v));
         var desc = new Grid { Margin = new Thickness(3, 0, 3, 0) };
         for (int i = 0; i < ops.Count; i++)
         {
@@ -223,19 +273,45 @@ sealed class Jogos : Tela
 
     Task<bool> Jogo(Action<PerfilJogo> mudar, string ok) => exe is string e ? AcoesJogos.Jogo(e, mudar, ok) : Task.FromResult(false);
 
-    Task<bool> Limite(double? v)
+    // No jogo, nulo ou igual ao do perfil segue o perfil.
+    async Task Limite(int? l)
     {
-        int? l = v is double d ? (int)Math.Round(d) : null;
-        if (exe is null) return Gravar(c => { c.Jogos.LimiteQuadros = l; if (c.Jogos.Global.Frtc == true) { c.Jogos.Global.Frtc = false; c.Jogos.Global.FrtcFps = null; } }, l is null ? "Sem limite de quadros." : $"Limite de {l} quadros por segundo.");
-        return Jogo(j => j.LimiteQuadros = l, l is null ? "O jogo usa o limite geral." : $"Limite de {l} quadros por segundo neste jogo.");
+        if (Cfg is not { } c) return;
+        bool chill = AcoesJogos.Ligado(AcoesJogos.Efetivos(c, Alvo, Fx), "chill", Fx), continua = chill;
+        bool foi = exe is null
+            ? await AcoesJogos.Graficos(Alvo, g =>
+            {
+                if (chill) g.Chill = true;
+                AjustesGraficos.DefinirLimite(g, l);
+                continua = g.Chill == true;
+            })
+            : await AcoesJogos.Jogo(exe, j =>
+            {
+                var p = AcoesJogos.SemProprios(c, j);
+                AjustesGraficos.DefinirLimiteDoJogo(j, p, LimiteEmUso(p), l);
+                continua = AcoesJogos.Ligado(AjustesGraficos.Efetivos(p, j), "chill", Fx);
+            });
+        if (!foi) return;
+        App.Janela?.Aviso((l is null ? "Limite igual ao do perfil." : l == 0 ? "Sem limite de quadros." : $"Limite de {l} quadros por segundo.") + (chill && !continua ? " Chill: desligado junto." : ""));
+    }
+
+    int? LimiteEmUso(Ajustes3D g)
+    {
+        var a = Json.Copia(g);
+        double? Lida(string campo) => Fx?.Campos.GetValueOrDefault("graficos." + campo) is { Disponivel: true } f ? f.Atual : null;
+        a.Chill ??= Lida("chill") == 1;
+        a.ChillMax ??= (int?)Lida("chillMax");
+        // Na AMD, perfil sem limite escolhido desliga o do driver; na NVIDIA ele continua valendo.
+        if (a.LimiteQuadros is null && Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia && Lida("frtc") == 1) a.LimiteQuadros = (int?)Lida("frtcFps");
+        return AjustesGraficos.Limite(a);
     }
 
     UIElement MontarMeio()
     {
         // 500 e 360: as menores larguras em que os rótulos dos dois quadros não quebram; abaixo disso o segundo vai para a linha seguinte.
         var g = new Fluxo { EsticarAltura = false };
-        g.Children.Add(Fluxo.Item(K.Col(12, MontarAmd(), MontarNvidia(), MontarWindows()), 500, 1.5));
-        g.Children.Add(Fluxo.Item(MontarSobreposicao(), 360, 1));
+        g.Children.Add(Fluxo.Item(K.Col(12, MontarAmd(), MontarNvidia(), cartaoWindows = MontarWindows()), 500, 1.5));
+        g.Children.Add(Fluxo.Item(cartaoSobreposicao = MontarSobreposicao(), 360, 1));
         return g;
     }
 
@@ -252,10 +328,10 @@ sealed class Jogos : Tela
             var k = chave;
             c.Mudou += on => _ = Alternar(k, on);
             chaves[chave] = (c, d);
-            var g = K.Grade("* 40", 10, K.Col(0, K.T(nome), d), c);
+            var g = K.Grade("* 40", 10, ComMarca(K.Col(0, K.T(nome), d), chave, nome), c);
             g.VerticalAlignment = VerticalAlignment.Center;
-            var coluna = chave is "nitidezAreaTrabalho" or "morfologica" ? dir : esq;
-            if (chave == "nitidezAreaTrabalho") MontarNitidez(dir);
+            var coluna = chave is "morfologica" ? dir : esq;
+            if (chave == "morfologica") MontarNitidez(dir);
             coluna.Children.Add(Linha(g));
             switch (chave)
             {
@@ -263,8 +339,7 @@ sealed class Jogos : Tela
                     Nivel(esq, chave, "Resolução mínima", "boostResolucaoMin", "%", a => a.BoostResolucaoMin, (a, v) => a.BoostResolucaoMin = v);
                     break;
                 case "chill":
-                    Nivel(esq, chave, "Mínimo", "chillFps", " fps", a => a.ChillMin, (a, v) => { a.ChillMin = v; if (a.ChillMax < v) a.ChillMax = v; });
-                    Nivel(esq, chave, "Máximo", "chillMax", " fps", a => a.ChillMax, (a, v) => { a.ChillMax = v; if (a.ChillMin > v) a.ChillMin = v; });
+                    Nivel(esq, chave, "Mínimo", "chillFps", " fps", a => a.ChillMin, (a, v) => { a.ChillMin = v; if (a.ChillMax < v) a.ChillMax = v; }, LimiteEmUso);
                     break;
                 case "rsr":
                     Nivel(esq, chave, "Nitidez da ampliação", "rsrNitidez", "%", a => a.RsrNitidez, (a, v) => a.RsrNitidez = v);
@@ -276,24 +351,17 @@ sealed class Jogos : Tela
                     break;
             }
         }
-        vsync = Lista("Sincronia vertical", dir, new[] { ("desligado-salvo-app", "Do jogo"), ("ligado-salvo-app", "Do jogo ou ligada"), ("sempre-desligado", "Sempre desligada"), ("sempre-ligado", "Sempre ligada") },
+        vsync = Lista("Sincronia vertical", "vsync", dir, new[] { ("desligado-salvo-app", "Do jogo"), ("ligado-salvo-app", "Do jogo ou ligada"), ("sempre-desligado", "Sempre desligada"), ("sempre-ligado", "Sempre ligada") },
             v => g => g.Vsync = v, vsyncTxt = K.T("substituída pelo Enhanced Sync", 12, P.Apagado));
-        texturas = Lista("Filtro de texturas", dir, new[] { ("", "Do jogo"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x") },
+        texturas = Lista("Filtro de texturas", "anisotropica", dir, new[] { ("", "Do jogo"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x") },
             v => g => { g.Anisotropica = v != ""; if (v != "") g.AnisotropicaNivel = int.Parse(v); });
-        suavizacao = Lista("Suavização de bordas", dir, new[] { ("app", "Do jogo"), ("melhorar", "Do jogo, reforçada"), ("substituir 2", "2x"), ("substituir 4", "4x"), ("substituir 8", "8x") },
+        suavizacao = Lista("Suavização de bordas", "suavizacao", dir, new[] { ("app", "Do jogo"), ("melhorar", "Do jogo, reforçada"), ("substituir 2", "2x"), ("substituir 4", "4x"), ("substituir 8", "8x") },
             v => g => { var p = v.Split(' '); g.Suavizacao = p[0]; if (p.Length > 1) g.SuavizacaoNivel = p[1]; });
-        metodo = Lista("Método da suavização", dir, new[] { ("multiamostragem", "Múltipla"), ("adaptativa", "Adaptativa"), ("superamostragem", "Super") },
+        metodo = Lista("Método da suavização", null, dir, new[] { ("multiamostragem", "Múltipla"), ("adaptativa", "Adaptativa"), ("superamostragem", "Super") },
             v => g => g.SuavizacaoMetodo = v);
         linhaMetodo = (Border)dir.Children[^1];
-        tesselacao = Lista("Tesselação", dir, new[] { ("amd", "Pela AMD"), ("app", "Do jogo"), ("1", "Desligada"), ("2", "Até 2x"), ("4", "Até 4x"), ("6", "Até 6x"), ("8", "Até 8x"), ("16", "Até 16x"), ("32", "Até 32x"), ("64", "Até 64x") },
+        tesselacao = Lista("Tesselação", "tesselacao", dir, new[] { ("amd", "Pela AMD"), ("app", "Do jogo"), ("1", "Desligada"), ("2", "Até 2x"), ("4", "Até 4x"), ("6", "Até 6x"), ("8", "Até 8x"), ("16", "Até 16x"), ("32", "Até 32x"), ("64", "Até 64x") },
             v => g => { bool nivel = int.TryParse(v, out int n); g.Tesselacao = nivel ? "substituir" : v; if (nivel) g.TesselacaoNivel = n; });
-        ampliacao = new Deslizante(0, 100, 1, 0);
-        ampliacaoTxt = K.T("", 12, P.Apagado);
-        ampliacao.Movendo += v => ampliacaoTxt.Text = Porcento(v);
-        ampliacao.Mudou += v => _ = AcoesJogos.Graficos(exe, g => { g.AmpliacaoVideo = v >= 1; if (v >= 1) g.AmpliacaoVideoNivel = (int)v; }, v < 1 ? "Ampliação de vídeo desligada." : $"Ampliação de vídeo em {v:0}%.");
-        dir.Children.Add(Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Ampliação de vídeo"), ampliacaoTxt), ampliacao))));
-        limpar = Botao.Contorno("Limpar", () => _ = Fazer("jogos.limparCache", null, "Cache de sombreadores limpo. Os jogos recompilam o cache na próxima abertura."), 32);
-        dir.Children.Add(Linha(Centro(K.Grade("* 120", 10, Rotulo("Cache de sombreadores"), limpar))));
         var colunas = K.Grade("* *", 24, esq, dir);
         foreach (UIElement x in colunas.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
         return cartaoAmd = K.Cartao(K.Col(6, K.Titulo("Ajustes gráficos da AMD"), colunas), new Thickness(16, 14, 16, 6));
@@ -303,17 +371,13 @@ sealed class Jogos : Tela
     {
         var linhas = new StackPanel();
         latencia = new Chave();
-        latencia.Mudou += on => _ = AcoesJogos.Graficos(exe, g => g.AntiLag = on, $"Baixa latência: {(on ? "ligada" : "desligada")}.");
-        linhas.Children.Add(Linha(Centro(K.Grade("* 40", 10, K.Col(0, K.T("Baixa latência"), K.T("no máximo um quadro na fila da placa", 12, P.Apagado)), latencia))));
-        energiaNvidia = Lista("Gerenciamento de energia", linhas, new[] { ("normal", "Normal"), ("adaptativo", "Adaptativo"), ("maximo", "Máximo") }, v => g => g.ModoEnergia = v,
+        latencia.Mudou += on => _ = AcoesJogos.Graficos(Alvo, g => g.AntiLag = on, $"Baixa latência: {(on ? "ligada" : "desligada")}.");
+        linhas.Children.Add(Linha(Centro(K.Grade("* 40", 10, ComMarca(K.Col(0, K.T("Baixa latência"), K.T("no máximo um quadro na fila da placa", 12, P.Apagado)), "antiLag", "Baixa latência"), latencia))));
+        energiaNvidia = Lista("Gerenciamento de energia", "modoEnergia", linhas, new[] { ("normal", "Normal"), ("adaptativo", "Adaptativo"), ("maximo", "Máximo") }, v => g => g.ModoEnergia = v,
             K.T("Máximo mantém o clock alto durante o jogo", 12, P.Apagado));
-        vsyncNvidia = Lista("Sincronia vertical", linhas, new[] { ("desligado-salvo-app", "Do jogo"), ("sempre-desligado", "Sempre desligada"), ("sempre-ligado", "Sempre ligada") }, v => g => g.Vsync = v);
-        texturasNvidia = Lista("Filtro de texturas", linhas, new[] { ("", "Do jogo"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x") },
+        vsyncNvidia = Lista("Sincronia vertical", "vsync", linhas, new[] { ("desligado-salvo-app", "Do jogo"), ("sempre-desligado", "Sempre desligada"), ("sempre-ligado", "Sempre ligada") }, v => g => g.Vsync = v);
+        texturasNvidia = Lista("Filtro de texturas", "anisotropica", linhas, new[] { ("", "Do jogo"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x") },
             v => g => { g.Anisotropica = v != ""; g.AnisotropicaNivel = v == "" ? null : int.Parse(v); });
-        limiteDriver = new CampoNum(null, "", double.NaN, 32) { Width = double.NaN };
-        limiteDriver.Confirmou += v => _ = AcoesJogos.Graficos(null, g => { g.Frtc = v is not null; g.FrtcFps = v is double d ? (int)Math.Round(d) : null; }, v is double x ? $"Limite do driver: {x:0} quadros por segundo." : "Driver sem limite de quadros.");
-        linhaLimiteDriver = Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Limite de quadros do driver"), K.T("vazio: sem limite", 12, P.Apagado)), limiteDriver)));
-        linhas.Children.Add(linhaLimiteDriver);
         return cartaoNvidia = K.Cartao(K.Col(6, K.Titulo("Ajustes gráficos da NVIDIA"), linhas, K.Nota("O driver lê estes ajustes ao abrir o jogo: um jogo já aberto só muda ao ser reaberto.")), new Thickness(16, 14, 16, 10));
     }
 
@@ -330,11 +394,9 @@ sealed class Jogos : Tela
         vsyncNvidia.IsEnabled = Aceita("vsync");
         texturasNvidia.Selecionar(g.Anisotropica ?? Lida("anisotropica")?.Atual == 1 ? (g.AnisotropicaNivel ?? (int?)Lida("anisotropicaNivel")?.Atual)?.ToString() : "");
         texturasNvidia.IsEnabled = Aceita("anisotropica");
-        limiteDriver.Definir(g.Frtc ?? Lida("frtc")?.Atual == 1 ? g.FrtcFps ?? Lida("frtcFps")?.Atual : null);
-        limiteDriver.IsEnabled = Aceita("frtc");
     }
 
-    static string Porcento(double v) => v < 1 ? "desligada" : $"{v:0}%";
+    internal static string Porcento(double v) => v < 1 ? "desligada" : $"{v:0}%";
 
     void MontarNitidez(Panel destino)
     {
@@ -342,25 +404,25 @@ sealed class Jogos : Tela
         nitidezTxt = K.T("", 12, P.Apagado);
         nitidez.Movendo += v => nitidezTxt.Text = Porcento(v);
         nitidez.Mudou += v => _ = Nitidez(v);
-        destino.Children.Add(Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Nitidez de imagem"), nitidezTxt), nitidez))));
+        destino.Children.Add(Linha(Centro(K.Grade("* 120", 10, ComMarca(K.Col(0, Rotulo("Nitidez de imagem"), nitidezTxt), "nitidez", "Nitidez de imagem"), nitidez))));
     }
 
     static Border LinhaDeNivel(UIElement rotulo, UIElement controle) => new() { MinHeight = P.E(42), Padding = new Thickness(14, 0, 0, 0), Child = Centro(K.Grade("* 120", 10, rotulo, controle)) };
 
-    void Nivel(Panel destino, string recurso, string nome, string faixa, string unidade, Func<Ajustes3D, int?> ler, Action<Ajustes3D, int> gravar)
+    void Nivel(Panel destino, string recurso, string nome, string faixa, string unidade, Func<Ajustes3D, int?> ler, Action<Ajustes3D, int> gravar, Func<Ajustes3D, int?>? teto = null)
     {
         var d = new Deslizante(0, 100, 1, 0);
         var valor = K.T("", 12, P.Apagado);
         d.Movendo += v => valor.Text = $"{v:0}{unidade}";
-        d.Mudou += v => _ = AcoesJogos.Graficos(exe, g => gravar(g, (int)v), $"{AjustesGraficos.Recurso(recurso).Nome}, {nome.ToLowerInvariant()}: {v:0}{unidade}.");
-        var linha = LinhaDeNivel(K.Col(0, K.T(nome), valor), d);
+        d.Mudou += v => _ = AcoesJogos.Graficos(Alvo, g => gravar(g, (int)v), $"{AjustesGraficos.Recurso(recurso).Nome}, {nome.ToLowerInvariant()}: {v:0}{unidade}.");
+        var linha = LinhaDeNivel(K.Col(0, Rotulo(nome), valor), d);
         destino.Children.Add(linha);
         niveis.Add((recurso, linha, (a, f) =>
         {
             var fx = f?.Campos.GetValueOrDefault("graficos." + faixa);
-            if (fx is { Disponivel: true }) { d.Min = fx.Min; d.Max = fx.Max; d.Passo = Math.Max(1, fx.Passo); }
+            if (fx is { Disponivel: true }) { d.Min = fx.Min; d.Max = teto?.Invoke(a) is int t && t > fx.Min ? Math.Min(t, fx.Max) : fx.Max; d.Passo = Math.Max(1, fx.Passo); }
             d.IsEnabled = fx is { Disponivel: true };
-            d.Valor = ler(a) ?? fx?.Atual ?? d.Min;
+            d.Valor = Math.Min(ler(a) ?? fx?.Atual ?? d.Min, d.Max);
             valor.Text = $"{d.Valor:0}{unidade}";
         }));
     }
@@ -368,7 +430,7 @@ sealed class Jogos : Tela
     void Opcoes(Panel destino, string nome, string campo, string[] valores, string[] textos, Func<Ajustes3D, string?> ler, Action<Ajustes3D, string> gravar)
     {
         var e = new Escolha(valores.Zip(textos), null, 32);
-        e.Escolheu += v => _ = AcoesJogos.Graficos(exe, g => gravar(g, v), $"{nome}: {textos[Array.IndexOf(valores, v)].ToLowerInvariant()}.");
+        e.Escolheu += v => _ = AcoesJogos.Graficos(Alvo, g => gravar(g, v), $"{nome}: {textos[Array.IndexOf(valores, v)].ToLowerInvariant()}.");
         var linha = LinhaDeNivel(Rotulo(nome), e);
         destino.Children.Add(linha);
         niveis.Add(("afmf", linha, (a, f) =>
@@ -383,23 +445,23 @@ sealed class Jogos : Tela
 
     static TextBlock Rotulo(string s) { var t = K.T(s); t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.VerticalAlignment = VerticalAlignment.Center; return t; }
 
-    Escolha Lista(string nome, Panel destino, (string, string)[] ops, Func<string, Action<Ajustes3D>> mudar, TextBlock? nota = null)
+    Escolha Lista(string nome, string? recurso, Panel destino, (string, string)[] ops, Func<string, Action<Ajustes3D>> mudar, TextBlock? nota = null)
     {
         FrameworkElement rotulo = nota is null ? Rotulo(nome) : K.Col(0, Rotulo(nome), nota);
         rotulo.VerticalAlignment = VerticalAlignment.Center;
         var e = new Escolha(ops, null, 32);
-        e.Escolheu += v => _ = AcoesJogos.Graficos(exe, mudar(v), $"{nome}: {ops.First(o => o.Item1 == v).Item2.ToLowerInvariant()}.");
-        destino.Children.Add(Linha(Centro(K.Grade("* 120", 10, rotulo, e))));
+        e.Escolheu += v => _ = AcoesJogos.Graficos(Alvo, mudar(v), $"{nome}: {ops.First(o => o.Item1 == v).Item2.ToLowerInvariant()}.");
+        destino.Children.Add(Linha(Centro(K.Grade("* 120", 10, recurso is null ? rotulo : ComMarca(rotulo, recurso, nome), e))));
         return e;
     }
 
-    Task<bool> Alternar(string chave, bool on) => AcoesJogos.Alternar(exe, chave, on, $"{AcoesJogos.Chaves.First(x => x.Chave == chave).Nome}: {(on ? "ligado" : "desligado")}.");
+    Task<bool> Alternar(string chave, bool on) => AcoesJogos.Alternar(Alvo, chave, on, $"{AcoesJogos.Chaves.First(x => x.Chave == chave).Nome}: {(on ? "ligado" : "desligado")}.");
 
     Task<bool> Nitidez(double v)
     {
         var f = Fx?.Campos.GetValueOrDefault("graficos.nitidezNivel");
         int nivel = (int)Math.Round(Math.Max(v, f?.Min ?? 0));
-        return AcoesJogos.Alternar(exe, "nitidez", v >= 1, v < 1 ? "Nitidez desligada." : $"Nitidez em {nivel}%.", g => { if (v >= 1) g.NitidezNivel = nivel; });
+        return AcoesJogos.Alternar(Alvo, "nitidez", v >= 1, v < 1 ? "Nitidez desligada." : $"Nitidez em {nivel}%.", g => { if (v >= 1) g.NitidezNivel = nivel; });
     }
 
     Border MontarSobreposicao()
@@ -497,7 +559,6 @@ sealed class Jogos : Tela
             case "vrrJanela": w.VrrJanela = v; break;
             case "gravacaoFundo": w.GravacaoFundo = v; break;
             case "precisaoPonteiro": w.PrecisaoPonteiro = v; break;
-            case "transparencia": w.Transparencia = v; break;
             case "naoPerturbeEmJogo": w.NaoPerturbeEmJogo = v; break;
         }
     }
@@ -524,52 +585,29 @@ sealed class Jogos : Tela
         if (c is null) return;
         PintarLista();
         var j = exe is null ? null : c.Jogos.Lista.FirstOrDefault(x => x.Executavel == exe);
-        var g = AcoesJogos.Efetivos(c, j, Fx);
-        bool nvidia = Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia;
-        // Na AMD o limite geral vazio desliga o do driver; na NVIDIA o do driver continua valendo.
-        bool pelaPlaca = nvidia && c.Jogos.LimiteQuadros is null && g is { Frtc: true, FrtcFps: not null };
-        int? limiteGeral = pelaPlaca ? g.FrtcFps : c.Jogos.LimiteQuadros;
-        tituloAbrir.Text = j is null ? "Em qualquer jogo sem perfil próprio" : "Ao abrir " + j.Nome;
         bool todos = j is null;
-        tirar.Visibility = gradeAbrir.Visibility = todos ? Visibility.Collapsed : Visibility.Visible;
-        var vaga = todos ? vagaCab : vagaGrade;
-        if (vaga.Child != blocoLimite) { vagaCab.Child = null; vagaGrade.Child = null; vaga.Child = blocoLimite; }
-        if (j is not null)
-        {
-            perfil.Opcoes(c.Perfis.Select(p => (p.Nome, p.Nome)).Append(("", "Não muda")), j.Perfil ?? "");
-            ventoinhas.Selecionar(j.Ventoinhas ?? "");
-            luzPlano.Opcoes(c.Luz.Planos.Select(p => (p.Nome, p.Nome)).Prepend(("", "Não muda")), j.Luz ?? "");
-            corJogo.Visibility = j.Luz == "Jogo" ? Visibility.Visible : Visibility.Collapsed;
-            corJogo.Definir(j.Cor ?? c.Luz.Planos.FirstOrDefault(p => p.Nome == "Jogo")?.Efeito.Cores.FirstOrDefault() ?? "#6FC3E8");
-            limite.Definir(j.LimiteQuadros ?? limiteGeral);
-        }
-        var tela = Fx?.Telas.FirstOrDefault();
-        bool comLimite = Fx is null || Fx.RivaTuner || Fx.AjustesDeVideo;
-        linhaTodos.Visibility = todos && comLimite ? Visibility.Visible : Visibility.Collapsed;
-        colLimite.Visibility = comLimite ? Visibility.Visible : Visibility.Collapsed;
+        PintarEscolhas(c, j);
+        PintarPerfilEditado(c, todos);
+        var g = AcoesJogos.Efetivos(c, Alvo, Fx);
+        bool nvidia = Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia;
         colVentoinhas.Visibility = Fx is null || NiveisVentoinhas ? Visibility.Visible : Visibility.Collapsed;
         colLuz.Visibility = QuadroExiste("luz") ? Visibility.Visible : Visibility.Collapsed;
         cartaoAmd.Visibility = Fx is null || Fx.AjustesDeVideo && Fx.Pecas.PlacaDeVideo.Fabricante == Fabricante.Amd ? Visibility.Visible : Visibility.Collapsed;
-        linhaLimiteDriver.Visibility = todos ? Visibility.Visible : Visibility.Collapsed;
         cartaoNvidia.Visibility = nvidia && Fx is { AjustesDeVideo: true } && Fx.AreasLidas.Contains("graficos") && (todos || AcoesJogos.Disponivel(Fx, "jogosNoDriver")) ? Visibility.Visible : Visibility.Collapsed;
-        var aplica = !comLimite ? "Limite de quadros indisponível: RivaTuner não instalado."
-            : pelaPlaca && j?.LimiteQuadros is null ? "Limite aplicado pelo driver da placa de vídeo."
-            : Fx?.RivaTuner == true ? "Limite aplicado pelo RivaTuner." : "Limite aplicado pelo driver da placa de vídeo (RivaTuner não instalado).";
-        if (!comLimite) notaLimite.Text = aplica;
-        else if (todos)
-        {
-            MontarAtalhos(tela?.Hz ?? 0);
-            var atual = limiteGeral?.ToString() ?? "";
-            atalhosLimite?.Selecionar(atual);
-            // Valor de atalho já aparece marcado nele; o campo fica para o valor fora dos atalhos.
-            limite.Definir(presetsLimite.Contains(atual) ? null : limiteGeral);
-            notaLimite.Text = aplica;
-        }
-        else
-        {
-            var hz = tela is null ? "" : $"Tela de {tela.Hz:0} Hz. ";
-            notaLimite.Text = hz + "Campo vazio: limite geral. " + aplica;
-        }
+        cartaoWindows.Visibility = cartaoSobreposicao.Visibility = todos ? Visibility.Visible : Visibility.Collapsed;
+
+        bool comLimite = Fx is null || Fx.RivaTuner || Fx.AjustesDeVideo;
+        linhaLimite.Visibility = comLimite ? Visibility.Visible : Visibility.Collapsed;
+        notaLimite.Visibility = comLimite ? Visibility.Collapsed : Visibility.Visible;
+        MontarAtalhos(Fx?.Telas.FirstOrDefault()?.Hz ?? 0);
+        var emUso = LimiteEmUso(g);
+        var atual = emUso?.ToString() ?? "";
+        atalhosLimite?.Selecionar(atual);
+        // Valor de atalho já aparece marcado nele; o campo fica para o valor fora dos atalhos.
+        limite.Definir(presetsLimite.Contains(atual) ? null : emUso);
+        marcaLimite.Visibility = j?.LimiteQuadros is not null ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (recurso, voltar) in marcas) voltar.Visibility = AjustesGraficos.Proprio(j?.Graficos, recurso) ? Visibility.Visible : Visibility.Collapsed;
+        voltarTudo.IsEnabled = j is not null && (j.LimiteQuadros is not null || AjustesGraficos.Proprios(j.Graficos) > 0);
 
         var f = Fx;
         foreach (var (chave, nome, desc) in AcoesJogos.Chaves)
@@ -594,7 +632,6 @@ sealed class Jogos : Tela
         }
         PintarNvidia(g, f);
         ComDesligado(nitidez, nitidezTxt, "nitidez", g.Nitidez, g.NitidezNivel);
-        ComDesligado(ampliacao, ampliacaoTxt, "ampliacaoVideo", g.AmpliacaoVideo, g.AmpliacaoVideoNivel);
         foreach (var (recurso, linha, pintar) in niveis)
         {
             pintar(g, f);
@@ -616,13 +653,44 @@ sealed class Jogos : Tela
         var te = g.Tesselacao ?? Validacao.ModosTesselacao.ElementAtOrDefault((int)(Lida("tesselacao")?.Atual ?? 0)) ?? "amd";
         tesselacao.Selecionar(te == "substituir" ? (g.TesselacaoNivel ?? Lida("tesselacaoNivel")?.Atual ?? 64).ToString() : te);
         tesselacao.IsEnabled = Aceita("tesselacao");
-        limpar.IsEnabled = f?.Campos.GetValueOrDefault("graficos.limparCache") is { Disponivel: true };
 
         PintarSobre();
         foreach (var (campo, _, _) in AcoesJogos.Windows)
             windows[campo].Ligada = AcoesJogos.ValorWindows(c.Windows, campo) ?? AcoesJogos.ValorWindows(windowsLido, campo) ?? false;
         // O Windows só oferece a taxa variável em janela com uma tela de taxa variável ligada.
         linhasWindows["vrrJanela"].Visibility = f?.Telas.Any(t => t.Suporta.Contains("freesync")) == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void PintarEscolhas(Config c, PerfilJogo? j)
+    {
+        tituloAbrir.Text = j is null ? "Ao abrir um jogo" : "Ao abrir " + j.Nome;
+        tirar.Visibility = j is null ? Visibility.Collapsed : Visibility.Visible;
+        void Pintar(Escolha e, List<(string Valor, string Texto)> ops, string? doJogo, string? padrao)
+        {
+            if (j is null) { e.Opcoes(ops, padrao ?? ""); return; }
+            var texto = ops.FirstOrDefault(o => o.Valor == (padrao ?? "")).Texto ?? padrao;
+            e.Opcoes(ops.Prepend((Padrao, "Padrão: " + texto)), doJogo ?? Padrao);
+        }
+        Pintar(perfil, c.Perfis.Select(p => (p.Nome, p.Nome)).Append(("", "Não muda")).ToList(), j?.Perfil, c.Jogos.Perfil);
+        Pintar(ventoinhas, Niveis.ToList(), j?.Ventoinhas, c.Jogos.Ventoinhas);
+        Pintar(luzPlano, c.Luz.Planos.Select(p => (p.Nome, p.Nome)).Prepend(("", "Não muda")).ToList(), j?.Luz, c.Jogos.Luz);
+        corJogo.Visibility = j is not null && c.Jogos.LuzDe(j) == "Jogo" ? Visibility.Visible : Visibility.Collapsed;
+        corJogo.Definir(j?.Cor ?? c.Luz.Planos.FirstOrDefault(p => p.Nome == "Jogo")?.Efeito.Cores.FirstOrDefault() ?? "#6FC3E8");
+    }
+
+    void PintarPerfilEditado(Config c, bool todos)
+    {
+        tituloGraficos.Text = todos ? "Gráficos do perfil" : "Gráficos do jogo";
+        perfilEditado.Visibility = todos ? Visibility.Visible : Visibility.Collapsed;
+        voltarTudo.Visibility = todos ? Visibility.Collapsed : Visibility.Visible;
+        // Perfil sem a área de gráficos usa os que estiverem valendo, e só dá para editá-los sem nome.
+        var nomes = c.Perfis.Where(p => p.Areas.Contains("graficos")).Select(p => p.Nome).ToList();
+        bool ativoGuarda = c.PerfilAtivo is { } a && nomes.Contains(a);
+        if (editando is null ? ativoGuarda : !nomes.Contains(editando))
+            editando = c.Jogos.Perfil is { } p && nomes.Contains(p) ? p : ativoGuarda ? c.PerfilAtivo : null;
+        var ops = nomes.Select(n => (n, n)).ToList();
+        if (!ativoGuarda) ops.Add(("", "Em uso agora"));
+        perfilEditado.Opcoes(ops, editando ?? "");
     }
 
     void PintarSobre()

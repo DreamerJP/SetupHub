@@ -16,7 +16,9 @@ sealed partial class ProcessadorAmd : IProcessador
     readonly SemaphoreSlim fila = new(1, 1);
     public ConfigProcessador Inicial { get; private set; } = new();
     public bool Lido { get; private set; }
-    ConfigProcessador Gravado { get; set; } = new();
+    public ConfigProcessador Gravado { get; private set; } = new();
+    public bool? SmtAoReiniciar { get; set; }
+    bool? smtEmUso;
     public (ConfigProcessador cfg, List<int?> co)? PartidaGuardada { get; set; }
     public int Nucleos { get; private set; }
     public List<int?> CoInicial { get; private set; } = new();
@@ -135,6 +137,8 @@ sealed partial class ProcessadorAmd : IProcessador
             var jogo = Resultado(await Chamar("GetGamingMode"), "GetGamingMode");
             var smtDisp = Resultado(await Chamar("IsSMTToggleAvailable"), "IsSMTToggleAvailable");
             var smt = Resultado(await Chamar("IsSMTEnabled"), "IsSMTEnabled");
+            smtEmUso = smt.Contains("Yes") ? true : smt.Contains("No") ? false : null;
+            if (SmtAoReiniciar == smtEmUso) SmtAoReiniciar = null;
             var park = Resultado(await Chamar("GetCorePark"), "GetCorePark");
 
             double? pptFab = Numero(tabela, "PPT Fused Limit"), pptAtual = Numero(tabela, "PPT Current Limit");
@@ -179,7 +183,7 @@ sealed partial class ProcessadorAmd : IProcessador
             f.Campos["processador.pboEscala"] = new Faixa { Disponivel = comPbo && !Falhou(pbo), Motivo = comPbo ? "o kit não aceita a escala do PBO nesta máquina" : semPbo, Atual = pbo.Contains("Enable") ? 1 : 0 };
             f.Campos["processador.eco"] = new Faixa { Disponivel = !Falhou(eco) && eco.Contains("supported? : Yes"), Motivo = "o modo Eco não é aceito por este processador pelo kit", Atual = eco.Contains("Enabled") ? 1 : 0 };
             f.Campos["processador.x3dJogo"] = new Faixa { Disponivel = !Falhou(jogo), Motivo = "o kit não aceita o X3D Gaming Mode nesta máquina", Atual = jogo.Contains("Enabled") ? 1 : 0 };
-            f.Campos["processador.smt"] = new Faixa { Disponivel = smtDisp.Contains("Yes"), Motivo = "o kit não aceita ligar e desligar o SMT", Atual = smt.Contains("Yes") ? 1 : 0 };
+            f.Campos["processador.smt"] = new Faixa { Disponivel = smtDisp.Contains("Yes"), Motivo = "o kit não aceita ligar e desligar o SMT", Atual = smtEmUso is bool ligado ? ligado ? 1 : 0 : null, AoReiniciar = SmtAoReiniciar is bool novo ? novo ? 1 : 0 : null };
             foreach (var k in new[] { "processador.pboEscala", "processador.eco", "processador.x3dJogo", "processador.smt" })
                 if (f.Campos[k].Disponivel) f.Campos[k].Motivo = null;
             f.Campos["processador.ajustes"] = new Faixa();
@@ -306,8 +310,15 @@ sealed partial class ProcessadorAmd : IProcessador
                 return ok;
             });
         }
-        if (alvo.Smt is bool smt && smt != Gravado.Smt)
-            await Passo("SMT", async () => { var r = Resultado(await Chamar("EnableDisableSMT", smt ? "1" : "0"), "EnableDisableSMT"); bool ok = !Falhou(r); if (ok) Gravado.Smt = smt; return ok; });
+        // O kit só grava o contrário do que está em uso: mudança já à espera do reinício não tem como ser desfeita antes dele.
+        if (alvo.Smt is bool smt && smt != smtEmUso && SmtAoReiniciar is null)
+            await Passo("SMT", async () =>
+            {
+                var r = Resultado(await Chamar("EnableDisableSMT", smt ? "1" : "0"), "EnableDisableSMT");
+                if (!r.Contains("Reboot", StringComparison.OrdinalIgnoreCase)) throw new ErroSetupHub("o kit da AMD respondeu: " + (r.Length > 0 ? r : "nada"));
+                SmtAoReiniciar = smt;
+                return true;
+            });
         if (alvo.X3dJogo is bool x3 && x3 != Gravado.X3dJogo)
             await Passo("X3D Gaming Mode", async () => { var r = Resultado(await Chamar("SetGamingMode", x3 ? "1" : "0"), "SetGamingMode"); bool ok = !Falhou(r); if (ok) Gravado.X3dJogo = x3; return ok; });
         if (alvo.Eco is bool eco && eco != Gravado.Eco)

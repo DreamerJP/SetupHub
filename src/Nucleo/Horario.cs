@@ -1,8 +1,8 @@
 using System.Globalization;
 
-namespace SetupHub.Servico.Hardware;
+namespace SetupHub.Nucleo;
 
-static class Horario
+public static class Horario
 {
     public static bool Dentro(string inicio, string fim, DateTime agora)
     {
@@ -10,4 +10,8 @@ static class Horario
         var t = agora.TimeOfDay;
         return a <= b ? t >= a && t < b : t >= a || t < b;
     }
+
+    // "22:30-07:00", como o perfil guarda.
+    public static (string Inicio, string Fim)? Partes(string? periodo) =>
+        periodo?.Split('-', StringSplitOptions.TrimEntries) is { Length: 2 } p ? (p[0], p[1]) : null;
 }

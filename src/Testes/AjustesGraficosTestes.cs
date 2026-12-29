@@ -188,4 +188,58 @@ public sealed class AjustesGraficosTestes
         Assert.Equal("4", c.Jogos.Global.SuavizacaoNivel);
         Assert.Equal(8, Caminho.Definir(c, "jogos.global.tesselacaoNivel", "8").Jogos.Global.TesselacaoNivel);
     }
+
+    [Fact]
+    public void Limite_e_um_so_mesmo_com_o_Chill_ligado()
+    {
+        var a = new Ajustes3D { LimiteQuadros = 0 };
+        Assert.Null(AjustesGraficos.Limite(a));
+        AjustesGraficos.DefinirLimite(a, 117);
+        Assert.Equal(117, AjustesGraficos.Limite(a));
+        a.Chill = true; a.ChillMin = 100; a.ChillMax = 200;
+        Assert.Equal(117, AjustesGraficos.Limite(a));
+        AjustesGraficos.DefinirLimite(a, 90);
+        Assert.Equal((90, true, 90, 90), (AjustesGraficos.Limite(a), a.Chill, a.ChillMin, a.ChillMax));
+        AjustesGraficos.DefinirLimite(a, 0);
+        Assert.Equal((null, false), (AjustesGraficos.Limite(a), a.Chill));
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData(null, 0, null)]
+    [InlineData(null, 120, 120)]
+    [InlineData(100, null, 100)]
+    [InlineData(100, 0, null)]
+    [InlineData(100, 100, 100)]
+    public void Limite_do_jogo_vale_mesmo_com_o_Chill_proprio_dele(int? doPerfil, int? escolhido, int? vale)
+    {
+        var perfil = new Ajustes3D { LimiteQuadros = doPerfil };
+        var j = new PerfilJogo { LimiteQuadros = 90, Graficos = new() { Chill = true, ChillMin = 60, ChillMax = 90 } };
+        AjustesGraficos.DefinirLimiteDoJogo(j, perfil, doPerfil, escolhido);
+        Assert.Equal(vale, AjustesGraficos.Limite(AjustesGraficos.Efetivos(perfil, j)));
+        Assert.Equal((escolhido ?? doPerfil ?? 0) == (doPerfil ?? 0), j.LimiteQuadros is null);
+        Assert.Null(j.Graficos?.LimiteQuadros);
+    }
+
+    [Theory]
+    [InlineData(120, false, true, 120)]
+    [InlineData(120, true, false, null)]
+    [InlineData(0, false, false, null)]
+    public void Driver_so_limita_sem_o_RivaTuner(int limite, bool rivaTuner, bool ligado, int? quadros)
+    {
+        var a = new Ajustes3D { LimiteQuadros = limite };
+        AjustesGraficos.LimiteParaODriver(a, rivaTuner, true);
+        Assert.Equal((ligado, quadros, null), (a.Frtc, a.FrtcFps, a.LimiteQuadros));
+    }
+
+    [Fact]
+    public void Jogo_guarda_so_o_que_difere_do_perfil_e_volta_recurso_por_recurso()
+    {
+        var perfil = new Ajustes3D { AntiLag = true, Rsr = false };
+        var jogo = AjustesGraficos.SoProprios(new() { AntiLag = true, Rsr = true, RsrNitidez = 60 }, perfil);
+        Assert.Equal((null, true, 60), (jogo!.AntiLag, jogo.Rsr, jogo.RsrNitidez));
+        Assert.Equal((1, true, false), (AjustesGraficos.Proprios(jogo), AjustesGraficos.Proprio(jogo, "rsr"), AjustesGraficos.Proprio(jogo, "antiLag")));
+        Assert.Null(AjustesGraficos.Sem(jogo, "rsr"));
+        Assert.Null(AjustesGraficos.SoProprios(new() { AntiLag = true }, perfil));
+    }
 }

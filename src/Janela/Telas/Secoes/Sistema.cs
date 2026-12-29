@@ -37,7 +37,7 @@ sealed class Sistema : Tela
     protected override FrameworkElement Montar()
     {
         Cabecalho("Sistema", () => Fx?.Placa.Nome ?? "");
-        var esquerda = K.Col(12, MontarPrograma(), MontarChave(), MontarAtualizacoes(), MontarMemoria());
+        var esquerda = K.Col(12, MontarPrograma(), MontarAlertas(), MontarChave(), MontarAtualizacoes(), MontarMemoria());
         var linha = new Fluxo { EsticarAltura = false };
         linha.Children.Add(Fluxo.Item(esquerda, 340, 1));
         cartaoOpcoes = MontarOpcoes();
@@ -53,6 +53,47 @@ sealed class Sistema : Tela
         var g = K.Grade("auto *", 10, K.T(nome), valor);
         g.VerticalAlignment = VerticalAlignment.Center;
         return g;
+    }
+
+    StackPanel alertas = null!;
+
+    Border MontarAlertas()
+    {
+        alertas = new StackPanel();
+        return K.Cartao(K.Col(6, K.Titulo("Alertas"), alertas), new Thickness(16, 14, 16, 6));
+    }
+
+    static string NomeAlerta(Alerta a) => a.Tipo switch
+    {
+        "ventoinha-parada" => "Ventoinha sem girar",
+        "queda-clock" => "Clock do processador caindo por calor",
+        _ => a.Sensor switch
+        {
+            "cpu.temp" => "Processador acima de", "gpu.quente" => "Placa de vídeo acima de", "gpu.temp" => "Núcleo da placa de vídeo acima de", "gpu.memoria" => "Memória da placa de vídeo acima de",
+            "placa.sistema" => "Sistema acima de", "placa.vrm" => "Reguladores acima de", "placa.chipset" => "Chipset acima de", "ssd.temp" => "SSD acima de", _ => a.Sensor + " acima de",
+        },
+    };
+
+    protected override void Config(Config c)
+    {
+        alertas.Children.Clear();
+        for (int i = 0; i < c.Alertas.Count; i++)
+        {
+            var a = c.Alertas[i];
+            int k = i;
+            void Mudar(Action<Alerta> mudar, string ok) => _ = Gravar(cf => { if (k < cf.Alertas.Count) mudar(cf.Alertas[k]); }, ok);
+            var ligado = new Chave(a.Ligado);
+            ligado.Mudou += on => Mudar(x => x.Ligado = on, on ? "Alerta ligado." : "Alerta desligado.");
+            CampoNum? valor = null;
+            if (a.Tipo != "ventoinha-parada")
+            {
+                valor = new CampoNum(a.Acima, "°C", 84, 30) { AceitaVazio = false, IsEnabled = a.Ligado };
+                valor.Confirmou += v => Mudar(x => x.Acima = v ?? x.Acima, $"Alerta em {v:0} °C.");
+            }
+            var g = K.Grade("* 84 40", 10, K.T(NomeAlerta(a)), valor, ligado);
+            g.VerticalAlignment = VerticalAlignment.Center;
+            alertas.Children.Add(new Border { MinHeight = P.E(42), BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Child = g });
+        }
     }
 
     Border MontarChave()

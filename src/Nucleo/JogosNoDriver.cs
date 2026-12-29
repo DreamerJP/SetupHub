@@ -22,7 +22,6 @@ public sealed class JogoNoDriver
     // Perfil do PC associado ao jogo, com ajustes gráficos: os campos vazios dele valem o original, não o global em uso.
     public bool ComPerfil { get; set; }
     public Ajustes3D Graficos { get; set; } = new();
-    public int? LimiteQuadros { get; set; }
 
     public static List<JogoNoDriver> De(Config c)
     {
@@ -30,7 +29,7 @@ public sealed class JogoNoDriver
         foreach (var j in c.Jogos.Lista.Where(j => !string.IsNullOrWhiteSpace(j.Executavel)))
         {
             var doPerfil = AjustesGraficos.DoPerfil(c, j);
-            r.Add(new() { Nome = j.Nome, Executavel = j.Executavel, ComPerfil = doPerfil is not null, Graficos = AjustesGraficos.Efetivos(doPerfil ?? new(), j.Graficos), LimiteQuadros = j.LimiteQuadros });
+            r.Add(new() { Nome = j.Nome, Executavel = j.Executavel, ComPerfil = doPerfil is not null, Graficos = AjustesGraficos.Efetivos(doPerfil ?? new(), j) });
         }
         return r;
     }

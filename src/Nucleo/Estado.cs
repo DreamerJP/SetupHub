@@ -140,6 +140,8 @@ public sealed class Faixa
     public double Passo { get; set; } = 1;
     public double? Padrao { get; set; }
     public double? Atual { get; set; }
+    // Já gravado, à espera do reinício do Windows.
+    public double? AoReiniciar { get; set; }
     public string Unidade { get; set; } = "";
     public bool Disponivel { get; set; } = true;
     public string? Motivo { get; set; }
@@ -221,6 +223,10 @@ public sealed class EstadoMaquina
     public ConfigProcessador? ProcessadorPendente { get; set; }
     public ConfigPlacaDeVideo? GpuPendente { get; set; }
     public long PendenteDesde { get; set; }
+    // Último ajuste confirmado de cada perfil: é o que volta quando um ajuste novo dele derruba o PC.
+    public Dictionary<string, ConfigProcessador> ProcessadorDoPerfil { get; set; } = new();
+    public Dictionary<string, ConfigPlacaDeVideo> GpuDoPerfil { get; set; } = new();
+    public TrocaEmCurso Troca { get; set; } = new();
     public bool DesligouLimpo { get; set; } = true;
     public bool Suspenso { get; set; }
     public bool AbrirPainelNoProximoLogin { get; set; }
@@ -228,6 +234,7 @@ public sealed class EstadoMaquina
     public long PartidaWindows { get; set; }
     public ConfigProcessador? ProcessadorPartida { get; set; }
     public List<int?> CoPartida { get; set; } = new();
+    public bool? SmtAoReiniciar { get; set; }
     // Serviços do programa de luz do fabricante, com o valor "início:rodando" de antes de o SetupHub pará-los, por exemplo "2:1".
     // Nome no arquivo fixo: instalações existentes gravaram com ele, e a remoção precisa achar o que religar.
     [System.Text.Json.Serialization.JsonPropertyName("servicosLuzMsi")]

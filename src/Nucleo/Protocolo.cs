@@ -164,7 +164,6 @@ public sealed class PedidoAgente
     public Sobreposicao? Sobreposicao { get; set; }
     public int? LimiteQuadros { get; set; }
     public List<JogoNoDriver>? Jogos { get; set; }
-    public int? LimiteGeral { get; set; }
     public ConfigWindows? Windows { get; set; }
 }
 

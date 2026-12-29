@@ -62,7 +62,6 @@ public sealed class AjustesDrs(Func<uint, uint?> ler, Func<uint, uint, int> grav
         foreach (var (campo, valor) in AjustesGraficos.Valores(a))
             if (Opcoes.TryGetValue(campo, out var o) && Numero(campo, valor) is uint v) r[o.Id] = v;
         if (a.Anisotropica == true) r[FiltroNivel] = (uint)(a.AnisotropicaNivel ?? FiltroMaximo);
-        if (a.Frtc is bool limite) r[LimiteDeQuadros] = limite ? (uint)(a.FrtcFps ?? LimiteSemValor) : 0;
         return r;
     }
 

@@ -22,10 +22,12 @@ public static partial class Validacao
         var e = new List<string>();
         if (anterior is not null)
         {
+            // O limite de quadros não depende das faixas do driver: o RivaTuner também o aplica.
+            static string SemLimite(Ajustes3D a) { var x = Json.Copia(a); x.LimiteQuadros = null; return AjustesGraficos.Valores(x).Count == 0 ? "" : Json.Texto(x); }
             void Travada(string area, string nome, Func<Config, object?> secao, Func<Perfil, object?> dePerfil)
             {
                 if (f.AreasLidas.Contains(area)) return;
-                string J(object? o) => o switch { null => "", ConfigProcessador x => Json.Texto(x), ConfigPlacaDeVideo x => Json.Texto(x), Ajustes3D x => Json.Texto(x), ConfigTelas x => Json.Texto(x), _ => "" };
+                string J(object? o) => o switch { null => "", ConfigProcessador x => Json.Texto(x), ConfigPlacaDeVideo x => Json.Texto(x), Ajustes3D x => SemLimite(x), ConfigTelas x => Json.Texto(x), _ => "" };
                 bool mudou = J(secao(c)) != J(secao(anterior));
                 // Placa sem ajustes nunca terá faixas: o que os perfis guardam dela não é aplicado, então criar, copiar ou importar perfil continua livre.
                 if (area is "placaDeVideo" or "graficos" && PlacaDeVideoSemAjustes(f) is string motivo)
@@ -50,20 +52,35 @@ public static partial class Validacao
         foreach (var k in c.NiveisVentoinhas.Keys) if (!Padroes.Niveis.Contains(k)) e.Add($"Ventoinhas: nível guardado \"{k}\" não existe.");
         VentoinhaDaPlacaDeVideo(c.Ventoinhas.Gpu, anterior?.Ventoinhas.Gpu ?? c.Ventoinhas.Gpu, f, e);
         Luz(c.Luz, f.Placa, c.Luz.Planos, e, "");
+        if (f.Campos.GetValueOrDefault("processador.smt")?.AoReiniciar is double espera && anterior is not null && c.Processador.Smt != anterior.Processador.Smt && c.Processador.Smt != (espera == 1))
+            e.Add("SMT: " + SmtGravado(espera));
         Processador(SemTravados(c.Processador, f, "processador", anterior?.Processador ?? c.Processador), f, e, "");
         PlacaDeVideo(SemTravados(c.PlacaDeVideo, f, "placaDeVideo", anterior?.PlacaDeVideo ?? c.PlacaDeVideo), f, e, "");
         Graficos(SemTravados(c.Jogos.Global, f, "graficos", anterior?.Jogos.Global ?? c.Jogos.Global), f, e, "jogos.global");
         NovosConflitos(c, anterior, e);
-        if (c.Jogos.LimiteQuadros is int lq && (lq < 20 || lq > 1000)) e.Add($"Limite de quadros {lq}: aceito de 20 a 1000 quadros por segundo, ou vazio para sem limite.");
+        static string? ForaDoLimite(int? l) => l is null or 0 or >= AjustesGraficos.MenorLimite and <= AjustesGraficos.MaiorLimite ? null
+            : $"limite de quadros {l}: aceito de {AjustesGraficos.MenorLimite} a {AjustesGraficos.MaiorLimite} quadros por segundo, ou 0 para sem limite.";
+        static bool DoDriver(Ajustes3D? a) => a?.Frtc is not null || a?.FrtcFps is not null;
+        if (c.Jogos.LimiteQuadros is not null || new[] { c.Jogos.Global }.Concat(c.Perfis.Select(p => p.Graficos)).Concat(c.Jogos.Lista.Select(j => j.Graficos)).Any(DoDriver))
+            e.Add("o limite de quadros fica em jogos.global.limiteQuadros, em graficos.limiteQuadros do perfil ou em limiteQuadros do jogo.");
+        if (c.Energia.Regras is not null) e.Add("as trocas automáticas de energia ficam nos perfis (programas, horario ou minutosSemUso).");
+        if (ForaDoLimite(c.Jogos.Global.LimiteQuadros) is string foraGeral) e.Add("jogos.global: " + foraGeral);
+        void DosJogos(string quem, string? perfil, string? ventoinhas, string? luz)
+        {
+            if (perfil is { Length: > 0 } && !c.Perfis.Any(p => p.Nome == perfil)) e.Add($"{quem}: o perfil \"{perfil}\" não existe.");
+            if (ventoinhas is { Length: > 0 } && !Padroes.Niveis.Contains(ventoinhas)) e.Add($"{quem}: nível de ventoinhas \"{ventoinhas}\" não existe (silencioso, equilibrado, forte ou maximo).");
+            if (luz is { Length: > 0 } && !c.Luz.Planos.Any(p => p.Nome == luz)) e.Add($"{quem}: o plano de luz \"{luz}\" não existe.");
+        }
+        DosJogos("Todos os jogos", c.Jogos.Perfil, c.Jogos.Ventoinhas, c.Jogos.Luz);
         foreach (var j in c.Jogos.Lista)
         {
             if (string.IsNullOrWhiteSpace(j.Executavel)) e.Add($"Jogo \"{j.Nome}\": falta o programa.");
             if (j.Graficos is not null) Graficos(SemTravados(j.Graficos, f, "graficos"), f, e, $"jogo {j.Nome}");
             if (j.Processador is not null) Processador(SemTravados(j.Processador, f, "processador"), f, e, $"jogo {j.Nome}: ");
-            if (j.LimiteQuadros is int l && (l < 20 || l > 1000)) e.Add($"Jogo \"{j.Nome}\": limite de quadros {l} fora de 20 a 1000.");
-            if (j.Perfil is not null && !c.Perfis.Any(p => p.Nome == j.Perfil)) e.Add($"Jogo \"{j.Nome}\": o perfil \"{j.Perfil}\" não existe.");
-            if (j.Ventoinhas is not null && !Padroes.Niveis.Contains(j.Ventoinhas)) e.Add($"Jogo \"{j.Nome}\": nível de ventoinhas \"{j.Ventoinhas}\" não existe (silencioso, equilibrado, forte ou maximo).");
-            if (j.Luz is not null && !c.Luz.Planos.Any(p => p.Nome == j.Luz)) e.Add($"Jogo \"{j.Nome}\": o plano de luz \"{j.Luz}\" não existe.");
+            if (j.Graficos?.LimiteQuadros is not null) e.Add($"Jogo \"{j.Nome}\": o limite de quadros dele é jogos.lista[{j.Nome}].limiteQuadros.");
+            if (ForaDoLimite(j.LimiteQuadros) is string fora) e.Add($"Jogo \"{j.Nome}\": {fora}");
+            if (j.Processador?.Smt is not null) e.Add($"Jogo \"{j.Nome}\": o SMT só muda ao reiniciar e vale para o PC inteiro (processador.smt).");
+            DosJogos($"Jogo \"{j.Nome}\"", j.Perfil, j.Ventoinhas, j.Luz);
             if (j.Cor is not null && !CorValida(j.Cor)) e.Add($"Jogo \"{j.Nome}\": cor \"{j.Cor}\" inválida.");
         }
         Sobreposicao(c.Jogos.Sobreposicao, e);
@@ -81,6 +98,7 @@ public static partial class Validacao
             var pre = $"Perfil \"{p.Nome}\": ";
             if (p.Ventoinhas is not null) Ventoinhas(p.Ventoinhas, f.Placa, m, e, pre, fontesEmUso);
             if (p.Luz is not null) Luz(p.Luz, f.Placa, c.Luz.Planos.Concat(p.Luz.Planos).ToList(), e, pre);
+            if (p.Processador?.Smt is not null) e.Add(pre + "o SMT só muda ao reiniciar e vale para o PC inteiro (processador.smt).");
             if (p.Processador is not null)
             {
                 var pr = SemTravados(p.Processador, f, "processador");
@@ -90,9 +108,11 @@ public static partial class Validacao
             }
             if (p.PlacaDeVideo is not null) PlacaDeVideo(SemTravados(p.PlacaDeVideo, f, "placaDeVideo"), f, e, pre);
             if (p.Graficos is not null) Graficos(SemTravados(p.Graficos, f, "graficos"), f, e, pre.TrimEnd(' ', ':'));
+            if (ForaDoLimite(p.Graficos?.LimiteQuadros) is string foraDoPerfil) e.Add(pre + foraDoPerfil);
             if (p.Energia is not null) Energia(p.Energia, f, e, pre);
             if (p.Atalho is not null && p.Atalho.Length > 0 && !AtalhoValido(p.Atalho)) e.Add(pre + $"atalho \"{p.Atalho}\" não reconhecido (exemplo: Ctrl+Alt+1).");
-            if (p.Horario is not null && p.Horario.Length > 0 && !p.Horario.Split('-', StringSplitOptions.TrimEntries).All(HorarioValido)) e.Add(pre + $"horário \"{p.Horario}\" inválido (exemplo: 22:30-07:00).");
+            if (p.Horario is not null && p.Horario.Length > 0 && !(Horario.Partes(p.Horario) is var (inicio, fim) && HorarioValido(inicio) && HorarioValido(fim) && inicio != fim)) e.Add(pre + $"horário \"{p.Horario}\" inválido (exemplo: 22:30-07:00).");
+            if (p.MinutosSemUso is < 1 or > 600) e.Add(pre + $"{p.MinutosSemUso} min sem uso, aceito de 1 a 600.");
             foreach (var a in p.Areas)
                 if (!AreasPerfil.Contains(a)) e.Add(pre + $"área \"{a}\" não existe. Áreas: {string.Join(", ", AreasPerfil)}.");
         }
@@ -339,6 +359,8 @@ public static partial class Validacao
                 ? $"aceito só {string.Join(", ", Enumerable.Range(0, (int)passos + 1).Select(i => Numero(x.Min + i * x.Passo)))}." : $"tem que andar de {Numero(x.Passo)} em {Numero(x.Passo)}."));
     }
 
+    public static string SmtGravado(double aoReiniciar) => $"a BIOS já está com ele {(aoReiniciar == 1 ? "ligado" : "desligado")} para o próximo reinício, e o kit da AMD só aceita outra mudança depois de reiniciar.";
+
     static void Opcao(Faixas f, string chave, object? valor, string nome, string pre, List<string> e)
     {
         if (valor is null) return;
@@ -433,8 +455,6 @@ public static partial class Validacao
         Campo(f, "graficos.anisotropicaNivel", a.AnisotropicaNivel, "Nível da filtragem", pre, e);
         Opcao(f, "graficos.tesselacao", a.Tesselacao, "Tesselação", pre, e);
         Campo(f, "graficos.tesselacaoNivel", a.TesselacaoNivel, "Nível da tesselação", pre, e);
-        Opcao(f, "graficos.frtc", a.Frtc, "Limite de quadros do driver", pre, e);
-        Campo(f, "graficos.frtcFps", a.FrtcFps, "Limite de quadros do driver", pre, e);
     }
 
     static readonly string[] LeiturasSobreposicao = { "fps", "frametime", "cpu.temp", "cpu.uso", "cpu.consumo", "cpu.clock", "gpu.temp", "gpu.quente", "gpu.uso", "gpu.consumo", "gpu.clock", "gpu.vram", "memoria.uso", "hora", "cpu.ventoinha", "gpu.ventoinha" };
@@ -498,14 +518,6 @@ public static partial class Validacao
         bool Existe(string? id) => Padroes.PlanosEnergia.Any(x => x.Id == id);
         var ids = string.Join(", ", Padroes.PlanosEnergia.Select(x => x.Id));
         if (en.Plano is not null && !Existe(en.Plano)) e.Add(pre + $"plano de energia \"{en.Plano}\" não existe ({ids}).");
-        foreach (var r in en.Regras)
-        {
-            if (r.Tipo is not ("programa" or "horario" or "ocioso")) { e.Add(pre + $"troca de energia \"{r.Tipo}\" não existe (programa, horario, ocioso)."); continue; }
-            if (r.Tipo == "programa" && string.IsNullOrWhiteSpace(r.Programa)) e.Add(pre + "troca de energia por programa sem o programa.");
-            if (r.Tipo == "horario" && (!HorarioValido(r.Inicio) || !HorarioValido(r.Fim))) e.Add(pre + $"troca de energia: horário {r.Inicio} a {r.Fim} inválido.");
-            if (r.Tipo == "ocioso" && (r.Minutos < 1 || r.Minutos > 600)) e.Add(pre + $"troca de energia: {r.Minutos} min sem uso, aceito de 1 a 600.");
-            if (!Existe(r.Plano)) e.Add(pre + $"troca de energia: plano \"{r.Plano}\" não existe ({ids}).");
-        }
         foreach (var p in en.Planos)
         {
             if (!Existe(p.Id)) { e.Add(pre + $"plano de energia guardado \"{p.Id}\" não existe ({ids})."); continue; }

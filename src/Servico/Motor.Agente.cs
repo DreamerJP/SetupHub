@@ -39,7 +39,7 @@ sealed partial class Motor
         {
             PlacaDeVideo = cfg.PlacaDeVideo, Ventoinha = VentoinhasEfetivas(cfg).Gpu, Graficos = GraficosEfetivos(cfg), Telas = cfg.Telas,
             Sobreposicao = cfg.Jogos.Sobreposicao, LimiteQuadros = LimiteEfetivo(cfg), Windows = cfg.Windows,
-            Jogos = JogosPeloDriver ? JogoNoDriver.De(cfg) : null, LimiteGeral = cfg.Jogos.LimiteQuadros,
+            Jogos = JogosPeloDriver ? JogoNoDriver.De(cfg) : null,
         };
         var falhas = await PedirAgente(p);
         if (falhas.Count > 0) Avisar("Placa de vídeo e telas, ao abrir a janela: " + string.Join(", ", falhas));
@@ -104,6 +104,7 @@ sealed partial class Motor
         agente = null;
         gpuAgente = null;
         fpsAgente = null;
+        SegundosOcioso = 0;
         Registro.Info("Janela do SetupHub fechou: placa de vídeo e telas ficam como estão.");
     }
 

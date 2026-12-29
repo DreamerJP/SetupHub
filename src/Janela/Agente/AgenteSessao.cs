@@ -310,31 +310,18 @@ sealed class AgenteSessao : IDisposable
             AtualizarLeituraDoDriver();
             if (p.PlacaDeVideo is not null) f.AddRange(video.AplicarGpu(p.PlacaDeVideo));
             if (p.Ventoinha is not null) f.AddRange(video.AplicarVentoinha(p.Ventoinha));
-            var graficos = p.Graficos is null ? null : Json.Copia(p.Graficos);
-            // O limite de quadros usa o RivaTuner quando instalado e o do driver da placa de vídeo quando não; os dois nunca ficam ligados juntos.
             if (p.LimiteQuadros is int lim)
             {
-                limite = Math.Max(0, lim);
-                if (!video.DesligaLimiteNaoPedido && (lim == 0 || Rtss.Instalado && !(lig.Config?.Jogos.LimiteQuadros > 0)))
-                {
-                    if (Rtss.Instalado) f.AddRange(Rtss.Perfil(new() { ["FramerateLimit"] = lim }));
-                    graficos ??= GraficosGuardados();
-                }
-                else if (Rtss.Instalado)
-                {
-                    f.AddRange(Rtss.Perfil(new() { ["FramerateLimit"] = Math.Max(0, lim) }));
-                    graficos ??= GraficosGuardados();
-                    graficos.Frtc = false;
-                }
-                else
-                {
-                    graficos ??= GraficosGuardados();
-                    graficos.Frtc = lim > 0;
-                    if (lim > 0) graficos.FrtcFps = lim;
-                }
+                limite = lim;
+                if (Rtss.Instalado) f.AddRange(Rtss.Perfil(new() { ["FramerateLimit"] = lim }));
             }
-            if (graficos is not null) f.AddRange(video.Aplicar3D(graficos));
-            if (p.Jogos is not null) f.AddRange(video.AplicarJogos(p.Jogos, p.LimiteGeral, Rtss.Instalado));
+            if (p.Graficos is not null)
+            {
+                var graficos = Json.Copia(p.Graficos);
+                AjustesGraficos.LimiteParaODriver(graficos, Rtss.Instalado, video.DesligaLimiteNaoPedido);
+                f.AddRange(video.Aplicar3D(graficos));
+            }
+            if (p.Jogos is not null) f.AddRange(video.AplicarJogos(p.Jogos, Rtss.Instalado));
             if (p.Telas is not null)
             {
                 f.AddRange(video.AplicarTelas(p.Telas));
@@ -368,8 +355,6 @@ sealed class AgenteSessao : IDisposable
         if (p.Windows is not null) f.AddRange(WindowsUsuario.Aplicar(p.Windows));
         return f;
     }
-
-    Ajustes3D GraficosGuardados() => Json.Copia(lig.Config?.Jogos.Global ?? new Ajustes3D());
 
     // Só a tensão muda no teste: campo vazio no pedido devolveria os outros ajustes da placa ao padrão.
     ConfigPlacaDeVideo ComTensao(int tensao)

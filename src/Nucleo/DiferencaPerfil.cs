@@ -7,7 +7,7 @@ public static class DiferencaPerfil
     {
         ["ventoinhas"] = (p, c, _) => p.Ventoinhas is not null && CurvasVentoinhas(VentoinhasDoPerfil(p, c)) != CurvasVentoinhas(c.Ventoinhas),
         ["luz"] = (p, c, _) => p.Luz is not null && (p.Luz.Plano != c.Luz.Plano || p.Luz.Ligada != c.Luz.Ligada),
-        ["processador"] = (p, c, f) => Mudou(p.Processador, c.Processador, f, "processador"),
+        ["processador"] = (p, c, f) => Mudou(p.Processador, AjustesConfirmados.SemSmt(c.Processador), f, "processador"),
         ["placaDeVideo"] = (p, c, f) => DaPlaca(f, "placaDeVideo") && Mudou(ComLimite(p.PlacaDeVideo), ComLimite(c.PlacaDeVideo)!, f, "placaDeVideo"),
         ["graficos"] = (p, c, f) => DaPlaca(f, "graficos") && Mudou(p.Graficos, c.Jogos.Global, f, "graficos"),
         ["sobreposicao"] = (p, c, _) => p.Sobreposicao is not null && Json.Texto(p.Sobreposicao) != Json.Texto(c.Jogos.Sobreposicao),

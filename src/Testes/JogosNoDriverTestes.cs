@@ -147,25 +147,26 @@ public sealed class JogosNoDriverTestes : IDisposable
     public void Jogo_leva_os_ajustes_do_perfil_com_os_proprios_por_cima()
     {
         var c = Padroes.Config(Enumerable.Empty<VentoinhaPlaca>(), Enumerable.Empty<SaidaLuzPlaca>(), Fabricante.Nvidia);
-        c.Jogos.Lista.Add(new PerfilJogo { Nome = "A", Executavel = "a.exe", Perfil = "Desempenho", Graficos = new Ajustes3D { Vsync = "sempre-desligado" } });
+        c.Perfis.First(p => p.Nome == "Desempenho").Graficos!.LimiteQuadros = 75;
+        c.Jogos.Lista.Add(new PerfilJogo { Nome = "A", Executavel = "a.exe", Graficos = new Ajustes3D { Vsync = "sempre-desligado" } });
         c.Jogos.Lista.Add(new PerfilJogo { Nome = "B", Executavel = "b.exe", LimiteQuadros = 90 });
-        c.Jogos.Lista.Add(new PerfilJogo { Nome = "C", Executavel = "c.exe" });
+        c.Jogos.Lista.Add(new PerfilJogo { Nome = "C", Executavel = "c.exe", Perfil = "" });
         var globais = new OriginaisDeVideo { Valores = { ["graficos.anisotropica"] = "false", ["graficos.antiLag"] = "#2", ["graficos.limite"] = "97" } };
         var j = JogoNoDriver.De(c);
-        Dictionary<uint, uint> V(int i, bool rtss, int? geral = null) => DriverNvidia.Valores(j[i], rtss, geral, globais, _ => true);
+        Dictionary<uint, uint> V(int i, bool rtss) => DriverNvidia.Valores(j[i], rtss, globais, _ => true);
         var a = V(0, true);
         Assert.Equal(new[] { 1u, 1u, 0x08416747u, 0u, 0u }, new[] { a[Fila], a[Energia], a[AjustesDrs.SincroniaVertical], a[Limite], a[AjustesDrs.FiltroModo] });
         Assert.Equal(90u, V(1, false)[Limite]);
         Assert.Equal(0u, V(1, true)[Limite]);
-        Assert.Equal(75u, V(0, false, 75)[Limite]);
-        Assert.Empty(V(2, true, 75));
+        Assert.Equal(75u, V(0, false)[Limite]);
+        Assert.Empty(V(2, true));
     }
 
     [Fact]
     public void Ajuste_com_o_jogo_aberto_vem_do_perfil_dele_e_o_campo_vazio_do_original()
     {
         var c = new Config();
-        c.Jogos.Global = new() { AntiLag = true, Frtc = true, FrtcFps = 60 };
+        c.Jogos.Global = new() { AntiLag = true, LimiteQuadros = 60 };
         c.Perfis.Add(new() { Nome = "Rápido", Areas = new() { "graficos" }, Graficos = new() { ModoEnergia = "maximo" } });
         var originais = new OriginaisDeVideo();
         originais.Guardar("graficos.antiLag", "false");
@@ -174,8 +175,8 @@ public sealed class JogosNoDriverTestes : IDisposable
         originais.Guardar("graficos.suavizacaoNivel", "4");
         originais.Guardar("graficos.vsync", "#7");
         var com = AjustesGraficos.ComJogoAberto(c, new() { Perfil = "Rápido", Graficos = new() { Fsr = true } }, () => originais);
-        Assert.Equal((false, "maximo", false, 8, "4", null, true), (com.AntiLag, com.ModoEnergia, com.Frtc, com.AnisotropicaNivel, com.SuavizacaoNivel, com.Vsync, com.Fsr));
+        Assert.Equal((false, "maximo", 0, 8, "4", null, true), (com.AntiLag, com.ModoEnergia, com.LimiteQuadros, com.AnisotropicaNivel, com.SuavizacaoNivel, com.Vsync, com.Fsr));
         var sem = AjustesGraficos.ComJogoAberto(c, new() { Graficos = new() { AntiLag = false } }, () => throw new InvalidOperationException());
-        Assert.Equal((false, 60), (sem.AntiLag, sem.FrtcFps));
+        Assert.Equal((false, 60), (sem.AntiLag, sem.LimiteQuadros));
     }
 }

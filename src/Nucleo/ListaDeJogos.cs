@@ -12,7 +12,7 @@ public static class ListaDeJogos
     public static Config ComJogo(Config c, string exe, string nome)
     {
         var n = Json.Copia(c);
-        n.Jogos.Lista.Add(new PerfilJogo { Nome = nome, Executavel = exe, Perfil = n.Perfis.Any(p => p.Nome == "Desempenho") ? "Desempenho" : null });
+        n.Jogos.Lista.Add(new PerfilJogo { Nome = nome, Executavel = exe });
         return n;
     }
 

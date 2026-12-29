@@ -38,6 +38,7 @@ public sealed class ListaDeJogosTestes
         Assert.True(c.Jogos.Lista[0].Graficos!.AntiLag);
         Assert.Null(c.Jogos.Lista[1].Graficos);
         Assert.Null(Caminho.Definir(c, campo, "padrao").Jogos.Lista[0].Graficos);
+        Assert.Equal("", Caminho.Definir(ComDois(), "jogos.lista[0].perfil", "nenhum").Jogos.Lista[0].Perfil);
         Assert.Throws<ErroSetupHub>(() => Caminho.Definir(ComDois(), "jogos.lista[0].graficos.naoExiste", "true"));
         Assert.Throws<ErroSetupHub>(() => Caminho.Definir(ComDois(), "jogos.lista[0].processador.x", "1"));
     }

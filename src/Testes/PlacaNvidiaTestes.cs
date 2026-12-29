@@ -80,8 +80,10 @@ public sealed class PlacaNvidiaTestes
         var o = new OriginaisDeVideo();
         foreach (var i in new[] { 0, 2, 1, 0, 1, 2 })
         {
-            Assert.Empty(d.Driver.Aplicar(c.Perfis[i].Graficos!, o));
-            foreach (var (k, v) in AjustesGraficos.Valores(c.Perfis[i].Graficos!).Where(x => !x.Key.StartsWith("frtc"))) Assert.Equal(v, d.Driver.Ler(k));
+            var envio = Json.Copia(c.Perfis[i].Graficos!);
+            AjustesGraficos.LimiteParaODriver(envio, false, false);
+            Assert.Empty(d.Driver.Aplicar(envio, o));
+            foreach (var (k, v) in AjustesGraficos.Valores(envio).Where(x => !x.Key.StartsWith("frtc"))) Assert.Equal(v, d.Driver.Ler(k));
             Assert.Equal(i == 0 ? 60u : 0u, d.V[AjustesDrs.LimiteDeQuadros]);
         }
         Assert.Empty(d.Driver.Aplicar(new Ajustes3D(), o));
@@ -129,7 +131,9 @@ public sealed class PlacaNvidiaTestes
         List<string> Com(Action<Config> mudar) { var c = Nova(f); mudar(c); return Validacao.Conferir(c, f, new EstadoMaquina(), Nova(f)); }
         Assert.Contains("ligado-salvo-app", Assert.Single(Com(c => c.Jogos.Global.Vsync = "ligado-salvo-app")));
         Assert.Empty(Com(c => c.Jogos.Global.Vsync = "sempre-ligado"));
-        Assert.Single(Com(c => c.Jogos.Global.FrtcFps = 10));
+        Assert.Single(Com(c => c.Jogos.Global.LimiteQuadros = 10));
+        Assert.Empty(Com(c => c.Jogos.Global.LimiteQuadros = 0));
+        Assert.Contains("limiteQuadros", Assert.Single(Com(c => c.Jogos.Global.FrtcFps = 60)));
         Assert.Empty(Com(c => c.Jogos.Lista.Add(new PerfilJogo { Nome = "Jogo", Executavel = "jogo.exe", Graficos = new Ajustes3D { AntiLag = true } })));
     }
 }

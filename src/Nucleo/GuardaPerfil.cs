@@ -20,7 +20,7 @@ public static class GuardaPerfil
                 case "luz" when Mudou(c => c.Luz.Plano + "|" + c.Luz.Ligada):
                     p.Luz = Luz(n);
                     break;
-                case "processador" when Mudou(c => Json.Texto(c.Processador)): p.Processador = Json.Copia(n.Processador); break;
+                case "processador" when Mudou(c => Json.Texto(AjustesConfirmados.SemSmt(c.Processador))): p.Processador = AjustesConfirmados.SemSmt(n.Processador); break;
                 case "placaDeVideo" when Mudou(c => Json.Texto(c.PlacaDeVideo)): p.PlacaDeVideo = Json.Copia(n.PlacaDeVideo); break;
                 case "graficos" when Mudou(c => Json.Texto(c.Jogos.Global)): p.Graficos = Json.Copia(n.Jogos.Global); break;
                 case "sobreposicao" when Mudou(c => Json.Texto(c.Jogos.Sobreposicao)): p.Sobreposicao = Json.Copia(n.Jogos.Sobreposicao); break;
@@ -29,6 +29,19 @@ public static class GuardaPerfil
                     break;
             }
         }
+    }
+
+    public static Perfil Tudo(Config n, Perfil p)
+    {
+        p.Ventoinhas = Json.Copia(n.Ventoinhas);
+        p.Ventoinhas.Grupos = new();
+        p.Luz = Luz(n);
+        p.Processador = AjustesConfirmados.SemSmt(n.Processador);
+        p.PlacaDeVideo = Json.Copia(n.PlacaDeVideo);
+        p.Graficos = Json.Copia(n.Jogos.Global);
+        p.Sobreposicao = Json.Copia(n.Jogos.Sobreposicao);
+        p.Energia = new ConfigEnergia { Plano = n.Energia.Plano };
+        return p;
     }
 
     // O nível das ventoinhas em uso guarda o ajuste atual; troca de perfil geral não grava nos níveis.
@@ -47,7 +60,7 @@ public static class GuardaPerfil
         Planos = n.Luz.Plano == "personalizado" ? new() : n.Luz.Planos.Where(x => x.Nome == n.Luz.Plano).Select(Json.Copia).ToList(),
     };
 
-    // Valores de fábrica entram no lugar do que o perfil guarda; nome, atalho, horário e programas ficam.
+    // Valores de fábrica entram no lugar do que o perfil guarda; nome, atalho e o que faz o perfil entrar sozinho ficam.
     public static void Restaurar(Perfil p, Perfil fabrica)
     {
         p.Areas = fabrica.Areas.ToList();

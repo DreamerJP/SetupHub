@@ -151,6 +151,7 @@ public static class Caminho
         var v = valor.Trim();
         var minus = v.ToLowerInvariant();
         if (minus is "nulo" or "null" or "padrao" or "padrão" or "") return null;
+        if (minus == "nenhum") return atual is JsonArray ? new JsonArray() : JsonValue.Create("");
         bool eraBool = atual is JsonValue jb && (jb.GetValueKind() is JsonValueKind.True or JsonValueKind.False);
         if (minus is "sim" or "verdadeiro" or "true" || eraBool && minus is "ligado" or "ligar" or "on") return JsonValue.Create(true);
         if (minus is "nao" or "não" or "falso" or "false" || eraBool && minus is "desligado" or "desligar" or "off") return JsonValue.Create(false);

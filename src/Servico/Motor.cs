@@ -188,23 +188,25 @@ sealed partial class Motor
     void ConferirHardware()
     {
         List<string> avisos;
-        bool trocouPlaca;
+        bool trocouPlaca, trocouProcessador;
         lock (trava)
         {
             var n = Json.Copia(config);
             avisos = Padroes.DescartarDeOutroHardware(n, Padrao(), sensores.NomeCpu, PlacaDeVideoAjustavel());
             if (avisos.Count > 0) Padroes.AjustarAoHardware(n, faixas);
             if (Json.Texto(n) == Json.Texto(config)) return;
+            trocouProcessador = config.Hardware.Processador.Length > 0 && config.Hardware.Processador != n.Hardware.Processador;
             trocouPlaca = config.Hardware.PlacaDeVideo.Length > 0 && config.Hardware.PlacaDeVideo != n.Hardware.PlacaDeVideo;
             config = n;
             GravarConfig(n);
         }
-        // O ajuste confirmado volta depois de uma queda: o da placa anterior não pode voltar nesta.
-        if (trocouPlaca)
+        // O ajuste confirmado volta depois de uma queda: o da peça anterior não pode voltar nesta.
+        lock (travaMaquina)
         {
-            lock (travaMaquina) { maquina.GpuConfirmada = null; maquina.GpuPendente = null; }
-            SalvarMaquina();
+            if (trocouPlaca) { maquina.GpuConfirmada = null; maquina.GpuPendente = null; maquina.GpuDoPerfil.Clear(); }
+            if (trocouProcessador) { maquina.ProcessadorConfirmado = null; maquina.ProcessadorPendente = null; maquina.ProcessadorDoPerfil.Clear(); }
         }
+        if (trocouPlaca || trocouProcessador) SalvarMaquina();
         foreach (var a in avisos) Avisar(a);
     }
 
@@ -214,6 +216,7 @@ sealed partial class Motor
         await hardwareLido.Task;
         Config anterior;
         lock (trava) anterior = config;
+        foreach (var feito in Migracao.Atualizar(novo)) Registro.Info($"{origem}: {feito}");
         var avisos = Padroes.DescartarDeOutroHardware(novo, anterior, sensores.NomeCpu, PlacaDeVideoAjustavel());
         avisos.AddRange(Padroes.ManterNaoLidas(novo, anterior, faixas));
         Padroes.AjustarAoHardware(novo, faixas);
@@ -229,13 +232,14 @@ sealed partial class Motor
         long boot = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Environment.TickCount64 / 1000;
         bool mesma = Math.Abs(maquina.PartidaWindows - boot) < 120 && maquina.ProcessadorPartida is not null;
         cpu.PartidaGuardada = mesma ? (maquina.ProcessadorPartida!, maquina.CoPartida) : null;
+        cpu.SmtAoReiniciar = mesma ? maquina.SmtAoReiniciar : null;
         lock (travaMaquina)
             foreach (var (campo, onde) in maquina.RecusasProcessador)
                 if (onde == OndeProcessador) cpu.Recusados.Add(campo);
         await cpu.LerFaixas(faixas);
         MarcarRecusados();
         if (mesma || !faixas.AreasLidas.Contains("processador")) return;
-        lock (travaMaquina) { maquina.PartidaWindows = boot; maquina.ProcessadorPartida = Json.Copia(cpu.Inicial); maquina.CoPartida = cpu.CoInicial.ToList(); }
+        lock (travaMaquina) { maquina.PartidaWindows = boot; maquina.ProcessadorPartida = Json.Copia(cpu.Inicial); maquina.CoPartida = cpu.CoInicial.ToList(); maquina.SmtAoReiniciar = null; }
         SalvarMaquina();
     }
 
@@ -347,7 +351,7 @@ sealed partial class Motor
         e.Perfil = c.PerfilAtivo;
         e.PerfilAlterado = DiferencaPerfil.Alterado(c, faixas);
         e.UltimaTroca = ultimaTroca.Length > 0 ? ultimaTroca : null;
-        e.Luz = new LeituraLuz { Ligada = c.Luz.Ligada, Plano = JogoNaConfig(c)?.Luz ?? c.Luz.Plano, Disponivel = luz.Disponivel, Erro = luz.Falha };
+        e.Luz = new LeituraLuz { Ligada = c.Luz.Ligada, Plano = LuzDoJogo(c) ?? c.Luz.Plano, Disponivel = luz.Disponivel, Erro = luz.Falha };
         e.AgenteConectado = agente is not null;
         e.Jogo = jogoAtual?.Nome;
         if (n % 5 == 0) { try { planoEnergia = Energia.IdAtivo(); } catch (Exception x) { Registro.Erro("Leitura do plano de energia ativo", x); } }
@@ -365,7 +369,7 @@ sealed partial class Motor
         Alertas(c, e, l);
         estado = e;
         historico?.Adicionar(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), l);
-        if (n % 2 == 0) Automacao(c);
+        if (n % 2 == 0) Automacao();
         if (n % 30 == 0) Confirmar();
         Transmitir(e);
     }
@@ -419,6 +423,8 @@ sealed partial class Motor
             {
                 var texto = File.ReadAllText(Caminhos.Config);
                 var c = Json.DeTexto<Config>(texto) ?? throw new ErroSetupHub("arquivo vazio");
+                bool antiga = c.Versao < Migracao.Versao;
+                foreach (var feito in Migracao.Atualizar(c)) Registro.Info(feito);
                 bool completou = Padroes.CompletarSaidas(c, Controlaveis());
                 Padroes.AjustarAoHardware(c, faixas);
                 Padroes.AjustarMinimos(c, Minimo);
@@ -426,7 +432,8 @@ sealed partial class Motor
                 if (erros.Count == 0)
                 {
                     config = c; ultimoTextoConfig = texto;
-                    if (completou) { GravarConfig(c); Registro.Info("Ventoinhas com controle novo entraram na configuração, mandadas pela BIOS até serem ajustadas."); }
+                    if (antiga || completou) GravarConfig(c);
+                    if (completou) Registro.Info("Ventoinhas com controle novo entraram na configuração, mandadas pela BIOS até serem ajustadas.");
                     return;
                 }
                 avisoConfig = "O arquivo de configuração tinha erros e não foi usado: " + string.Join(" ", erros.Take(3));
@@ -490,6 +497,7 @@ sealed partial class Motor
         try
         {
             var novo = Json.DeTexto<Config>(texto) ?? throw new ErroSetupHub("arquivo vazio");
+            Migracao.Atualizar(novo);
             var r = await Trocar(novo, "arquivo", gravar: false);
             ultimoTextoConfig = texto;
             avisoConfig = null;

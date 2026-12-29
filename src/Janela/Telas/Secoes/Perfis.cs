@@ -17,7 +17,8 @@ sealed class Perfis : Tela
     TextBlock tituloAreas = null!;
     readonly Dictionary<string, (TextBlock valor, TextBlock conf, Chave c, Border linha)> areas = new();
     CampoAtalho atalho = null!;
-    Escolha programa = null!;
+    StackPanel programas = null!;
+    CampoNum semUso = null!;
     CampoTexto inicio = null!, fim = null!;
     TextBlock ultima = null!;
     Botao aplicar = null!, excluir = null!, restaurar = null!;
@@ -31,7 +32,7 @@ sealed class Perfis : Tela
 
     protected override FrameworkElement Montar()
     {
-        Cabecalho("Perfis", () => "alterações em qualquer tela são salvas no perfil ativo");
+        Cabecalho("Perfis", () => "alterações nas áreas do perfil ativo são salvas nele");
         var baixo = K.Grade("1.3* 1*", 12, MontarQuando(), MontarAcoes());
         foreach (UIElement x in baixo.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
         var corpo = K.Grade("240 *", 12, MontarLista(), K.Col(12, MontarAreas(), baixo));
@@ -131,7 +132,7 @@ sealed class Perfis : Tela
         switch (area)
         {
             case "ventoinhas" when p.Ventoinhas is null: p.Ventoinhas = Json.Copia(c.Ventoinhas); p.Ventoinhas.Grupos = new(); break;
-            case "processador" when p.Processador is null: p.Processador = Json.Copia(c.Processador); break;
+            case "processador" when p.Processador is null: p.Processador = AjustesConfirmados.SemSmt(c.Processador); break;
             case "placaDeVideo" when p.PlacaDeVideo is null: p.PlacaDeVideo = Json.Copia(c.PlacaDeVideo); break;
             case "luz" when p.Luz is null: p.Luz = new ConfigLuz { Plano = c.Luz.Plano, Ligada = c.Luz.Ligada, Saidas = new(), Planos = new() }; break;
             case "energia" when p.Energia is null: p.Energia = new ConfigEnergia { Plano = c.Energia.Plano }; break;
@@ -169,20 +170,24 @@ sealed class Perfis : Tela
             if (a.AntiLag == true) n.Add("baixa latência");
             if (a.ModoEnergia is { } m) n.Add(m switch { "maximo" => "clock mantido no máximo", "adaptativo" => "energia adaptativa", _ => "energia normal" });
             if (a.Vsync is "sempre-ligado" or "sempre-desligado") n.Add("sincronia vertical " + (a.Vsync == "sempre-ligado" ? "ligada" : "desligada"));
-            if (a.Frtc == true && a.FrtcFps is int fps) n.Add($"até {fps} quadros por segundo");
+            if (AjustesGraficos.Limite(a) is int fps) n.Add($"até {fps} quadros por segundo");
             return n.Count == 0 ? "Do driver" : char.ToUpper(n[0][0]) + string.Join(", ", n)[1..];
         }
         var l = AcoesJogos.Chaves.Where(x => AcoesJogos.Chave(a, x.Chave) == true).Select(x => x.Nome).ToList();
         if (a.AmpliacaoVideo == true) l.Add("Ampliação de vídeos");
-        return l.Count == 0 ? "Nada ligado" : string.Join(", ", l) + (l.Count == 1 ? " ligado" : " ligados");
+        var limite = AjustesGraficos.Limite(a) is int quadros ? $"até {quadros} quadros por segundo" : null;
+        return l.Count == 0 ? limite is null ? "Nada ligado" : "A" + limite[1..] : string.Join(", ", l) + (l.Count == 1 ? " ligado" : " ligados") + (limite is null ? "" : ", " + limite);
     }
 
     Border MontarQuando()
     {
         atalho = new CampoAtalho(32) { AceitaVazio = true };
         atalho.Gravou += a => _ = Gravar(c => { if (Atual(c) is { } p) p.Atalho = a; }, a is null ? "Perfil sem atalho." : $"Atalho {a.Replace("+", " ")} para {sel}.");
-        programa = new Escolha(Array.Empty<(string, string)>(), null);
-        programa.Escolheu += v => _ = Programa(v);
+        programas = new StackPanel();
+        var adicionar = Botao.Contorno("Escolher programa", () => _ = Programa(), 32);
+        ((TextBlock)adicionar.Child).Foreground = P.Texto;
+        semUso = new CampoNum(null, "min", 210, 32);
+        semUso.Confirmou += v => _ = SemUso(v);
         inicio = new CampoTexto("", double.NaN, 32) { Aceita = s => s.Length == 0 || Validacao.HorarioValido(s) };
         fim = new CampoTexto("", double.NaN, 32) { Aceita = s => s.Length == 0 || Validacao.HorarioValido(s) };
         inicio.Confirmou += x => _ = Horario();
@@ -190,27 +195,43 @@ sealed class Perfis : Tela
         var a = K.T("a", 14, P.Apagado); a.HorizontalAlignment = HorizontalAlignment.Center; a.VerticalAlignment = VerticalAlignment.Center;
         var horario = K.Grade("* 20 *", 4, inicio, a, fim);
         var titulo = K.Titulo("Quando entrar"); titulo.Height = 36; titulo.Padding = new Thickness(0, 8, 0, 0);
-        var nota = K.Nota("Ao fechar o programa ou terminar o horário, o perfil anterior é restaurado.");
+        var nota = K.Nota("Quando a condição termina, o perfil anterior volta.");
         nota.Margin = new Thickness(0, 6, 0, 6);
         return K.Cartao(K.Col(0, titulo,
             K.LinhaAjuste("Atalho de teclado", atalho, 210, 46),
-            K.LinhaAjuste("Ao abrir um programa", programa, 210, 46),
+            K.LinhaAjuste("Ao abrir um programa", adicionar, 210, 46),
+            programas,
             K.LinhaAjuste("Em um horário", horario, 210, 46),
+            K.LinhaAjuste("Com o PC sem uso por", semUso, 210, 46),
             nota), new Thickness(16, 12, 16, 6));
     }
 
-    async Task Programa(string v)
+    async Task Programa()
     {
-        if (v == "+")
-        {
-            var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Escolha o programa" };
-            if (d.ShowDialog() != true) { Atualizar(); return; }
-            var arq = d.FileName;
-            await Gravar(c => { if (Atual(c) is { } p && !p.Programas.Contains(arq, StringComparer.OrdinalIgnoreCase)) p.Programas = new() { arq }; }, $"{sel} é aplicado ao abrir {Path.GetFileNameWithoutExtension(arq)}.");
-            return;
-        }
-        await Gravar(c => { if (Atual(c) is { } p) p.Programas = v == "" ? new() : new() { v }; }, v == "" ? $"{sel} não é mais aplicado por programa." : null);
+        var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Escolha o programa" };
+        if (d.ShowDialog() != true) return;
+        var arq = d.FileName;
+        await Gravar(c => { if (Atual(c) is { } p && !p.Programas.Contains(arq, StringComparer.OrdinalIgnoreCase)) p.Programas.Add(arq); }, $"{sel} é aplicado ao abrir {Path.GetFileNameWithoutExtension(arq)}.");
     }
+
+    void PintarProgramas(Perfil p)
+    {
+        programas.Children.Clear();
+        foreach (var arq in p.Programas)
+        {
+            var nome = Path.GetFileNameWithoutExtension(arq);
+            var tirar = new Botao { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), ToolTip = "Remover", Child = K.IconeCaixa("M7 7l10 10M17 7L7 17", 14, P.Apagado, 2) };
+            tirar.FundoNormal = Brushes.Transparent; tirar.Background = Brushes.Transparent; tirar.FundoSobre = P.Poco;
+            tirar.Clique += (_, _) => _ = Gravar(c => Atual(c)?.Programas.RemoveAll(x => x.Equals(arq, StringComparison.OrdinalIgnoreCase)), $"{sel} não é mais aplicado ao abrir {nome}.");
+            var g = K.Grade("* 28", 10, K.T(nome, 14, P.Secundario), tirar);
+            g.ToolTip = arq;
+            g.Margin = new Thickness(14, 0, 0, 4);
+            programas.Children.Add(g);
+        }
+    }
+
+    Task<bool> SemUso(double? v) => Gravar(c => { if (Atual(c) is { } p) p.MinutosSemUso = v is double d && d >= 1 ? (int)Math.Round(d) : null; },
+        v is >= 1 ? $"{sel} é aplicado após {v:0} min sem uso." : $"{sel} não é mais aplicado com o PC sem uso.");
 
     async Task Horario()
     {
@@ -269,6 +290,7 @@ sealed class Perfis : Tela
         catch (Exception x) { App.Janela?.Aviso("O arquivo não é um perfil do SetupHub: " + x.Message, true); return; }
         if (p is null || string.IsNullOrWhiteSpace(p.Nome)) { App.Janela?.Aviso("O arquivo não é um perfil do SetupHub.", true); return; }
         p.Pronto = false;
+        Migracao.Atualizar(p);
         var c = Cfg;
         if (c is null) return;
         var nome = p.Nome; int k = 2;
@@ -327,8 +349,8 @@ sealed class Perfis : Tela
             cf.Foreground = dif ? P.Morno : P.Apagado;
         }
         atalho.Definir(p.Atalho);
-        var progs = p.Programas.Select(x => (x, Path.GetFileNameWithoutExtension(x))).ToList();
-        programa.Opcoes(new[] { ("", "Nenhum") }.Concat(progs).Append(("+", "Escolher programa…")), p.Programas.FirstOrDefault() ?? "");
+        PintarProgramas(p);
+        semUso.Definir(p.MinutosSemUso);
         var h = (p.Horario ?? "").Split('-', StringSplitOptions.TrimEntries);
         inicio.Definir(h.Length == 2 ? h[0] : ""); fim.Definir(h.Length == 2 ? h[1] : "");
         aplicar.TextoBotao = (ativo ? "Reaplicar " : "Aplicar ") + p.Nome;
