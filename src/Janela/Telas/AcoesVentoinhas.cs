@@ -17,58 +17,44 @@ static class AcoesVentoinhas
 
     // O nível vale para todas as ventoinhas; o ajuste feito depois fica guardado nele.
     public static Task Nivel(string nivel) =>
-        Fazer("ventoinhas.nivel", Ligacao.Args(("nivel", nivel)));
+        Tela.Fazer("ventoinhas.nivel", Ligacao.Args(("nivel", nivel)));
 
     public static Task Fixar(IEnumerable<string> ids, int pct) =>
-        Fazer("ventoinha", Ligacao.Args(("ids", ids.ToList()), ("valor", pct)), $"Fixadas em {pct}%.");
-
-    public static Task Parar(IEnumerable<string> ids) =>
-        Fazer("ventoinha", Ligacao.Args(("ids", ids.ToList()), ("valor", 0)), "Fixadas em 0%. A desaceleração leva alguns segundos.");
+        Tela.Fazer("ventoinha", Ligacao.Args(("ids", ids.ToList()), ("valor", pct)), $"Fixadas em {pct}%.");
 
     public static Task Bios(IEnumerable<string> ids) =>
-        Fazer("ventoinha", Ligacao.Args(("ids", ids.ToList()), ("modo", "bios")), "Curva da BIOS em uso.");
+        Tela.Fazer("ventoinha", Ligacao.Args(("ids", ids.ToList()), ("modo", "bios")), "Curva da BIOS em uso.");
 
     public static Task Calibrar(IEnumerable<string> ids) =>
-        Fazer("ventoinhas.calibrar", Ligacao.Args(("ids", ids.ToList())), "Calibração iniciada. A rotação das ventoinhas varia por alguns minutos.");
+        Tela.Fazer("ventoinhas.calibrar", Ligacao.Args(("ids", ids.ToList())), "Calibração iniciada. A rotação das ventoinhas varia por alguns minutos.");
 
-    public static async Task Curva(IEnumerable<string> ids, Action<SaidaVentoinha> mudar)
+    public static Task Curva(IEnumerable<string> ids, Action<SaidaVentoinha> mudar)
     {
         var lista = ids.ToHashSet();
-        var c = App.Lig.Config;
-        if (c is null) return;
-        var n = Json.Copia(c);
-        foreach (var s in n.Ventoinhas.Saidas.Where(s => lista.Contains(s.Id)))
+        return Tela.Gravar(c =>
         {
-            if (s.Modo != "curva")
+            foreach (var s in c.Ventoinhas.Saidas.Where(s => lista.Contains(s.Id)))
             {
-                s.Modo = "curva";
-                if (s.Curva.Count < 2) s.Curva = Padroes.CurvaNivel("equilibrado", s.Id == "cpu");
+                if (s.Modo != "curva")
+                {
+                    s.Modo = "curva";
+                    if (s.Curva.Count < 2) s.Curva = Padroes.CurvaNivel("equilibrado", s.Id == "cpu");
+                }
+                mudar(s);
             }
-            mudar(s);
-        }
-        var r = await App.Lig.Pedir("config.gravar", Ligacao.Args(("config", Json.Elemento(n)), ("origem", "curva de ventoinha")));
-        if (!r.Ok) App.Janela?.Aviso(r.Erro ?? "Recusado.", true);
-    }
-
-    static async Task Fazer(string cmd, System.Text.Json.JsonElement args, string? ok = null)
-    {
-        var r = await App.Lig.Pedir(cmd, args, 60000);
-        if (!r.Ok) { App.Janela?.Aviso(r.Erro ?? "Recusado.", true); return; }
-        var res = Json.Ler<ResultadoAplicar>(r.Dados);
-        if (res is { Falhas.Count: > 0 }) App.Janela?.Aviso("Falhou: " + string.Join("; ", res.Falhas), true);
-        else if (ok is not null) App.Janela?.Aviso(ok);
+        }, origem: "curva de ventoinha");
     }
 
     public static string Controle(SaidaVentoinha s) => s.Modo switch
     {
-        "fixo" => $"fixo em {s.Fixo}%",
+        "fixo" => "fixa",
         "curva" => "curva",
         _ => "BIOS",
     };
 
     public static readonly (string Id, string Nome, string[] Fontes)[] Fontes =
     {
-        ("maior", "Maior entre processador e placa de vídeo", new[] { "cpu", "gpu" }),
+        ("maior", "A maior das duas", new[] { "cpu", "gpu" }),
         ("cpu", "Processador", new[] { "cpu" }),
         ("gpu", "Placa de vídeo", new[] { "gpu" }),
         ("sistema", "Placa-mãe", new[] { "sistema" }),

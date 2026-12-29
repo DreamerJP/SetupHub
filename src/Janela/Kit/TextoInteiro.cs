@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -36,6 +37,15 @@ static class TextoInteiro
         double largura = t.ActualWidth - t.Padding.Left - t.Padding.Right;
         var medida = new FormattedText(t.Text, CultureInfo.CurrentUICulture, t.FlowDirection,
             new Typeface(t.FontFamily, t.FontStyle, t.FontWeight, t.FontStretch), t.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(t).PixelsPerDip);
+        int inicio = 0;
+        foreach (var trecho in t.Inlines.OfType<Run>())
+        {
+            if (inicio + trecho.Text.Length > t.Text.Length) break;
+            medida.SetFontFamily(trecho.FontFamily, inicio, trecho.Text.Length);
+            medida.SetFontWeight(trecho.FontWeight, inicio, trecho.Text.Length);
+            medida.SetFontSize(trecho.FontSize, inicio, trecho.Text.Length);
+            inicio += trecho.Text.Length;
+        }
         if (t.TextWrapping == TextWrapping.NoWrap) return medida.WidthIncludingTrailingWhitespace > largura + 0.5;
         medida.MaxTextWidth = Math.Max(1, largura);
         if (!double.IsNaN(t.LineHeight)) medida.LineHeight = t.LineHeight;

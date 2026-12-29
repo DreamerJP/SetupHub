@@ -44,6 +44,31 @@ public static class Padroes
     public const double AlertaCpu = 90;
     public const double AlertaGpu = 100;
 
+    // Quanto antes do limite da peça o alerta avisa.
+    const double FolgaCpu = 5, FolgaQuente = 10, FolgaNucleo = 5;
+
+    public static void AlertasPeloLimite(Config c, Faixas f)
+    {
+        double? Limite(string campo) => f.Campos.GetValueOrDefault(campo) is { Disponivel: true } x ? x.Padrao ?? x.Atual : null;
+        foreach (var a in c.Alertas.Where(a => a.PeloLimite))
+        {
+            var novo = a.Sensor switch
+            {
+                "cpu.temp" => Limite("processador.limiteTemperatura") - FolgaCpu,
+                "gpu.quente" => Limite("placaDeVideo.limiteQuente") - FolgaQuente ?? Limite("placaDeVideo.limiteNucleo") - FolgaNucleo,
+                _ => null,
+            };
+            if (novo is double v) a.Acima = v;
+        }
+    }
+
+    // Valor de alerta mudado por quem usa deixa de seguir o limite da peça.
+    public static void AlertasAMao(Config novo, Config anterior)
+    {
+        foreach (var a in novo.Alertas.Where(a => a.PeloLimite))
+            if (anterior.Alertas.FirstOrDefault(x => x.Tipo == a.Tipo && x.Sensor == a.Sensor) is { PeloLimite: true } antes && antes.Acima != a.Acima) a.PeloLimite = false;
+    }
+
     // Temperatura em que a leitura fica vermelha: a do alerta configurado para ela.
     public static double Alerta(Config? c, string sensor, double padrao) =>
         c?.Alertas.FirstOrDefault(a => a.Tipo == "temperatura" && a.Sensor == sensor)?.Acima ?? padrao;
@@ -128,10 +153,15 @@ public static class Padroes
     public static readonly (string Tipo, string Nome)[] Quadros =
     {
         ("processador", "Processador"), ("placaDeVideo", "Placa de vídeo"), ("ventoinhas", "Ventoinhas"),
-        ("modoProcessador", "Modo do processador"), ("temperatura", "Temperatura nos últimos minutos"), ("luz", "Luz"), ("fluxoDeAr", "Fluxo de ar"),
+        ("luz", "Luz"), ("jogos", "Jogos"), ("energia", "Energia"), ("sistema", "Sistema"),
     };
 
-    public static List<CartaoInicio> QuadrosInicio() => Quadros.Select(q => new CartaoInicio { Tipo = q.Tipo, Visivel = q.Tipo != "fluxoDeAr" }).ToList();
+    public static readonly (string Id, string Nome)[] LocaisVentoinha =
+    {
+        ("processador", "Processador"), ("entrada-frente", "Entrada, frente"), ("entrada-base", "Entrada, base"), ("saida-traseira", "Saída, traseira"), ("saida-topo", "Saída, topo"),
+    };
+
+    public static List<CartaoInicio> QuadrosInicio() => Quadros.Select(q => new CartaoInicio { Tipo = q.Tipo }).ToList();
 
     // Cores e faixas do efeito de temperatura do MSI Center.
     public static List<string> CoresTemperatura() => new() { "#00FF00", "#0000FF", "#FF0000" };
@@ -166,8 +196,8 @@ public static class Padroes
             c.Luz.Saidas.Add(new SaidaLuz { Id = s.Id, Nome = s.Nome, Leds = s.Leds, Ativa = true });
         c.Luz.Planos = PlanosProntos();
         c.Luz.Plano = "Temperatura";
-        c.Alertas.Add(new Alerta { Tipo = "temperatura", Sensor = "cpu.temp", Acima = AlertaCpu });
-        c.Alertas.Add(new Alerta { Tipo = "temperatura", Sensor = "gpu.quente", Acima = AlertaGpu });
+        c.Alertas.Add(new Alerta { Tipo = "temperatura", Sensor = "cpu.temp", Acima = AlertaCpu, PeloLimite = true });
+        c.Alertas.Add(new Alerta { Tipo = "temperatura", Sensor = "gpu.quente", Acima = AlertaGpu, PeloLimite = true });
         c.Alertas.Add(new Alerta { Tipo = "ventoinha-parada", Sensor = "ventoinhas", Acima = 0 });
         c.Alertas.Add(new Alerta { Tipo = "queda-clock", Sensor = "cpu.clock", Acima = 95, Ligado = false });
         c.Aparencia.Inicio = QuadrosInicio();
@@ -279,6 +309,7 @@ public static class Padroes
     // Só ajusta campo lido e aceito: travado ou não lido fica como está, para não se perder numa partida em que a leitura do processador falhou.
     public static void AjustarAoHardware(Config c, Faixas f)
     {
+        AlertasPeloLimite(c, f);
         foreach (var p in c.Perfis)
         {
             if (p.Processador is { } pr) pr.Ppt = Ppt(f, pr.Ppt);

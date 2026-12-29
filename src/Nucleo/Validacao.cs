@@ -543,6 +543,8 @@ public static partial class Validacao
         if (a.TamanhoTexto < 90 || a.TamanhoTexto > 130 || a.TamanhoTexto % 5 != 0) e.Add($"Aparência: tamanho do texto {a.TamanhoTexto}%, aceito de 90% a 130%, de 5 em 5.");
         foreach (var q in a.Inicio)
             if (!Padroes.Quadros.Any(x => x.Tipo == q.Tipo)) e.Add($"Aparência: quadro \"{q.Tipo}\" da tela inicial não existe.");
+        foreach (var (id, local) in a.LocalVentoinhas)
+            if (!Padroes.LocaisVentoinha.Any(x => x.Id == local)) e.Add($"Aparência: local \"{local}\" da ventoinha {id} não existe ({string.Join(", ", Padroes.LocaisVentoinha.Select(x => x.Id))}).");
     }
 
     public static bool CorValida(string s) => CorRegex().IsMatch(s);

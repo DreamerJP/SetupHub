@@ -176,7 +176,8 @@ sealed partial class ProcessadorAmd : IProcessador
             // O kit aceita até -255, valor que não sobe estável em nenhum Zen 5: a faixa útil é de -50 a +30.
             if (fco.Disponivel) { fco.Min = Math.Max(fco.Min, -50); fco.Max = Math.Min(fco.Max, 30); }
             f.Campos["processador.coTodos"] = fco;
-            f.Campos["processador.limiteTemperatura"] = Montar(mmHtc, 1, 95, htc, "°C");
+            // O kit não informa o limite de fábrica à parte: ele é o fim da faixa aceita ou, sem faixa, o que está em uso.
+            f.Campos["processador.limiteTemperatura"] = Montar(mmHtc, 1, mmHtc.motivo is null ? mmHtc.max : htc, htc, "°C");
             f.Campos["processador.fmaxDeslocamento"] = Teto(Montar(mmFmax, 1, 0, fmaxAtual - fmaxFab, "MHz"), 0);
             f.Campos["processador.fmax"] = new Faixa { Disponivel = fmaxAtual is > 0, Motivo = "o kit não informou o clock máximo", Padrao = fmaxFab, Atual = fmaxAtual, Unidade = "MHz" };
             f.Campos["processador.nucleosEstacionados"] = Montar(mmPark, 1, 0, Numero(park, ""), "núcleos");

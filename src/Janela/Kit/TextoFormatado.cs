@@ -17,7 +17,7 @@ static partial class TextoFormatado
         void Fechar()
         {
             if (paragrafo.Count == 0) return;
-            corpo.Children.Add(Bloco(string.Join(" ", paragrafo), 14, P.Secundario, FontWeights.Normal, new Thickness(0, P.E(4), 0, P.E(8))));
+            corpo.Children.Add(Bloco(string.Join(" ", paragrafo), 15, P.Secundario, FontWeights.Normal, new Thickness(0, P.E(4), 0, P.E(8))));
             paragrafo.Clear();
         }
         foreach (var bruta in texto.Replace("\r\n", "\n").Split('\n'))
@@ -53,7 +53,7 @@ static partial class TextoFormatado
                 var citacao = Bloco(limpa.TrimStart('>', ' '), 13.5, P.Apagado, FontWeights.Normal, new Thickness(0));
                 corpo.Children.Add(new Border
                 {
-                    BorderBrush = P.BordaForte, BorderThickness = new Thickness(3, 0, 0, 0), Padding = new Thickness(12, 2, 0, 2),
+                    BorderBrush = P.Borda, BorderThickness = new Thickness(3, 0, 0, 0), Padding = new Thickness(12, 2, 0, 2),
                     Margin = new Thickness(0, P.E(4), 0, P.E(8)), Child = citacao,
                 });
                 continue;
@@ -70,10 +70,10 @@ static partial class TextoFormatado
         var g = new Grid { Margin = new Thickness(recuo * 18, P.E(2), 0, P.E(4)) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var m = K.T(marca, 14, P.Apagado);
+        var m = K.T(marca, 15, P.Apagado);
         m.VerticalAlignment = VerticalAlignment.Top;
         g.Children.Add(m);
-        var t = Bloco(texto, 14, P.Secundario, FontWeights.Normal, new Thickness(0));
+        var t = Bloco(texto, 15, P.Secundario, FontWeights.Normal, new Thickness(0));
         Grid.SetColumn(t, 1);
         g.Children.Add(t);
         return g;
@@ -84,7 +84,7 @@ static partial class TextoFormatado
         var t = new TextBlock
         {
             FontSize = K.P.F(tamanho), Foreground = cor, FontWeight = peso, FontFamily = K.P.Corpo, TextWrapping = TextWrapping.Wrap,
-            LineHeight = K.P.F(tamanho * 1.45), Margin = margem,
+            LineHeight = K.P.F(tamanho * 1.4), Margin = margem,
         };
         int fim = 0;
         foreach (Match m in Trecho().Matches(texto))

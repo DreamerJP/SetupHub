@@ -25,29 +25,48 @@ sealed class Painel : Window
     [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h, int i);
     [DllImport("user32.dll")] static extern int SetWindowLongW(IntPtr h, int i, int v);
 
-    public static readonly (string Id, string Nome, string Icone)[] Secoes =
+    static readonly (string Id, string Nome, string Icone, int Grupo)[] Secoes =
     {
-        ("inicio", "Início", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"),
-        ("ventoinhas", "Ventoinhas", ""),
-        ("luz", "Luz", "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"),
-        ("processador", "Processador", "M6 6h12v12H6zM9.5 9.5h5v5h-5zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"),
-        ("placaDeVideo", "Placa de vídeo", "M2 6h20v11H2zM9 8.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16.5 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 17v3"),
-        ("jogos", "Jogos", "M7 4h10a5 5 0 0 1 5 5v3a4 4 0 0 1-7 2.6L14 13h-4l-1 1.6A4 4 0 0 1 2 12V9a5 5 0 0 1 5-5zM6 9h4M8 7v4"),
-        ("telas", "Telas", "M3 4h18v12H3zM8 20h8M12 16v4"),
-        ("energia", "Energia", "M13 2 4 14h7l-1 8 9-12h-7z"),
-        ("perfis", "Perfis", "m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"),
-        ("sistema", "Sistema", "M3 3h18v18H3zM7 7h4v4H7zM15 7h2M15 11h2M7 15h10"),
-        ("aparencia", "Aparência", "M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-1.2-1-1.6-1-2.4 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4zM7.5 10.5h.01M10 7h.01M14.5 7h.01"),
+        ("inicio", "Início", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", 0),
+        ("perfis", "Perfis", "m12 3 9 5-9 5-9-5zM3 13l9 5 9-5", 0),
+        ("jogos", "Jogos", "M7 4h10a5 5 0 0 1 5 5v3a4 4 0 0 1-7 2.6L14 13h-4l-1 1.6A4 4 0 0 1 2 12V9a5 5 0 0 1 5-5zM6 9h4M8 7v4", 0),
+        ("processador", "Processador", "M6 6h12v12H6zM9.5 9.5h5v5h-5zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3", 1),
+        ("placaDeVideo", "Placa de vídeo", "M2 6h20v11H2zM9 8.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16.5 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 17v3", 1),
+        ("ventoinhas", "Ventoinhas", "", 1),
+        ("luz", "Luz", "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z", 1),
+        ("telas", "Monitores", "M3 4h18v12H3zM8 20h8M12 16v4", 1),
+        ("energia", "Energia e Windows", "M13 2 4 14h7l-1 8 9-12h-7z", 2),
+        ("sistema", "Sistema", "M3 3h18v18H3zM7 7h4v4H7zM15 7h2M15 11h2M7 15h10", 2),
+        ("configuracoes", "Configurações", "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4", 3),
     };
 
+    // Placa que aceita poucos ajustes de monitor não enche uma tela só para eles: ficam junto do sistema.
+    public static bool MonitorNoSistema => App.Lig.Faixas is { } f && f.Pecas.PlacaDeVideo.Fabricante != Fabricante.Amd;
+    public static string NomeDe(string id) => id == "sistema" && MonitorNoSistema ? "Sistema e monitor" : Secoes.First(s => s.Id == id).Nome;
+
+    static bool NoMenu(string id) => id switch
+    {
+        "luz" => App.Lig.Faixas is not { } f || f.Placa.Luz is not null,
+        "telas" => !MonitorNoSistema,
+        _ => true,
+    };
+
+    const double MenuLargo = 196, MenuEstreito = 68, JanelaEstreita = 1130;
+
+    sealed record Entrada(Botao Botao, TextBlock Nome, System.Windows.Shapes.Path Desenho);
     readonly Dictionary<string, Tela> telas = new();
+    readonly Dictionary<string, Entrada> menu = new();
+    // Todas as telas prontas ficam aqui, só uma à vista: trocar não remonta nada.
+    Grid telasProntas = new();
     string atual = "inicio";
-    readonly ContentControl conteudo = new();
-    readonly Dictionary<string, Botao> navegacao = new();
-    Border? aviso;
-    TextBlock? avisoTexto;
+    Grid raiz = new();
+    Busca busca = null!;
+    ColumnDefinition colunaMenu = null!;
+    ContentControl perfis = null!;
+    string nomesPerfis = "";
+    TextBlock titulo = null!, subtitulo = null!, avisoTexto = null!;
+    Border aviso = null!;
     DispatcherTimer? avisoRelogio;
-    Grid? raizAtual;
     UIElement? sobreposta;
 
     public Painel()
@@ -65,12 +84,15 @@ sealed class Painel : Window
         // Sem o estilo de maximizar, o Windows ou outro programa ainda podem mandar a janela maximizar.
         StateChanged += (_, _) => { if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal; };
         Closing += Fechando;
-        KeyDown += Tecla;
+        KeyDown += (_, e) => { if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) { busca.Focar(); e.Handled = true; } };
+        SizeChanged += (_, _) => AjustarLargura();
         Refazer();
         App.Lig.AoEstado += e => App.Interface(() => Estado(e));
-        App.Lig.AoConfig += c => App.Interface(() => { foreach (var t in telas.Values) t.NovaConfig(c); PintarPerfis(c); PintarCabecalho(); });
-        App.Lig.AoFaixas += f => App.Interface(() => { foreach (var t in telas.Values) t.NovasFaixas(f); MostrarSecoes(f); });
-        App.Lig.AoLigacao += on => App.Interface(() => { if (!on) Aviso("Reconectando ao serviço do SetupHub…"); });
+        if (App.Lig.Estado is { } lido) _ = Historico.Preencher(lido);
+        App.Lig.AoLigacao += on => App.Interface(() => { if (on && App.Lig.Estado is { } e) _ = Historico.Preencher(e); });
+        App.Lig.AoConfig += c => App.Interface(() => { foreach (var t in telas.Values) t.NovaConfig(c); PintarPerfis(c); PintarCabecalho(); PrepararNoOcio(); });
+        App.Lig.AoFaixas += f => App.Interface(() => { foreach (var t in telas.Values) t.NovasFaixas(f); PintarMenu(); PintarCabecalho(); });
+        App.Lig.AoLigacao += on => App.Interface(() => { if (!on) Aviso("Reconectando ao serviço do SetupHub."); });
     }
 
     // Sem esse estilo, o Windows também deixa de maximizar pelo clique duplo na barra de título.
@@ -86,7 +108,7 @@ sealed class Painel : Window
         var h = new WindowInteropHelper(this).Handle;
         int escuro = K.P.Claro ? 0 : 1;
         DwmSetWindowAttribute(h, 20, ref escuro, 4);
-        var c = K.P.Claro ? K.P.Fundo.Color : K.P.Nav.Color;
+        var c = K.P.Menu.Color;
         int cor = c.R | c.G << 8 | c.B << 16;
         DwmSetWindowAttribute(h, 35, ref cor, 4);
         var t = K.P.Texto.Color;
@@ -96,183 +118,182 @@ sealed class Painel : Window
 
     public void Refazer()
     {
-        foreach (var t in telas.Values) t.Descartar();
-        telas.Clear();
-        navegacao.Clear();
+        telas.Clear(); menu.Clear(); telasProntas = new Grid();
         Background = K.P.Fundo;
         TextElement.SetFontFamily(this, K.P.Corpo);
         TextElement.SetForeground(this, K.P.Texto);
-        TextElement.SetFontSize(this, K.P.F(14));
-        var raiz = new Grid { Background = K.P.Fundo };
-        Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Estilos.BarraRolagem();
-        // A área das telas é a mesma entre uma montagem e outra: sai do quadro antigo antes de entrar no novo.
-        if (conteudo.Parent is Panel antigo) antigo.Children.Remove(conteudo);
-        perfisFixos = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
-        nomesPerfis = "";
-        tituloTela = subTela = null;
-        raiz.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
-        raiz.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        raiz.Children.Add(MenuLateral());
-        MostrarSecoes(App.Lig.Faixas);
-        var direita = new Grid();
-        direita.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        direita.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        direita.Children.Add(BarraFixa());
-        Grid.SetRow(conteudo, 1);
-        direita.Children.Add(conteudo);
+        TextElement.SetFontSize(this, K.P.F(15));
+        Resources[typeof(ScrollBar)] = Estilos.BarraRolagem();
+        if (sobreposta is not null) raiz.Children.Remove(sobreposta);
+        raiz = new Grid { Background = K.P.Fundo };
+        raiz.ColumnDefinitions.Add(colunaMenu = new ColumnDefinition());
+        raiz.ColumnDefinitions.Add(new ColumnDefinition());
+        raiz.Children.Add(MontarMenu());
+        var direita = new DockPanel();
+        var cabecalho = MontarCabecalho();
+        DockPanel.SetDock(cabecalho, Dock.Top);
+        direita.Children.Add(cabecalho);
+        direita.Children.Add(telasProntas);
         Grid.SetColumn(direita, 1);
         raiz.Children.Add(direita);
-        PintarPerfis(App.Lig.Config);
+        avisoTexto = K.Nota("", 15, K.P.Texto);
         aviso = new Border
         {
-            VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16),
-            Background = K.P.Painel, BorderBrush = K.P.BordaForte, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(K.P.Raio),
-            Padding = new Thickness(14, 9, 14, 9), Visibility = Visibility.Collapsed, MaxWidth = 760,
+            VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 22), Child = avisoTexto,
+            Background = K.P.Sup2, BorderBrush = K.P.Borda, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 10, 16, 10), Visibility = Visibility.Collapsed, MaxWidth = 760,
         };
-        avisoTexto = K.T("", 13.5); avisoTexto.TextWrapping = TextWrapping.Wrap; avisoTexto.TextTrimming = TextTrimming.None;
-        aviso.Child = avisoTexto;
-        aviso.MouseLeftButtonUp += (_, _) => aviso.Visibility = Visibility.Collapsed;
-        Grid.SetRowSpan(aviso, 2); Grid.SetColumnSpan(aviso, 2); Panel.SetZIndex(aviso, 1);
+        aviso.MouseLeftButtonUp += (_, _) => aviso.Visivel(false);
+        Grid.SetColumnSpan(aviso, 2); Panel.SetZIndex(aviso, 1);
         raiz.Children.Add(aviso);
-        raizAtual = raiz;
         Sobrepor(sobreposta);
         Content = raiz;
         if (IsLoaded) Barra();
+        AjustarLargura();
+        PintarPerfis(App.Lig.Config);
+        PintarMenu();
         Ir(atual);
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { foreach (var s in Secoes) Pegar(s.Id); });
+        PrepararNoOcio();
     }
+
+    // Uma tela por vez, com o PC à toa: medida escondida agora, aparece sem espera depois.
+    void PrepararNoOcio() => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+    {
+        if (App.Lig.Config is null || App.Lig.Faixas is null || Secoes.FirstOrDefault(s => NoMenu(s.Id) && !telas.ContainsKey(s.Id)).Id is not { } id) return;
+        var t = Pegar(id);
+        t.Raiz.Visibility = Visibility.Hidden;
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => { if (atual != id) t.Raiz.Visivel(false); PrepararNoOcio(); });
+    });
 
     Tela Pegar(string id)
     {
         if (telas.TryGetValue(id, out var t)) return t;
-        t = Tela.Criar(id);
-        try { t.Preparar(); }
+        try
+        {
+            t = Tela.Criar(id);
+            t.Preparar();
+            if (App.Lig.Faixas is { } f) t.NovasFaixas(f);
+            if (App.Lig.Config is { } c) t.NovaConfig(c);
+        }
         catch (Exception x)
         {
             RegistroJanela.Erro($"Montar a tela {id}", x);
-            t = new Telas.TelaComErro(id, x.Message);
+            t = new TelaComErro(x.Message);
             t.Preparar();
         }
         telas[id] = t;
-        if (App.Lig.Config is { } c) t.NovaConfig(c);
-        if (App.Lig.Faixas is { } f) t.NovasFaixas(f);
+        t.Raiz.Visivel(false);
+        telasProntas.Children.Add(t.Raiz);
         if (App.Lig.Estado is { } e) t.EstadoSeguro(e);
         return t;
     }
 
-    public void Ir(string id)
+    public void Ir(string id, string? aba = null)
     {
-        atual = id;
+        if (!NoMenu(id)) id = id == "telas" ? "sistema" : "inicio";
         var t = Pegar(id);
-        conteudo.Content = t.Raiz;
-        foreach (var (k, b) in navegacao) Marcar(b, k == id);
-        t.Mostrada();
+        if (id != atual && telas.TryGetValue(atual, out var anterior)) { anterior.Raiz.Visivel(false); anterior.Escondida(); }
+        atual = id;
+        if (aba is not null) t.AbrirAba(aba);
+        t.Raiz.Visivel(true);
+        if (IsVisible) t.Mostrada();
+        PintarMenu();
         PintarCabecalho();
     }
 
-    ContentControl perfisFixos = new();
-    string nomesPerfis = "";
-    TextBlock? tituloTela, subTela;
-
-    // O ativo sempre aparece, mesmo quando não está entre os cinco primeiros.
     void PintarPerfis(Config? c)
     {
         if (c is null) return;
-        var nomes = c.Perfis.Select(p => p.Nome).Take(5).ToList();
-        if (nomes.Count > 0 && !nomes.Contains(c.PerfilAtivo) && c.Perfis.Any(p => p.Nome == c.PerfilAtivo)) nomes[^1] = c.PerfilAtivo;
+        var nomes = c.Perfis.Select(p => p.Nome).ToList();
         var chave = string.Join("\n", nomes);
-        if (chave != nomesPerfis || perfisFixos.Content is null)
+        bool lista = nomes.Count > 4 || nomes.Sum(n => n.Length) > 36;
+        if (chave != nomesPerfis || perfis.Content is null)
         {
             nomesPerfis = chave;
-            var seg = new Segmentado(nomes.Select(n => (n, n)), 34, 104)
-            {
-                BorderBrush = K.P.Borda,
-                BorderThickness = new Thickness(1),
-            };
-            seg.Escolheu += n => _ = Tela.Fazer("perfil.aplicar", Ligacao.Args(("nome", n), ("origem", "janela")));
-            perfisFixos.Content = seg;
+            static void Aplicar(string n) => _ = Tela.Fazer("perfil.aplicar", Ligacao.Args(("nome", n), ("origem", "janela")));
+            if (lista) { var e = new Escolha(K.P.Medio, nomes.Select(n => (n, n))); e.Escolheu += Aplicar; perfis.Content = e; }
+            else { var s = new Segmentado(nomes.Select(n => (n, n))); s.Escolheu += Aplicar; perfis.Content = s; }
         }
-        ((Segmentado)perfisFixos.Content).Selecionar(c.PerfilAtivo);
+        if (perfis.Content is Escolha escolha) escolha.Selecionar(c.PerfilAtivo);
+        else ((Segmentado)perfis.Content).Selecionar(c.PerfilAtivo);
     }
 
     void PintarCabecalho()
     {
-        if (tituloTela is null || subTela is null || !telas.TryGetValue(atual, out var t)) return;
-        tituloTela.Text = t.Titulo;
-        string s;
-        try { s = t.Subtitulo?.Invoke() ?? ""; } catch { s = ""; }
-        if (subTela.Text != s) subTela.Text = s;
-        subTela.Visibility = s.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (!telas.TryGetValue(atual, out var t)) return;
+        titulo.Text = NomeDe(atual);
+        subtitulo.Text = t.Subtitulo;
     }
 
-    UIElement BarraFixa()
+    Grid MontarCabecalho()
     {
-        var P = K.P;
-        tituloTela = K.T("", 30, P.Texto, FontWeights.SemiBold, P.Numero);
-        tituloTela.LineHeight = 30;
-        subTela = K.T("", 13, P.Apagado);
-        subTela.Margin = new Thickness(10, 6, 0, 0);
-        var titulos = K.Grade("auto *", 0, tituloTela, subTela);
-        titulos.Margin = new Thickness(0, 0, 18, 0);
-        var cmd = new Border { Child = new BarraComando(), MinHeight = 40, Padding = new Thickness(12, 0, 12, 0), Background = P.PocoEscuro, BorderBrush = P.Borda, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Margin = new Thickness(14, 0, 0, 0) };
-        var g = K.Grade("* auto auto", 0, titulos, perfisFixos, cmd);
-        g.SizeChanged += (_, _) => cmd.Width = Math.Clamp(g.ActualWidth - perfisFixos.ActualWidth - 14 - 470, 220, 420);
-        return new Border { Child = g, Padding = new Thickness(20, 16, 20, 0) };
+        titulo = K.T("", 28, K.P.Texto, FontWeights.SemiBold);
+        subtitulo = K.T("", 15, K.P.Apagado);
+        subtitulo.Margin = new Thickness(0, 7, 0, 0);
+        busca = new Busca(a => { Ir(a.Tela, a.Aba); Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => telas[atual].Destacar(a.Nome)); });
+        perfis = new ContentControl { VerticalAlignment = VerticalAlignment.Center, Focusable = false };
+        var g = K.Grade("auto * auto auto", 12, titulo, subtitulo, busca, perfis);
+        g.Height = K.P.E(72); g.Margin = new Thickness(24, 0, 24, 0);
+        return g;
     }
 
-    void Marcar(Botao b, bool on)
+    void AjustarLargura()
     {
-        b.Fundo(on ? K.P.NavAtivo : Brushes.Transparent);
-        b.FundoSobre = on ? K.P.NavAtivo : K.P.Poco;
-        foreach (var t in ((StackPanel)b.Child).Children.OfType<TextBlock>()) t.Foreground = on ? (K.P.Claro ? K.P.Texto : Brushes.White) : K.P.Secundario;
-        var cor = on ? (K.P.Claro ? K.P.Texto : Brushes.White) : K.P.Secundario;
-        foreach (var v in ((StackPanel)b.Child).Children.OfType<Viewbox>())
-            if (v.Child is Canvas c && c.Children[0] is System.Windows.Shapes.Path p) { if (p.Fill != null) p.Fill = cor; else p.Stroke = cor; }
-    }
-
-    UIElement MenuLateral()
-    {
-        var P = K.P;
-        var pilha = new DockPanel { LastChildFill = false };
-        var bMarca = new Botao { Width = 48, Height = 48, Child = IconeApp.Icone(34), Margin = new Thickness(0, 0, 0, 10), ToolTip = Produto.Nome + ", início" };
-        bMarca.Clique += (_, _) => Ir("inicio");
-        DockPanel.SetDock(bMarca, Dock.Top);
-        pilha.Children.Add(bMarca);
-        var versao = K.T("versão " + Produto.Versao, 10.5, P.Tenue);
-        versao.HorizontalAlignment = HorizontalAlignment.Center; versao.Margin = new Thickness(0, 4, 0, 0);
-        DockPanel.SetDock(versao, Dock.Bottom);
-        pilha.Children.Add(versao);
-        foreach (var (id, nome, icone) in Secoes)
+        bool estreita = Width < JanelaEstreita;
+        colunaMenu.Width = new GridLength(estreita ? MenuEstreito : K.P.L(MenuLargo));
+        busca.Width = estreita ? 176 : K.P.L(212);
+        foreach (var e in menu.Values)
         {
-            var t = K.T(nome, 11.5, P.Secundario);
-            t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.LineHeight = 13;
-            var conteudoBotao = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var ic = icone.Length > 0 ? K.IconeCaixa(icone, 22, P.Secundario) : new Viewbox { Width = 22, Height = 22, Child = new Canvas { Width = 24, Height = 24, Children =
-                { new System.Windows.Shapes.Path { Data = DiagramaAr.Pas(10), Fill = P.Secundario, RenderTransform = new TranslateTransform(12, 12) } } } };
-            ic.Margin = new Thickness(0, 0, 0, 3);
-            conteudoBotao.Children.Add(ic);
-            conteudoBotao.Children.Add(t);
-            var b = new Botao { Width = 72, MinHeight = 52, CornerRadius = new CornerRadius(8), Child = conteudoBotao, Margin = new Thickness(0, 1, 0, 1), Padding = new Thickness(2, 4, 2, 4) };
-            b.FundoNormal = Brushes.Transparent; b.Background = Brushes.Transparent; b.FundoSobre = P.Poco;
-            var alvo = id;
-            b.Clique += (_, _) => Ir(alvo);
-            DockPanel.SetDock(b, id == "aparencia" ? Dock.Bottom : Dock.Top);
-            pilha.Children.Add(b);
-            navegacao[id] = b;
+            e.Nome.Visivel(!estreita);
+            e.Botao.ToolTip = estreita ? e.Nome.Text : null;
+            e.Botao.Padding = new Thickness(estreita ? 14 : 12, 0, 8, 0);
         }
-        return new Border { Background = P.Nav, BorderBrush = P.Borda, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(6, 14, 6, 14), Child = pilha };
     }
 
-    // Placa sem controle de luz não tem o que mostrar na seção.
-    void MostrarSecoes(Faixas? f)
+    Border MontarMenu()
     {
-        bool luz = f is null || f.Placa.Luz is not null;
-        if (navegacao.TryGetValue("luz", out var b)) b.Visibility = luz ? Visibility.Visible : Visibility.Collapsed;
-        if (!luz && atual == "luz") Ir("inicio");
+        var P = K.P;
+        var itens = new DockPanel { LastChildFill = false };
+        int grupo = 0;
+        foreach (var (id, nome, icone, g) in Secoes)
+        {
+            var texto = K.T(nome);
+            texto.Margin = new Thickness(12, 0, 0, 0);
+            var desenho = new System.Windows.Shapes.Path { StrokeThickness = 1.7, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            if (icone.Length > 0) desenho.Data = Geometry.Parse(icone);
+            else { desenho.Data = Helice.Pas(10.5); desenho.RenderTransform = new TranslateTransform(12, 12); }
+            var b = new Botao
+            {
+                Height = P.E(38), Margin = new Thickness(0, g != grupo && g < 3 ? 14 : 0, 0, 2), Sobre = P.Claro ? P.Poco : P.Sup,
+                Child = K.Grade("auto *", 0, new Viewbox { Width = 20, Height = 20, Child = new Canvas { Width = 24, Height = 24, Children = { desenho } } }, texto),
+            };
+            b.Clique += () => Ir(id);
+            DockPanel.SetDock(b, g == 3 ? Dock.Bottom : Dock.Top);
+            itens.Children.Add(b);
+            menu[id] = new Entrada(b, texto, desenho);
+            grupo = g;
+        }
+        return new Border { Background = P.Menu, Padding = new Thickness(10, 12, 10, 10), Child = itens };
+    }
+
+    void PintarMenu()
+    {
+        if (!NoMenu(atual)) { Ir("inicio"); return; }
+        foreach (var (id, e) in menu)
+        {
+            bool on = id == atual;
+            var cor = on ? K.P.Texto : K.P.Secundario;
+            e.Botao.Visivel(NoMenu(id));
+            e.Botao.Fundo = on ? K.P.Claro ? K.P.Sup : K.P.Sup2 : Brushes.Transparent;
+            e.Nome.Text = NomeDe(id);
+            e.Nome.Foreground = cor;
+            e.Nome.FontWeight = on ? FontWeights.Medium : FontWeights.Normal;
+            if (id == "ventoinhas") e.Desenho.Fill = cor; else e.Desenho.Stroke = cor;
+        }
     }
 
     void Estado(Estado e)
     {
+        Historico.Receber(e);
         if (!IsVisible) return;
         if (telas.TryGetValue(atual, out var t)) t.EstadoSeguro(e);
         PintarCabecalho();
@@ -283,9 +304,9 @@ sealed class Painel : Window
     // A tela à vista é desenhada onde está; as outras ganham um quadro provisório com as mesmas fontes e cores da janela.
     public async Task<List<(string Id, byte[] Png)>> Imagens()
     {
-        double largura = conteudo.ActualWidth > 0 ? conteudo.ActualWidth : Width - 84;
-        double altura = conteudo.ActualHeight > 0 ? conteudo.ActualHeight : Height - 80;
-        var ids = Secoes.Select(s => s.Id).Where(id => navegacao.TryGetValue(id, out var b) && b.Visibility == Visibility.Visible).ToList();
+        double largura = telasProntas.ActualWidth > 0 ? telasProntas.ActualWidth : Width - MenuLargo;
+        double altura = telasProntas.ActualHeight > 0 ? telasProntas.ActualHeight : Height - 72;
+        var ids = Secoes.Select(s => s.Id).Where(NoMenu).ToList();
         foreach (var id in ids)
         {
             var t = Pegar(id);
@@ -299,31 +320,28 @@ sealed class Painel : Window
         foreach (var id in ids)
         {
             var t = telas[id];
-            try { r.Add((id, Desenhar(t, id == atual, largura, altura))); }
+            try { r.Add((id, Desenhar(t, id, largura, altura))); }
             catch (Exception x) { RegistroJanela.Erro($"Desenhar a tela {id} para o relatório", x); }
             if (id != atual) t.Escondida();
         }
         return r;
     }
 
-    byte[] Desenhar(Tela t, bool aVista, double largura, double altura)
+    byte[] Desenhar(Tela t, string id, double largura, double altura)
     {
         var P = K.P;
-        string sub;
-        try { sub = t.Subtitulo?.Invoke() ?? ""; } catch { sub = ""; }
-        var titulo = K.T(t.Titulo, 30, P.Texto, FontWeights.SemiBold, P.Numero);
-        var subtitulo = K.T(sub, 13, P.Apagado);
-        subtitulo.Margin = new Thickness(10, 6, 0, 0);
-        var cabecalho = new Border { Child = K.Grade("auto *", 0, titulo, subtitulo), Padding = new Thickness(20, 16, 20, 8) };
+        var cabecalho = new Border { Child = K.Grade("auto *", 12, K.T(NomeDe(id), 28, P.Texto, FontWeights.SemiBold), K.T(t.Subtitulo, 15, P.Apagado)), Padding = new Thickness(24, 16, 24, 14) };
         var cabecalhoImagem = Imagem(Provisorio(cabecalho, largura, double.PositiveInfinity, 0));
 
         BitmapSource corpo;
-        if (aVista) corpo = Imagem(conteudo);
+        if (id == atual) corpo = Imagem(telasProntas);
         else
         {
+            telasProntas.Children.Remove(t.Raiz);
+            t.Raiz.Visivel(true);
             var quadro = Provisorio(t.Raiz, largura, double.PositiveInfinity, altura);
             try { corpo = Imagem(quadro); }
-            finally { quadro.Child = null; }
+            finally { quadro.Child = null; t.Raiz.Visivel(false); telasProntas.Children.Add(t.Raiz); }
         }
 
         var desenho = new DrawingVisual();
@@ -348,7 +366,7 @@ sealed class Painel : Window
         var quadro = new Border { Width = largura, Background = K.P.Fundo, Child = filho, UseLayoutRounding = true };
         TextElement.SetFontFamily(quadro, K.P.Corpo);
         TextElement.SetForeground(quadro, K.P.Texto);
-        TextElement.SetFontSize(quadro, K.P.F(14));
+        TextElement.SetFontSize(quadro, K.P.F(15));
         TextOptions.SetTextFormattingMode(quadro, TextFormattingMode.Ideal);
         quadro.Resources[typeof(ScrollBar)] = Estilos.BarraRolagem();
         quadro.Measure(new Size(largura, alturaLivre));
@@ -387,28 +405,22 @@ sealed class Painel : Window
 
     public void Sobrepor(UIElement? e)
     {
-        if (sobreposta is FrameworkElement { Parent: Panel antigo }) antigo.Children.Remove(sobreposta);
+        if (sobreposta is not null) raiz.Children.Remove(sobreposta);
         sobreposta = e;
-        if (e is null || raizAtual is null) return;
-        Grid.SetRowSpan(e, 2); Grid.SetColumnSpan(e, 2);
-        raizAtual.Children.Add(e);
+        if (e is null) return;
+        Grid.SetColumnSpan(e, 2);
+        raiz.Children.Add(e);
     }
 
     public void Aviso(string texto, bool importante = false)
     {
-        if (aviso is null || avisoTexto is null) return;
         avisoTexto.Text = texto;
         avisoTexto.Foreground = importante ? K.P.Morno : K.P.Texto;
-        aviso.Visibility = Visibility.Visible;
+        aviso.Visivel(true);
         avisoRelogio?.Stop();
         avisoRelogio = new DispatcherTimer { Interval = TimeSpan.FromSeconds(importante ? 12 : 6) };
-        avisoRelogio.Tick += (_, _) => { aviso.Visibility = Visibility.Collapsed; avisoRelogio.Stop(); };
+        avisoRelogio.Tick += (_, _) => { aviso.Visivel(false); avisoRelogio.Stop(); };
         avisoRelogio.Start();
-    }
-
-    void Tecla(object s, KeyEventArgs e)
-    {
-        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) { BarraComando.Focar(); e.Handled = true; }
     }
 
     public void Mostrar()
@@ -416,7 +428,9 @@ sealed class Painel : Window
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-        if (App.Lig.Estado is { } e && telas.TryGetValue(atual, out var t)) t.EstadoSeguro(e);
+        if (!telas.TryGetValue(atual, out var t)) return;
+        if (App.Lig.Estado is { } e) t.EstadoPendente = e;
+        t.Mostrada();
     }
 
     void Fechando(object? s, CancelEventArgs e)
@@ -424,7 +438,7 @@ sealed class Painel : Window
         e.Cancel = true;
         Salvar();
         Hide();
-        foreach (var t in telas.Values) t.Escondida();
+        if (telas.TryGetValue(atual, out var t)) t.Escondida();
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {
             GC.Collect(2, GCCollectionMode.Optimized, false);
@@ -459,76 +473,5 @@ sealed class Painel : Window
             File.WriteAllText(ArquivoPosicao, string.Join(';', r.Left, r.Top, r.Width, r.Height, WindowState == WindowState.Maximized ? 1 : 0));
         }
         catch { }
-    }
-}
-
-sealed class BarraComando : Grid
-{
-    readonly TextBox caixa;
-    readonly Popup resposta;
-    readonly TextBlock texto;
-    static readonly List<BarraComando> todas = new();
-
-    public BarraComando()
-    {
-        var P = K.P;
-        caixa = new TextBox
-        {
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = P.Texto, CaretBrush = P.Texto, FontFamily = P.Corpo,
-            FontSize = P.F(14), VerticalContentAlignment = VerticalAlignment.Center, SelectionBrush = P.SubSel,
-        };
-        var dica = K.T("Digite um comando, ex.: ajuda", 14, P.Apagado);
-        dica.TextTrimming = TextTrimming.CharacterEllipsis;
-        dica.IsHitTestVisible = false;
-        caixa.TextChanged += (_, _) => dica.Visibility = caixa.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var area = new Grid { Children = { dica, caixa } };
-        var icone = K.IconeCaixa("m5 8 4 4-4 4M12 17h7", 16, P.Apagado, 2);
-        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        icone.Margin = new Thickness(0, 0, 8, 0);
-        Children.Add(icone);
-        SetColumn(area, 1);
-        Children.Add(area);
-        var kbd = new Border { BorderBrush = P.BordaForte, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 1), Child = K.T("Ctrl K", 11, P.Apagado), VerticalAlignment = VerticalAlignment.Center };
-        SetColumn(kbd, 2);
-        Children.Add(kbd);
-        texto = K.T("", 13.5);
-        texto.TextWrapping = TextWrapping.Wrap; texto.TextTrimming = TextTrimming.None; texto.FontFamily = new FontFamily("Consolas");
-        resposta = new Popup
-        {
-            PlacementTarget = this, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true,
-            Child = new Border { Background = P.Painel, BorderBrush = P.BordaForte, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(P.Raio), Padding = new Thickness(12, 10, 12, 10), MaxWidth = 640, Child = new ScrollViewer { Content = texto, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } },
-        };
-        caixa.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Escape) { caixa.Text = ""; resposta.IsOpen = false; return; }
-            if (e.Key != Key.Enter || caixa.Text.Trim().Length == 0) return;
-            e.Handled = true;
-            var linha = caixa.Text.Trim();
-            if (linha.StartsWith(Produto.Comando + " ", StringComparison.OrdinalIgnoreCase)) linha = linha[(Produto.Comando.Length + 1)..];
-            if (Interprete.ProcurarAtualizacoes(Interprete.Palavras(linha)))
-            {
-                caixa.Text = "";
-                resposta.IsOpen = false;
-                await Atualizador.Procurar(true);
-                return;
-            }
-            texto.Text = "…";
-            resposta.IsOpen = true;
-            var (codigo, saida) = await App.Lig.Comando(linha);
-            texto.Text = saida.Length > 0 ? saida : codigo == 0 ? "Feito." : "Recusado.";
-            texto.Foreground = codigo == 0 ? P.Texto : P.Morno;
-            if (codigo == 0) caixa.Text = "";
-        };
-        Unloaded += (_, _) => todas.Remove(this);
-        Loaded += (_, _) => { if (!todas.Contains(this)) todas.Add(this); };
-        VerticalAlignment = VerticalAlignment.Center;
-    }
-
-    public static void Focar()
-    {
-        var b = todas.FirstOrDefault(x => x.IsVisible);
-        b?.caixa.Focus();
     }
 }

@@ -16,7 +16,7 @@ static class PreviaLuz
         new("respiracao", "Respiração", "A cor acende e apaga gradualmente.", 1, ["Cor"], true, true, false, false),
         new("onda", "Onda", "As cores percorrem a fita.", -1, [], true, true, true, false),
         new("chama", "Chama", "Alterna entre duas cores, imitando chama.", 2, ["Cor 1", "Cor 2"], true, true, false, false),
-        new("temperatura", "Temperatura", "Muda de cor conforme a temperatura, em três faixas.", 3, ["Até", "Em", "A partir de"], false, false, false, true),
+        new("temperatura", "Temperatura", "Muda de cor conforme a temperatura, em três faixas.", 3, ["Fria, até", "Morna, em", "Quente, a partir de"], false, false, false, true),
         new("anel", "Anel de cor", "As cores giram em círculo.", -1, [], true, true, true, false),
         new("musica", "Música", "Intensidade conforme o volume do áudio do PC.", 1, ["Cor"], true, true, false, false),
         new("meteoro", "Rastro de luz", "Ponto de luz em movimento, com rastro.", -1, [], true, true, true, false),

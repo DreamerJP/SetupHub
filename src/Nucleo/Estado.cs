@@ -55,6 +55,15 @@ public sealed class LeituraGpu
     public double? Temp { get; set; }
     public double? TempQuente { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public double? TempMaisQuente => TempQuente ?? Temp;
+    // A medida para a qual o driver informa um limite; sem limite, a mais quente.
+    public (double? Temp, double? Limite, bool NoNucleo) ComLimite(Faixas? f)
+    {
+        double? Limite(string campo) => f?.Campos.GetValueOrDefault("placaDeVideo." + campo) is { Disponivel: true } x ? x.Atual : null;
+        if (TempQuente is double q && Limite("limiteQuente") is double lq) return (q, lq, false);
+        if (Temp is double n && Limite("limiteNucleo") is double ln) return (n, ln, true);
+        return (TempMaisQuente, null, TempQuente is null);
+    }
+
     // O núcleo fica abaixo do ponto mais quente: sem este, o limite é menor.
     [System.Text.Json.Serialization.JsonIgnore] public bool QuenteDemaisParaTeste => TempQuente is double q ? q >= Padroes.AlertaGpu : Temp >= Padroes.CriticaGpu;
     public double? TempMemoria { get; set; }

@@ -18,12 +18,12 @@ static class AcoesJogos
         ("antiLag", "Anti-Lag", "reduz a latência de entrada"),
         ("boost", "Boost", "reduz a resolução em movimentos rápidos"),
         ("chill", "Chill", "reduz quadros em cenas estáticas"),
-        ("enhancedSync", "Enhanced Sync", "elimina o rasgo de imagem sem somar latência"),
+        ("enhancedSync", "Enhanced Sync", "reduz o rasgo de imagem"),
         ("rsr", "Radeon Super Resolution", "renderiza em resolução menor e amplia"),
-        ("fsr", "FSR Upscaling", "usa a versão mais nova do FSR nos jogos que o têm"),
-        ("fsrQuadros", "FSR Frame Generation", "usa a geração de quadros mais nova nos jogos com FSR"),
-        ("afmf", "Fluid Motion Frames", "gera quadros intermediários em qualquer jogo"),
-        ("morfologica", "Filtragem morfológica", "suaviza as bordas da imagem pronta"),
+        ("fsr", "FSR Upscaling", "versão mais nova do FSR"),
+        ("fsrQuadros", "FSR Frame Generation", "versão mais nova da geração de quadros"),
+        ("afmf", "Fluid Motion Frames", "quadros gerados em qualquer jogo"),
+        ("morfologica", "Filtragem morfológica", "suaviza bordas"),
     };
 
     static string NomeDe(string chave) => chave switch
@@ -53,11 +53,10 @@ static class AcoesJogos
         return nome == "Unispace" && File.Exists(Path.Combine(pasta, "unispace bd.ttf")) ? new FontFamily(new Uri(pasta + "\\"), "./#Unispace") : new FontFamily(nome);
     }
 
-    public static void PintarPrevia(Sobreposicao s, TextBlock texto, Border caixa)
+    public static void PintarPrevia(Sobreposicao s, TextBlock texto)
     {
         texto.FontFamily = FontePrevia(s.Fonte);
         texto.Foreground = Paleta.Cor(Validacao.CorValida(s.Cor) ? s.Cor : "#FF8000");
-        caixa.Background = Brushes.Transparent;
         texto.Effect = s.Fundo ? new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, ShadowDepth = 1.5, BlurRadius = 0, Opacity = 1, Direction = 315 } : null;
     }
 
@@ -72,17 +71,6 @@ static class AcoesJogos
         }
         catch { App.Janela?.Aviso("Falha ao abrir o RivaTuner.", true); }
     }
-
-    public static readonly (string Campo, string Nome, string Desc)[] Windows =
-    {
-        ("modoJogo", "Modo de jogo do Windows", "prioriza recursos para o jogo em execução"),
-        ("agendamentoGpu", "Agendamento pela placa de vídeo", "reduz a latência; requer reinicialização"),
-        ("otimizacaoJanela", "Otimização de jogos em janela", "desempenho de tela cheia em modo janela"),
-        ("vrrJanela", "Taxa variável em janela", "FreeSync ou G-SYNC em jogos no modo janela"),
-        ("gravacaoFundo", "Gravação da Xbox Game Bar", "gravação de clipes e capturas durante o jogo"),
-        ("precisaoPonteiro", "Precisão do ponteiro", "aceleração do mouse do Windows"),
-        ("naoPerturbeEmJogo", "Não perturbe durante o jogo", "silencia notificações durante o jogo"),
-    };
 
     public static bool? Chave(Ajustes3D a, string c) => c switch
     {
@@ -179,15 +167,7 @@ static class AcoesJogos
         return Enviar(n, ok);
     }
 
-    public static async Task<bool> Enviar(Config n, string? ok = null)
-    {
-        var r = await App.Lig.Pedir("config.gravar", Ligacao.Args(("config", Json.Elemento(n)), ("origem", "jogos")));
-        if (!r.Ok) { App.Janela?.Aviso(r.Erro ?? "Recusado.", true); return false; }
-        var res = Json.Ler<ResultadoAplicar>(r.Dados);
-        if (res is { Falhas.Count: > 0 }) App.Janela?.Aviso("Falhou: " + string.Join("; ", res.Falhas), true);
-        else if (ok is not null) App.Janela?.Aviso(ok);
-        return true;
-    }
+    static Task<bool> Enviar(Config n, string? ok = null) => Tela.Enviar(n, ok, "jogos");
 
     public static bool NaLista(string exe) => App.Lig.Config is { } c && ListaDeJogos.DoArquivo(c, exe) is not null;
 
@@ -217,12 +197,4 @@ static class AcoesJogos
         if (c is null) return Task.FromResult(false);
         return Enviar(ListaDeJogos.SemJogo(c, exe), "Jogo removido da lista.");
     }
-
-    public static ConfigWindows WindowsAgora() => WindowsUsuario.Ler();
-
-    public static bool? ValorWindows(ConfigWindows w, string campo) => campo switch
-    {
-        "modoJogo" => w.ModoJogo, "agendamentoGpu" => w.AgendamentoGpu, "otimizacaoJanela" => w.OtimizacaoJanela, "vrrJanela" => w.VrrJanela,
-        "gravacaoFundo" => w.GravacaoFundo, "precisaoPonteiro" => w.PrecisaoPonteiro, "transparencia" => w.Transparencia, "naoPerturbeEmJogo" => w.NaoPerturbeEmJogo, _ => null,
-    };
 }

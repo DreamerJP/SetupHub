@@ -3,7 +3,6 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Rectangle = System.Windows.Shapes.Rectangle;
 using SetupHub.Janela.Kit;
 using SetupHub.Nucleo;
 
@@ -11,121 +10,115 @@ namespace SetupHub.Janela.Telas.Secoes;
 
 sealed class Perfis : Tela
 {
-    protected override string Id => "perfis";
-    string? sel;
-    StackPanel lista = null!;
-    TextBlock tituloAreas = null!;
-    readonly Dictionary<string, (TextBlock valor, TextBlock conf, Chave c, Border linha)> areas = new();
-    CampoAtalho atalho = null!;
-    StackPanel programas = null!;
-    CampoNum semUso = null!;
-    CampoTexto inicio = null!, fim = null!;
-    TextBlock ultima = null!;
-    Botao aplicar = null!, excluir = null!, restaurar = null!;
-    DateTime restaurarPedido;
-
-    internal static readonly (string Id, string Nome)[] Areas =
+    static readonly (string Id, string Nome, string Tela, string? Aba)[] Areas =
     {
-        ("ventoinhas", "Ventoinhas"), ("processador", "Processador"), ("placaDeVideo", "Placa de vídeo"), ("luz", "Luz"),
-        ("energia", "Energia"), ("graficos", "Ajustes gráficos"), ("sobreposicao", "Sobreposição"),
+        ("ventoinhas", "Ventoinhas", "ventoinhas", null), ("processador", "Processador", "processador", null), ("placaDeVideo", "Placa de vídeo", "placaDeVideo", null),
+        ("luz", "Luz", "luz", null), ("energia", "Energia", "energia", null), ("graficos", "Ajustes gráficos", "jogos", "jogos"), ("sobreposicao", "Sobreposição", "jogos", "sobreposicao"),
     };
+
+    sealed record LinhaArea(Border Linha, TextBlock Valor, TextBlock Conferencia, Chave Chave);
+
+    string? sel;
+    Lado quadros = null!;
+    string quadrosMontados = "";
+    readonly Dictionary<string, (Botao b, TextBlock sub, TextBlock ativo)> itens = new();
+    Cartao cartaoAreas = null!;
+    readonly Dictionary<string, LinhaArea> areas = new();
+    MenuAcoes mais = null!;
+    Botao aplicar = null!, reaplicar = null!;
+    CampoAtalho atalho = null!;
+    Pilha programas = null!;
+    string programasMontados = "";
+    CampoTexto inicio = null!, fim = null!;
+    CampoNum semUso = null!;
+    TextBlock ultima = null!;
+    string? ultimaVista;
+    bool alteradoVisto;
 
     protected override FrameworkElement Montar()
     {
-        Cabecalho("Perfis", () => "alterações nas áreas do perfil ativo são salvas nele");
-        var baixo = K.Grade("1.3* 1*", 12, MontarQuando(), MontarAcoes());
-        foreach (UIElement x in baixo.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
-        var corpo = K.Grade("240 *", 12, MontarLista(), K.Col(12, MontarAreas(), baixo));
-        ((FrameworkElement)corpo.Children[0]).VerticalAlignment = VerticalAlignment.Top;
-        var raiz = K.Col(12, corpo);
-        raiz.Margin = new Thickness(20, 12, 20, 20);
-        return raiz;
+        quadros = new Lado(8, 4);
+        var novo = Botao.Contorno("Novo", () => _ = Novo());
+        var importar = Botao.Contorno("Importar", () => _ = Importar());
+        var topo = K.Grade("* auto", 16, quadros, K.Col(8, novo, importar));
+        foreach (var b in new[] { novo, importar }) b.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var direita = new Pilha(Paleta.Vao, MontarAtivacao(), Pilha.Cresce(MontarUltima()));
+        return new Pilha(Paleta.Vao, topo, new Lado(Paleta.Vao, MontarAreas(), direita));
     }
 
-    Perfil? Atual(Config? c = null) => (c ?? Cfg)?.Perfis.FirstOrDefault(p => p.Nome == sel);
+    static Perfil? Perfil(Config? c, string? nome) => c?.Perfis.FirstOrDefault(p => p.Nome == nome);
 
-    Border MontarLista()
-    {
-        lista = new StackPanel();
-        var traco = new Rectangle { Stroke = P.BordaForte, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 4, 3 }, RadiusX = P.RaioBotao, RadiusY = P.RaioBotao };
-        var txt = K.T("Novo, com o estado atual", 14, P.Secundario); txt.HorizontalAlignment = HorizontalAlignment.Center; txt.VerticalAlignment = VerticalAlignment.Center;
-        var novo = new Botao { Height = P.E(40), Child = new Grid { Children = { traco, txt } }, Margin = new Thickness(0, 4, 0, 0), CornerRadius = new CornerRadius(P.RaioBotao) };
-        novo.FundoNormal = Brushes.Transparent; novo.Background = Brushes.Transparent; novo.FundoSobre = P.Poco;
-        novo.Clique += (_, _) => _ = Novo();
-        return K.Cartao(K.Col(4, lista, novo), new Thickness(8));
-    }
+    void Escolher(string? nome) { sel = nome; Atualizar(); }
 
     async Task Novo()
     {
-        var c = Cfg;
-        if (c is null) return;
+        if (Cfg is not { } c) return;
         int k = 1; string nome;
         do { nome = $"Meu perfil {k++}"; } while (c.Perfis.Any(p => p.Nome.Equals(nome, StringComparison.OrdinalIgnoreCase)));
-        if (await Fazer("perfil.salvar", Ligacao.Args(("nome", nome)), $"{nome} criado com o estado atual. Clique duas vezes no nome para renomeá-lo.")) { sel = nome; Atualizar(); }
+        if (await Fazer("perfil.salvar", Ligacao.Args(("nome", nome)), $"{nome} criado com o estado atual.")) Escolher(nome);
     }
 
-    void PintarLista(Config c)
+    void PintarQuadros(Config c)
     {
-        lista.Children.Clear();
+        var chave = string.Join("|", c.Perfis.Select(p => p.Nome));
+        if (chave != quadrosMontados)
+        {
+            quadrosMontados = chave;
+            quadros.Children.Clear(); itens.Clear();
+            foreach (var p in c.Perfis)
+            {
+                var nome = p.Nome;
+                var sub = K.T("", 13, P.Apagado);
+                var ativo = K.T("", 13, P.Cpu, FontWeights.Medium);
+                var textos = K.Col(1, K.T(nome, 16, P.Texto, FontWeights.SemiBold), sub);
+                textos.VerticalAlignment = VerticalAlignment.Center;
+                var b = new Botao { MinHeight = P.E(76), Padding = new Thickness(16, 8, 14, 8), CornerRadius = new CornerRadius(Paleta.RaioCartao), BorderThickness = new Thickness(1), Child = K.Grade("* auto", 8, textos, ativo) };
+                b.Clique += () => Escolher(nome);
+                quadros.Children.Add(b);
+                itens[nome] = (b, sub, ativo);
+            }
+        }
         foreach (var p in c.Perfis)
         {
+            var (b, sub, ativo) = itens[p.Nome];
             bool on = p.Nome == sel;
-            var tn = K.T(p.Nome, 14, on ? P.TextoSelecao : P.Texto, FontWeights.SemiBold);
-            var ativo = K.T(p.Nome == c.PerfilAtivo ? (Est?.PerfilAlterado == true ? "ativo, alterado" : "ativo") : "", 12, on ? P.SubSel : P.Apagado);
-            ativo.HorizontalAlignment = HorizontalAlignment.Right;
-            var sub = K.T(string.IsNullOrEmpty(p.Atalho) ? "sem atalho" : p.Atalho.Replace("+", " "), 12, on ? P.SubSel : P.Apagado);
-            var b = new Botao { Height = P.E(54), CornerRadius = new CornerRadius(P.RaioBotao), Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 0, 4), ToolTip = "Clique duas vezes para renomear" };
-            var nomeLinha = K.Grade("* auto", 8, tn, ativo);
-            b.Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { nomeLinha, sub } };
-            b.Fundo(on ? P.Selecao : Brushes.Transparent); b.FundoSobre = on ? P.Selecao : P.Poco;
-            var nome = p.Nome;
-            b.Clique += (_, e) => { if (e?.ClickCount == 2) Renomear(b, nome); else { sel = nome; Atualizar(); } };
-            lista.Children.Add(b);
+            b.Fundo = P.Sup; b.BorderBrush = on ? P.Texto : P.Claro ? P.Linha : P.Sup;
+            sub.Text = string.IsNullOrEmpty(p.Atalho) ? "sem atalho" : p.Atalho.Replace("+", " ");
+            ativo.Text = p.Nome != c.PerfilAtivo ? "" : Est?.PerfilAlterado == true ? "ativo, alterado" : "ativo";
         }
     }
 
-    void Renomear(Botao b, string nome)
+    Cartao MontarAreas()
     {
-        var campo = new CampoTexto(nome, double.NaN, 34) { Aceita = s => s.Length is > 0 and <= 40 };
-        var antes = b.Child;
-        b.Child = campo;
-        campo.Confirmou += async novo =>
+        aplicar = Botao.Cheio("Aplicar", Aplicar);
+        mais = new MenuAcoes("Mais");
+        cartaoAreas = new Cartao("", K.Lin(8, aplicar, mais));
+        foreach (var (id, nome, tela, aba) in Areas)
         {
-            if (await Fazer("perfil.renomear", Ligacao.Args(("nome", nome), ("novo", novo)), $"Perfil renomeado para {novo}.")) sel = novo;
-            Atualizar();
-        };
-        campo.LostKeyboardFocus += (_, _) => { if (b.Child == campo) b.Child = antes; };
-        campo.Dispatcher.BeginInvoke(campo.Focus);
-    }
-
-    Border MontarAreas()
-    {
-        tituloAreas = K.Titulo("");
-        var dica = K.T("Áreas desligadas não são alteradas pelo perfil", 12.5, P.Apagado);
-        var cab = K.Grade("* auto", 10, tituloAreas, dica);
-        cab.MinHeight = 36;
-        var corpo = new StackPanel();
-        foreach (var (id, nome) in Areas)
-        {
-            var v = K.T("", 14);
-            var cf = K.T("", 12.5, P.Apagado); cf.HorizontalAlignment = HorizontalAlignment.Right;
+            var valor = K.T("");
+            var conf = K.T("alterado depois", 13, P.Morno);
+            conf.ToolTip = "Ajuste em uso diferente do guardado no perfil";
             var c = new Chave();
-            var a = id;
-            c.Mudou += on => _ = Area(a, on);
-            var g = K.Grade("150 * 110 40", 12, K.T(nome, 14, P.Texto, FontWeights.Medium), v, cf, c);
-            g.VerticalAlignment = VerticalAlignment.Center;
-            var linha = new Border { MinHeight = P.E(42), BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Child = g };
-            areas[id] = (v, cf, c, linha);
-            corpo.Children.Add(linha);
+            c.Mudou += on => _ = Area(id, nome, on);
+            var abrir = new Botao { Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Abrir " + nome, Child = K.Icone("M9 6l6 6-6 6", 14, P.Apagado, 2) };
+            abrir.Clique += () => App.Janela?.Ir(tela, aba);
+            var linha = new Border
+            {
+                MinHeight = P.E(46), BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0),
+                Child = K.Grade($"{P.L(118).ToString(System.Globalization.CultureInfo.InvariantCulture)} * auto auto", 10, K.T(nome), K.Col(0, valor, conf), abrir, c),
+            };
+            ((FrameworkElement)valor.Parent).VerticalAlignment = VerticalAlignment.Center;
+            areas[id] = new LinhaArea(linha, valor, conf, c);
+            cartaoAreas.Com(linha);
         }
-        return K.Cartao(K.Col(0, cab, corpo), new Thickness(16, 12, 16, 6));
+        return cartaoAreas;
     }
 
-    Task<bool> Area(string area, bool on) => Gravar(c => { if (Atual(c) is { } p) LigarArea(c, p, area, on); },
-        $"{sel}: {Areas.First(x => x.Id == area).Nome.ToLowerInvariant()} {(on ? "entra" : "fica de fora")}.");
+    Task<bool> Area(string area, string nome, bool on) =>
+        Gravar(c => { if (Perfil(c, sel) is { } p) LigarArea(c, p, area, on); }, $"{nome}: {(on ? "aplicado por" : "não alterado por")} {sel}.");
 
     // Ligar uma área que o perfil nunca guardou grava nela o estado atual.
-    internal static void LigarArea(Config c, Perfil p, string area, bool on)
+    static void LigarArea(Config c, Perfil p, string area, bool on)
     {
         if (!on) { p.Areas.Remove(area); return; }
         if (!p.Areas.Contains(area)) p.Areas.Add(area);
@@ -141,136 +134,135 @@ sealed class Perfis : Tela
         }
     }
 
-    static string Nivel(string n) => n switch
+    static string Descrever(Perfil p, string area) => area switch
     {
-        "silencioso" => "Silencioso", "equilibrado" => "Equilibrado", "forte" => "Forte", "maximo" => "Máximo", _ => "Personalizado",
-    };
-
-    internal static string Descrever(Perfil p, string area, Faixas? f) => area switch
-    {
-        "ventoinhas" when p.Ventoinhas is { } v => Nivel(v.Nivel) + (v.Saidas.FirstOrDefault(s => s.Id == "cpu") is { } cpu
-            ? cpu.Modo == "fixo" ? $", processador fixo em {cpu.Fixo:0}%" : cpu.Modo == "curva" ? $", {Curvas.Avaliar(cpu.Curva, 75):0}% com o processador a 75 °C" : ", processador pela BIOS" : ""),
+        "ventoinhas" when p.Ventoinhas is { } v => (AcoesVentoinhas.Niveis.FirstOrDefault(n => n.Item1 == v.Nivel).Item2 ?? "Personalizado") + (v.Saidas.FirstOrDefault(s => s.Id == "cpu") is { } cpu
+            ? cpu.Modo == "fixo" ? $", processador fixo em {cpu.Fixo:0}%" : cpu.Modo == "curva" ? $", {Curvas.Avaliar(cpu.Curva, 75):0}% a 75 °C" : ", processador pela BIOS" : ""),
         "processador" when p.Processador is { } c => (c.Eco == true ? "Eco" : c.CoTodos is int co0 && co0 != 0 ? "Manual"
-            : Padroes.ModoPpt(c.Ppt, f) switch { "eco" => "Eco", "maximo" => "Máximo", "padrao" => "Padrão", _ => "Manual" })
+            : Padroes.ModoPpt(c.Ppt, Fx) switch { "eco" => "Eco", "maximo" => "Máximo", "padrao" => "Padrão", _ => "Manual" })
             + (c.Ppt is int w && w > 0 ? $", {w} W" : "") + (c.CoTodos is int co && co != 0 ? $", curva {co:+0;-0}" : ""),
         "placaDeVideo" when p.PlacaDeVideo is { } g => g.Modo == "eficiencia" ? "Eficiência" : Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo()) ? "Automático"
             : Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo { LimiteEnergia = 0 }) ? "Energia de fábrica" : "Manual" + (g.LimiteEnergia is int le && le != 0 ? $", energia {le:+0;-0}%" : "") + (g.Tensao is int t && t != 0 ? $", tensão {t:+0;-0} mV" : ""),
         "luz" when p.Luz is { } l => l.Ligada ? l.Plano : "Apagada",
-        "energia" when p.Energia is { } e => e.Plano is string id ? "Plano " + Padroes.NomePlano(id) : "Não muda o plano",
-        "graficos" when p.Graficos is { } a => Ligados(a, f),
+        "energia" when p.Energia is { } e => e.Plano is string id ? "Plano " + Padroes.NomePlano(id) : "Plano sem alteração",
+        "graficos" when p.Graficos is { } a => Ligados(a),
         "sobreposicao" when p.Sobreposicao is { } s => s.Ligada ? $"Ligada, {s.Leituras.Count} {(s.Leituras.Count == 1 ? "leitura" : "leituras")}" : "Desligada",
         _ => "não guardado",
     };
 
-    static string Ligados(Ajustes3D a, Faixas? f)
+    static string Ligados(Ajustes3D a)
     {
-        if (f?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia)
+        var l = new List<string>();
+        if (ComNvidia)
         {
-            var n = new List<string>();
-            if (a.AntiLag == true) n.Add("baixa latência");
-            if (a.ModoEnergia is { } m) n.Add(m switch { "maximo" => "clock mantido no máximo", "adaptativo" => "energia adaptativa", _ => "energia normal" });
-            if (a.Vsync is "sempre-ligado" or "sempre-desligado") n.Add("sincronia vertical " + (a.Vsync == "sempre-ligado" ? "ligada" : "desligada"));
-            if (AjustesGraficos.Limite(a) is int fps) n.Add($"até {fps} quadros por segundo");
-            return n.Count == 0 ? "Do driver" : char.ToUpper(n[0][0]) + string.Join(", ", n)[1..];
+            if (a.AntiLag == true) l.Add("Baixa latência");
+            if (a.ModoEnergia is { } m) l.Add(m switch { "maximo" => "Clock no máximo", "adaptativo" => "Energia adaptativa", _ => "Energia normal" });
+            if (a.Vsync is "sempre-ligado" or "sempre-desligado") l.Add("Sincronia vertical " + (a.Vsync == "sempre-ligado" ? "ligada" : "desligada"));
         }
-        var l = AcoesJogos.Chaves.Where(x => AcoesJogos.Chave(a, x.Chave) == true).Select(x => x.Nome).ToList();
-        if (a.AmpliacaoVideo == true) l.Add("Ampliação de vídeos");
-        var limite = AjustesGraficos.Limite(a) is int quadros ? $"até {quadros} quadros por segundo" : null;
-        return l.Count == 0 ? limite is null ? "Nenhum recurso ligado" : "A" + limite[1..] : string.Join(", ", l) + (l.Count == 1 ? " ligado" : " ligados") + (limite is null ? "" : ", " + limite);
+        else
+        {
+            l.AddRange(AcoesJogos.Chaves.Where(x => AcoesJogos.Chave(a, x.Chave) == true).Select(x => x.Nome));
+            if (a.AmpliacaoVideo == true) l.Add("Ampliação de vídeos");
+        }
+        if (AjustesGraficos.Limite(a) is int fps) l.Add($"até {fps} FPS");
+        return l.Count switch { 0 => "Do driver", <= 3 => string.Join(", ", l), _ => $"{l[0]}, {l[1]} e mais {l.Count - 2}" };
     }
 
-    Border MontarQuando()
+    Cartao MontarAtivacao()
     {
-        atalho = new CampoAtalho(32) { AceitaVazio = true };
-        atalho.Gravou += a => _ = Gravar(c => { if (Atual(c) is { } p) p.Atalho = a; }, a is null ? "Perfil sem atalho." : $"Atalho {a.Replace("+", " ")} para {sel}.");
-        programas = new StackPanel();
-        var adicionar = Botao.Contorno("Escolher programa", () => _ = Programa(), 32);
-        ((TextBlock)adicionar.Child).Foreground = P.Texto;
-        semUso = new CampoNum(null, "min", 210, 32);
-        semUso.Confirmou += v => _ = SemUso(v);
-        inicio = new CampoTexto("", double.NaN, 32) { Aceita = s => s.Length == 0 || Validacao.HorarioValido(s) };
-        fim = new CampoTexto("", double.NaN, 32) { Aceita = s => s.Length == 0 || Validacao.HorarioValido(s) };
-        inicio.Confirmou += x => _ = Horario();
-        fim.Confirmou += x => _ = Horario();
-        var a = K.T("a", 14, P.Apagado); a.HorizontalAlignment = HorizontalAlignment.Center; a.VerticalAlignment = VerticalAlignment.Center;
-        var horario = K.Grade("* 20 *", 4, inicio, a, fim);
-        var titulo = K.Titulo("Ativação do perfil"); titulo.Height = 36; titulo.Padding = new Thickness(0, 8, 0, 0);
-        var nota = K.Nota("Ao fim da condição, o perfil anterior é restaurado.");
-        nota.Margin = new Thickness(0, 6, 0, 6);
-        return K.Cartao(K.Col(0, titulo,
-            K.LinhaAjuste("Atalho de teclado", atalho, 210, 46),
-            K.LinhaAjuste("Ao abrir um programa", adicionar, 210, 46),
+        atalho = new CampoAtalho { AceitaVazio = true };
+        atalho.Gravou += a => _ = Gravar(c => { if (Perfil(c, sel) is { } p) p.Atalho = a; }, a is null ? "Perfil sem atalho." : $"Atalho {a.Replace("+", " ")} para {sel}.");
+        programas = new Pilha(0);
+        inicio = Hora(); fim = Hora();
+        semUso = new CampoNum("min");
+        semUso.Confirmou += v => _ = Gravar(c => { if (Perfil(c, sel) is { } p) p.MinutosSemUso = v is double d && d >= 1 ? (int)Math.Round(d) : null; },
+            v is >= 1 ? $"{sel} aplicado após {v:0} min sem uso." : $"{sel} sem ativação por falta de uso.");
+        return new Cartao("Ativação automática", null,
+            new Linha("Atalho de teclado", null, atalho),
+            new Linha("Ao abrir um programa", null, Botao.Contorno("Escolher", () => _ = Programa())),
             programas,
-            K.LinhaAjuste("Em um horário", horario, 210, 46),
-            K.LinhaAjuste("Com o PC sem uso por", semUso, 210, 46),
-            nota), new Thickness(16, 12, 16, 6));
+            new Linha("Em um horário", "início e fim", K.Lin(8, inicio, fim)),
+            new Linha("PC sem uso", "ao fim, retorna o perfil anterior", semUso));
     }
+
+    CampoTexto Hora()
+    {
+        var c = new CampoTexto(P.L(76), "00:00") { Aceita = s => s.Length == 0 || Validacao.HorarioValido(s) };
+        c.Confirmou += h => _ = Horario();
+        return c;
+    }
+
+    Cartao MontarUltima()
+    {
+        ultima = K.Nota("", 15, P.Secundario);
+        reaplicar = Botao.Contorno("Aplicar novamente", Aplicar);
+        return new Cartao("Última aplicação", reaplicar, ultima);
+    }
+
+    void Aplicar() { if (sel is string s) _ = Fazer("perfil.aplicar", Ligacao.Args(("nome", s), ("origem", "janela"))); }
 
     async Task Programa()
     {
-        var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Escolha o programa" };
+        var d = new Microsoft.Win32.OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Escolher programa" };
         if (d.ShowDialog() != true) return;
         var arq = d.FileName;
-        await Gravar(c => { if (Atual(c) is { } p && !p.Programas.Contains(arq, StringComparer.OrdinalIgnoreCase)) p.Programas.Add(arq); }, $"{sel} é aplicado ao abrir {Path.GetFileNameWithoutExtension(arq)}.");
+        await Gravar(c => { if (Perfil(c, sel) is { } p && !p.Programas.Contains(arq, StringComparer.OrdinalIgnoreCase)) p.Programas.Add(arq); }, $"{sel} aplicado ao abrir {Path.GetFileNameWithoutExtension(arq)}.");
     }
 
     void PintarProgramas(Perfil p)
     {
+        var chave = p.Nome + "|" + string.Join("|", p.Programas);
+        if (chave == programasMontados) return;
+        programasMontados = chave;
         programas.Children.Clear();
         foreach (var arq in p.Programas)
         {
             var nome = Path.GetFileNameWithoutExtension(arq);
-            var tirar = new Botao { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), ToolTip = "Remover", Child = K.IconeCaixa("M7 7l10 10M17 7L7 17", 14, P.Apagado, 2) };
-            tirar.FundoNormal = Brushes.Transparent; tirar.Background = Brushes.Transparent; tirar.FundoSobre = P.Poco;
-            tirar.Clique += (_, _) => _ = Gravar(c => Atual(c)?.Programas.RemoveAll(x => x.Equals(arq, StringComparison.OrdinalIgnoreCase)), $"{sel} não é mais aplicado ao abrir {nome}.");
-            var g = K.Grade("* 28", 10, K.T(nome, 14, P.Secundario), tirar);
-            g.ToolTip = arq;
-            g.Margin = new Thickness(14, 0, 0, 4);
-            programas.Children.Add(g);
+            var tirar = new Botao { Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Remover", Child = K.Icone("M7 7l10 10M17 7L7 17", 14, P.Apagado, 2) };
+            tirar.Clique += () => _ = Gravar(c => Perfil(c, sel)?.Programas.RemoveAll(x => x.Equals(arq, StringComparison.OrdinalIgnoreCase)), $"{sel} sem ativação por {nome}.");
+            programas.Children.Add(new Linha(nome, null, tirar, 34, false) { ToolTip = arq, Margin = new Thickness(14, 0, 0, 0) });
         }
     }
-
-    Task<bool> SemUso(double? v) => Gravar(c => { if (Atual(c) is { } p) p.MinutosSemUso = v is double d && d >= 1 ? (int)Math.Round(d) : null; },
-        v is >= 1 ? $"{sel} é aplicado após {v:0} min sem uso." : $"{sel} não é mais aplicado com o PC sem uso.");
 
     async Task Horario()
     {
-        string i = inicio.Text(), f = fim.Text();
+        string i = inicio.Texto, f = fim.Texto;
         if (i.Length > 0 != f.Length > 0) return;
-        await Gravar(c => { if (Atual(c) is { } p) p.Horario = i.Length == 0 ? null : $"{i}-{f}"; }, i.Length == 0 ? $"{sel} sem horário." : $"{sel} é aplicado das {i} às {f}.");
+        await Gravar(c => { if (Perfil(c, sel) is { } p) p.Horario = i.Length == 0 ? null : $"{i}-{f}"; }, i.Length == 0 ? $"{sel} sem horário." : $"{sel} aplicado das {i} às {f}.");
     }
 
-    Border MontarAcoes()
+    void Confirmar(string titulo, string texto, string acao, Func<Task> fazer)
     {
-        var titulo = K.Titulo("Última troca"); titulo.Height = 36; titulo.Padding = new Thickness(0, 8, 0, 0);
-        ultima = new TextBlock { Foreground = P.Secundario, TextWrapping = TextWrapping.Wrap, FontSize = P.F(14), MinHeight = 60 };
-        aplicar = Botao.Cheio("", () => { if (sel is string s) _ = Fazer("perfil.aplicar", Ligacao.Args(("nome", s), ("origem", "janela"))); }, 38);
-        var exportar = Botao.Contorno("Exportar", Exportar, 36);
-        var importar = Botao.Contorno("Importar", () => _ = Importar(), 36);
-        var duplicar = Botao.Contorno("Duplicar", () => _ = Duplicar(), 36);
-        excluir = Botao.Contorno("Excluir", () => _ = Excluir(), 36);
-        restaurar = Botao.Contorno("Restaurar padrão", () => _ = Restaurar(), 38);
-        foreach (var b in new[] { exportar, importar, duplicar, excluir, restaurar }) ((TextBlock)b.Child).Foreground = P.Texto;
-        return K.Cartao(K.Col(10, titulo, ultima, K.Iguais(2, 8, new UIElement[] { aplicar, restaurar }), K.Iguais(2, 8, new UIElement[] { exportar, importar, duplicar, excluir })), new Thickness(16, 12, 16, 14));
+        var cancelar = Botao.Contorno("Cancelar", () => App.Janela?.Sobrepor(null));
+        var ok = Botao.Cheio(acao, () => { App.Janela?.Sobrepor(null); _ = fazer(); });
+        var rodape = K.Lin(8, cancelar, ok);
+        rodape.HorizontalAlignment = HorizontalAlignment.Right;
+        App.Janela?.Sobrepor(Dialogo.Montar(titulo, K.T(sel ?? "", 14, P.Apagado), K.Nota(texto, 15, P.Secundario), rodape, 420));
     }
 
-    // Primeiro clique só pede confirmação: restaurar apaga os ajustes guardados no perfil.
-    async Task Restaurar()
+    void Renomear()
     {
-        if (sel is null) return;
-        if (DateTime.Now - restaurarPedido > TimeSpan.FromSeconds(5))
+        if (sel is not { } nome) return;
+        var campo = new CampoTexto(double.NaN) { Aceita = s => s.Length is > 0 and <= 40 };
+        campo.Definir(nome);
+        async Task Gravar()
         {
-            restaurarPedido = DateTime.Now;
-            restaurar.TextoBotao = "Clique para confirmar";
-            return;
+            if (campo.Texto is not { Length: > 0 and <= 40 } novo) return;
+            App.Janela?.Sobrepor(null);
+            if (novo != nome && await Fazer("perfil.renomear", Ligacao.Args(("nome", nome), ("novo", novo)), $"Perfil renomeado para {novo}.")) Escolher(novo);
         }
-        restaurarPedido = default;
-        if (await Fazer("perfil.restaurar", Ligacao.Args(("nome", sel)), $"{sel} restaurado aos valores de fábrica.")) Atualizar();
+        var cancelar = Botao.Contorno("Cancelar", () => App.Janela?.Sobrepor(null));
+        var ok = Botao.Cheio("Renomear", () => _ = Gravar());
+        campo.Editou += s => ok.IsEnabled = s.Length is > 0 and <= 40;
+        var rodape = K.Lin(8, cancelar, ok);
+        rodape.HorizontalAlignment = HorizontalAlignment.Right;
+        App.Janela?.Sobrepor(Dialogo.Montar("Renomear perfil", K.T("até 40 caracteres", 14, P.Apagado), campo, rodape, 420));
+        campo.Dispatcher.BeginInvoke(campo.Focar);
     }
 
     void Exportar()
     {
-        if (Atual() is not { } p) return;
+        if (Perfil(Cfg, sel) is not { } p) return;
         var d = new Microsoft.Win32.SaveFileDialog { Filter = "Perfil do SetupHub (*.json)|*.json", FileName = p.Nome + ".json", Title = "Exportar perfil" };
         if (d.ShowDialog() != true) return;
         try
@@ -284,43 +276,44 @@ sealed class Perfis : Tela
     async Task Importar()
     {
         var d = new Microsoft.Win32.OpenFileDialog { Filter = "Perfil do SetupHub (*.json)|*.json", Title = "Importar perfil" };
-        if (d.ShowDialog() != true) return;
+        if (d.ShowDialog() != true || Cfg is not { } c) return;
         Perfil? p;
         try { p = Json.DeTexto<Perfil>(File.ReadAllText(d.FileName)); }
         catch (Exception x) { App.Janela?.Aviso("O arquivo não é um perfil do SetupHub: " + x.Message, true); return; }
         if (p is null || string.IsNullOrWhiteSpace(p.Nome)) { App.Janela?.Aviso("O arquivo não é um perfil do SetupHub.", true); return; }
         p.Pronto = false;
         Migracao.Atualizar(p);
-        var c = Cfg;
-        if (c is null) return;
         var nome = p.Nome; int k = 2;
         while (c.Perfis.Any(x => x.Nome.Equals(p.Nome, StringComparison.OrdinalIgnoreCase))) p.Nome = $"{nome} {k++}";
-        if (await Gravar(cf => cf.Perfis.Add(p), $"Perfil {p.Nome} importado.")) { sel = p.Nome; Atualizar(); }
+        if (await Gravar(cf => cf.Perfis.Add(p), $"Perfil {p.Nome} importado.")) Escolher(p.Nome);
     }
 
     async Task Duplicar()
     {
-        if (sel is null) return;
         var r = await App.Lig.Pedir("perfil.duplicar", Ligacao.Args(("nome", sel)));
-        if (!r.Ok) { App.Janela?.Aviso(r.Erro ?? "Recusado.", true); return; }
-        if (Json.Ler<string>(r.Dados) is string novo) { sel = novo; App.Janela?.Aviso($"{novo} criado como cópia."); Atualizar(); }
+        if (!r.Ok) { App.Janela?.Aviso(r.Erro ?? "Perfil não duplicado.", true); return; }
+        if (Json.Ler<string>(r.Dados) is not string novo) return;
+        App.Janela?.Aviso($"{novo} criado como cópia.");
+        Escolher(novo);
     }
 
-    async Task Excluir()
+    void PintarMenu(Perfil p, bool ativo)
     {
-        if (sel is null) return;
-        if (await Fazer("perfil.excluir", Ligacao.Args(("nome", sel)), $"{sel} excluído.")) { sel = Cfg?.PerfilAtivo; Atualizar(); }
+        var acoes = new List<(string, Action)> { ("Duplicar", () => _ = Duplicar()), ("Renomear", Renomear), ("Exportar", Exportar) };
+        if (Padroes.TemFabrica(p)) acoes.Add(("Restaurar padrão", () => Confirmar("Restaurar padrão", "Os ajustes guardados no perfil são trocados pelos de fábrica.", "Restaurar",
+            () => Fazer("perfil.restaurar", Ligacao.Args(("nome", sel)), $"{sel} restaurado aos valores de fábrica."))));
+        if (!ativo) acoes.Add(("Excluir", () => Confirmar("Excluir perfil", "Os ajustes guardados no perfil são apagados.", "Excluir", async () =>
+        {
+            if (await Fazer("perfil.excluir", Ligacao.Args(("nome", sel)), $"{sel} excluído.")) Escolher(null);
+        })));
+        mais.Definir(acoes);
     }
 
-    protected override void Config(Config c) => Atualizar();
-
-    public override void NovasFaixas(Faixas f) => Atualizar();
-
-    bool AreaExiste(string area) => area switch
+    static bool AreaExiste(string area) => area switch
     {
         "ventoinhas" => Fx is null || NiveisVentoinhas,
-        "processador" or "placaDeVideo" => Fx?.Campos.GetValueOrDefault(area + ".ajustes") is not { Disponivel: false },
-        "luz" => QuadroExiste("luz"),
+        "processador" or "placaDeVideo" => !Recusado(area + ".ajustes"),
+        "luz" => ComLuz,
         "graficos" => Fx is null || Fx.AjustesDeVideo,
         "sobreposicao" => Fx is null || Fx.RivaTuner,
         _ => true,
@@ -328,42 +321,35 @@ sealed class Perfis : Tela
 
     void Atualizar()
     {
-        var c = Cfg;
-        if (c is null) return;
-        if (sel is null || c.Perfis.All(p => p.Nome != sel)) sel = c.PerfilAtivo.Length > 0 && c.Perfis.Any(p => p.Nome == c.PerfilAtivo) ? c.PerfilAtivo : c.Perfis.FirstOrDefault()?.Nome;
-        PintarLista(c);
-        var p = Atual(c);
-        if (p is null) return;
-        tituloAreas.Text = p.Nome + " aplica";
+        if (Cfg is not { } c) return;
+        if (Perfil(c, sel) is null) sel = Perfil(c, c.PerfilAtivo)?.Nome ?? c.Perfis.FirstOrDefault()?.Nome;
+        PintarQuadros(c);
+        if (Perfil(c, sel) is not { } p) return;
         bool ativo = p.Nome == c.PerfilAtivo;
-        foreach (var (id, _) in Areas)
+        cartaoAreas.Titulo = p.Nome;
+        aplicar.Visivel(!ativo); reaplicar.Visivel(ativo);
+        PintarMenu(p, ativo);
+        foreach (var (id, l) in areas)
         {
-            var (v, cf, ch, linha) = areas[id];
-            linha.Visibility = AreaExiste(id) ? Visibility.Visible : Visibility.Collapsed;
+            l.Linha.Visivel(AreaExiste(id));
             bool on = p.Areas.Contains(id);
-            ch.Ligada = on;
-            v.Text = on ? Descrever(p, id, Fx) : "sem alteração";
-            v.Foreground = on ? P.Texto : P.Tenue;
-            bool dif = Fx is { } fx && DiferencaPerfil.Area(p, c, id, fx);
-            cf.Text = ativo && on ? dif ? "alterado depois" : "conferido" : "";
-            cf.Foreground = dif ? P.Morno : P.Apagado;
+            l.Chave.Ligada = on;
+            l.Valor.Text = on ? Descrever(p, id) : "Sem alteração";
+            l.Valor.Foreground = on ? P.Secundario : P.Apagado;
+            l.Valor.ToolTip = l.Valor.Text;
+            l.Conferencia.Visivel(ativo && on && Fx is { } fx && DiferencaPerfil.Area(p, c, id, fx));
         }
         atalho.Definir(p.Atalho);
         PintarProgramas(p);
         semUso.Definir(p.MinutosSemUso);
         var h = (p.Horario ?? "").Split('-', StringSplitOptions.TrimEntries);
         inicio.Definir(h.Length == 2 ? h[0] : ""); fim.Definir(h.Length == 2 ? h[1] : "");
-        aplicar.TextoBotao = (ativo ? "Reaplicar " : "Aplicar ") + p.Nome;
-        excluir.IsEnabled = !ativo;
-        excluir.ToolTip = ativo ? "O perfil ativo não pode ser excluído. Aplique outro perfil antes." : null;
-        restaurarPedido = default;
-        restaurar.TextoBotao = "Restaurar padrão";
-        restaurar.IsEnabled = Padroes.TemFabrica(p);
-        restaurar.ToolTip = restaurar.IsEnabled ? null : "Perfil personalizado: sem valores de fábrica.";
-        ultima.Text = Est?.UltimaTroca ?? "Nenhuma troca de perfil desde o início do SetupHub.";
+        ultima.Text = Est?.UltimaTroca ?? "Nenhuma desde o início do SetupHub.";
     }
 
-    string? ultimaVista; bool alteradoVisto;
+    public override void NovaConfig(Config c) => Atualizar();
+    public override void NovasFaixas(Faixas f) => Atualizar();
+
     public override void Estado(Estado e)
     {
         if (e.UltimaTroca == ultimaVista && e.PerfilAlterado == alteradoVisto) return;

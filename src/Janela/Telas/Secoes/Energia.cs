@@ -1,7 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
+using System.Windows.Documents;
 using System.Windows.Threading;
+using SetupHub.Janela.Agente;
 using SetupHub.Janela.Kit;
 using SetupHub.Nucleo;
 
@@ -9,30 +10,50 @@ namespace SetupHub.Janela.Telas.Secoes;
 
 sealed class Energia : Tela
 {
-    protected override string Id => "energia";
-    Grid planos = null!;
-    TextBlock total = null!;
-    Grid horas = null!;
+    const double AlturaLinha = 44;
+
+    sealed record ChaveWindows(string Nome, string Sub, Func<ConfigWindows, bool?> Ler, Action<ConfigWindows, bool> Gravar);
+
+    static readonly ChaveWindows[] Windows =
+    {
+        new("Modo de jogo", "prioriza o jogo em execução", w => w.ModoJogo, (w, v) => w.ModoJogo = v),
+        new("Agendamento pela placa de vídeo", "reduz a latência; muda ao reiniciar", w => w.AgendamentoGpu, (w, v) => w.AgendamentoGpu = v),
+        new("Otimização de jogos em janela", "desempenho de tela cheia", w => w.OtimizacaoJanela, (w, v) => w.OtimizacaoJanela = v),
+        new(TaxaEmJanela, "FreeSync ou G-SYNC no modo janela", w => w.VrrJanela, (w, v) => w.VrrJanela = v),
+        new("Gravação da Xbox Game Bar", "clipes e capturas", w => w.GravacaoFundo, (w, v) => w.GravacaoFundo = v),
+        new("Não perturbe durante o jogo", "silencia notificações", w => w.NaoPerturbeEmJogo, (w, v) => w.NaoPerturbeEmJogo = v),
+        new("Precisão do ponteiro", "aceleração do mouse", w => w.PrecisaoPonteiro, (w, v) => w.PrecisaoPonteiro = v),
+        new("Transparência das janelas", "", w => w.Transparencia, (w, v) => w.Transparencia = v),
+    };
+    const string TaxaEmJanela = "Taxa variável em janela";
+
+    Opcoes plano = null!;
+    Run total = null!;
+    TextBlock pecas = null!;
+    Colunas horas = null!;
+    readonly List<(ChaveWindows w, Chave c, Linha linha)> windows = new();
+    ConfigWindows windowsLido = new();
+    Cartao cartaoAjustes = null!;
     CampoNum maximo = null!, minimo = null!, nucleos = null!, preferencia = null!, tela = null!, suspender = null!;
     Escolha impulso = null!, pcie = null!;
     Chave usb = null!;
-    TextBlock tituloAjustes = null!;
     Botao restaurar = null!;
-    DispatcherTimer? relogio;
+    DispatcherTimer relogio = null!;
+    string? planoVisto;
 
     protected override FrameworkElement Montar()
     {
-        Cabecalho("Energia", () => "plano de energia do SetupHub");
-        var l1 = K.Grade("1.5* 1*", 12, MontarPlano(), MontarConsumo());
-        var raiz = K.Col(12, l1, MontarAjustes());
-        raiz.Margin = new Thickness(20, 12, 20, 20);
-        return raiz;
+        plano = new Opcoes(Padroes.PlanosEnergia.Select(p => (p.Id, p.Nome, p.Descricao)));
+        plano.Escolheu += id => _ = Gravar(c => c.Energia.Plano = id, $"Plano {Padroes.NomePlano(id)} em uso.");
+        relogio = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        relogio.Tick += (_, _) => _ = LerConsumo();
+        return new Pilha(Paleta.Vao, new Lado(Paleta.Vao, 2, new Cartao("Plano de energia", null, plano), MontarConsumo(), MontarWindows(), MontarAjustes()));
     }
 
-    // Com o SetupHub sem mexer no plano, os ajustes editam o que estiver em uso.
-    string Alvo(Config c) => c.Energia.Plano ?? Est?.PlanoEnergia ?? "equilibrado";
+    // Com o plano fora do controle do SetupHub, os ajustes editam o que estiver em uso.
+    static string Alvo(Config c) => c.Energia.Plano ?? Est?.PlanoEnergia ?? "equilibrado";
 
-    PlanoEnergia Ajustado(Config c)
+    static PlanoEnergia Ajustado(Config c)
     {
         var id = Alvo(c);
         var p = c.Energia.Planos.FirstOrDefault(x => x.Id == id);
@@ -40,156 +61,127 @@ sealed class Energia : Tela
         return p;
     }
 
-    Border MontarPlano()
+    Cartao MontarConsumo()
     {
-        planos = new Grid();
-        var titulo = K.Titulo("Plano de energia"); titulo.Height = 30; titulo.Padding = new Thickness(0, 5, 0, 0);
-        return K.Cartao(K.Col(8, titulo, planos), new Thickness(16, 12, 16, 14));
-    }
-
-    void PintarPlanos(Config c)
-    {
-        var itens = new List<UIElement>();
-        var emUso = Est?.PlanoEnergia;
-        foreach (var (id, nome, desc) in Padroes.PlanosEnergia)
+        var numero = K.NumUn(out total, out var un, 46, 15);
+        un.Text = " kWh";
+        pecas = K.T("", 13, P.Apagado);
+        var esquerda = K.Col(2, numero, pecas);
+        esquerda.VerticalAlignment = VerticalAlignment.Center;
+        horas = new Colunas(P.Secundario, 3, true) { MinHeight = 84 };
+        var eixo = new Grid();
+        foreach (var (t, lado) in new[] { ("0 h", HorizontalAlignment.Left), ("12 h", HorizontalAlignment.Center), ("24 h", HorizontalAlignment.Right) })
         {
-            bool on = (c.Energia.Plano ?? emUso) == id;
-            var tn = K.T(nome, 14, on ? P.TextoSelecao : P.Texto, FontWeights.SemiBold);
-            var td = K.T(desc + (emUso == id && !on ? ", ativo por troca automática" : ""), 12.5, on ? P.SubSel : P.Apagado);
-            var b = new Botao { Height = P.E(58), CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 0, 12, 0), Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { tn, td } } };
-            b.Fundo(on ? P.Selecao : P.PocoEscuro); b.FundoSobre = on ? P.Selecao : P.Poco;
-            var n = id;
-            b.Clique += (_, _) => _ = Gravar(cf => cf.Energia.Plano = n, $"Plano {nome} em uso.");
-            itens.Add(b);
+            var x = K.T(t, 13, P.Apagado); x.HorizontalAlignment = lado;
+            eixo.Children.Add(x);
         }
-        planos.Children.Clear(); planos.ColumnDefinitions.Clear(); planos.RowDefinitions.Clear();
-        planos.Children.Add(K.Col(8, itens.ToArray()));
+        var corpo = K.Grade("auto *", 24, esquerda, new Pilha(4, Pilha.Cresce(horas), eixo));
+        corpo.Margin = new Thickness(0, 0, 0, 6);
+        return new Cartao("Consumo hoje", null, Pilha.Cresce(corpo));
     }
-
-    Border MontarConsumo()
-    {
-        total = new TextBlock();
-        horas = new Grid { Height = 74 };
-        for (int i = 0; i < 24; i++)
-        {
-            horas.ColumnDefinitions.Add(new ColumnDefinition());
-            var b = new Border { VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new CornerRadius(2, 2, 0, 0), Margin = new Thickness(i == 0 ? 0 : 1.5, 0, i == 23 ? 0 : 1.5, 0), Height = 0 };
-            Grid.SetColumn(b, i);
-            horas.Children.Add(b);
-        }
-        var eixo = new Grid { Children = { K.T("0 h", 11.5, P.Apagado), Centro(K.T("12 h", 11.5, P.Apagado)), Direita(K.T("24 h", 11.5, P.Apagado)) } };
-        var titulo = K.Titulo("Consumo hoje"); titulo.Height = 30; titulo.Padding = new Thickness(0, 5, 0, 0);
-        return K.Cartao(K.Col(8, titulo, total, horas, eixo), new Thickness(16, 12, 16, 14));
-    }
-
-    static TextBlock Centro(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Center; return t; }
-    static TextBlock Direita(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Right; return t; }
 
     async Task LerConsumo()
     {
-        var r = await App.Lig.Pedir("energia.consumo", null, 10000);
-        if (!r.Ok) return;
-        var v = Json.Ler<double[]>(r.Dados);
-        if (v is null || v.Length < 25) return;
-        total.Inlines.Clear();
-        total.Inlines.Add(new System.Windows.Documents.Run(v[24].ToString("N2", K.Br)) { FontFamily = P.Numero, FontSize = P.F(40), FontWeight = FontWeights.SemiBold });
-        var pecas = Est?.Gpu.Consumo is null ? "processador" : "processador e placa de vídeo";
-        total.Inlines.Add(new System.Windows.Documents.Run($" kWh, {pecas}") { Foreground = P.Apagado, FontSize = P.F(14) });
+        if (await ConsumoDoDia() is not { } v) return;
+        total.Text = K.N(v[24], 2);
+        pecas.Text = (Est?.Gpu.ConsumoTotal ?? Est?.Gpu.Consumo) is null ? "processador" : "processador e placa de vídeo";
         double max = Math.Max(1, v.Take(24).Max());
-        int agora = DateTime.Now.Hour;
-        for (int i = 0; i < 24; i++)
-        {
-            var b = (Border)horas.Children[i];
-            b.Height = i > agora ? 0 : Math.Max(2, v[i] / max * 74);
-            b.Background = v[i] > max * 0.66 ? P.Gpu : P.BordaForte;
-            b.ToolTip = $"{i} h: {v[i].ToString("N0", K.Br)} Wh";
-        }
+        horas.Mostrar(v.Take(24).Select(x => x / max).ToArray());
+        horas.ToolTip = $"Maior hora: {K.N(max)} Wh";
     }
 
-    Border MontarAjustes()
+    Cartao MontarWindows()
     {
-        CampoNum Num(Action<PlanoEnergia, int> mudar, string ok)
+        var cartao = new Cartao("Windows em jogos", null);
+        foreach (var w in Windows)
         {
-            var c = new CampoNum(null, "", 80, 32) { AceitaVazio = false };
-            c.Confirmou += v => _ = Gravar(cf => mudar(Ajustado(cf), (int)Math.Round(v ?? 0)), ok);
+            var c = new Chave();
+            c.Mudou += on => _ = Gravar(cf => w.Gravar(cf.Windows, on), $"{w.Nome}: {(on ? "ligado" : "desligado")}.");
+            var linha = new Linha(w.Nome, w.Sub, c, AlturaLinha);
+            windows.Add((w, c, linha));
+            cartao.Com(linha);
+        }
+        return cartao;
+    }
+
+    Cartao MontarAjustes()
+    {
+        CampoNum Num(string un, Action<PlanoEnergia, int> mudar, string nome)
+        {
+            var c = new CampoNum(un) { AceitaVazio = false };
+            c.Confirmou += v => _ = Gravar(cf => mudar(Ajustado(cf), (int)Math.Round(v ?? 0)), un == "min" && v < 1 ? $"{nome}: desativado." : $"{nome}: {v:0}{(un.Length > 0 ? " " + un : "")}.");
             return c;
         }
-        maximo = Num((p, v) => p.ProcessadorMaximo = v, "Processador no máximo atualizado.");
-        minimo = Num((p, v) => p.ProcessadorMinimo = v, "Processador no mínimo atualizado.");
-        nucleos = Num((p, v) => p.NucleosMinimos = v, "Núcleos ativos no mínimo atualizado.");
-        preferencia = Num((p, v) => p.PreferenciaEnergia = v, "Preferência de energia atualizada.");
-        tela = Num((p, v) => p.DesligarTela = v, "Tempo para desligar a tela atualizado.");
-        suspender = Num((p, v) => p.Suspender = v, "Tempo para suspender atualizado.");
-        Border Linha(string nome, string desc, UIElement campo, string un) =>
-            new() { MinHeight = P.E(46), BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Child = Meio(K.Grade("* 80 34", 8, K.Col(0, K.T(nome), K.T(desc, 12, P.Apagado)), campo, K.T(un, 14, P.Apagado))) };
-        impulso = new Escolha(new[] { ("desligado", "Desligado"), ("ligado", "Ligado"), ("agressivo", "Agressivo"), ("eficiente-agressivo", "Eficiente") }, null);
+        minimo = Num("%", (p, v) => p.ProcessadorMinimo = v, "Clock mínimo do processador");
+        maximo = Num("%", (p, v) => p.ProcessadorMaximo = v, "Clock máximo do processador");
+        preferencia = Num("", (p, v) => p.PreferenciaEnergia = v, "Preferência de energia");
+        nucleos = Num("%", (p, v) => p.NucleosMinimos = v, "Núcleos ativos no mínimo");
+        tela = Num("min", (p, v) => p.DesligarTela = v, "Desligar a tela");
+        suspender = Num("min", (p, v) => p.Suspender = v, "Suspender");
+        impulso = new Escolha(P.Medio, new[] { ("desligado", "Desligado"), ("ligado", "Ligado"), ("agressivo", "Agressivo"), ("eficiente-agressivo", "Eficiente") });
         impulso.Escolheu += v => _ = Gravar(c => Ajustado(c).Impulso = v, "Impulso do processador atualizado.");
-        pcie = new Escolha(new[] { ("desligado", "Desligada"), ("moderado", "Moderada"), ("maximo", "Máxima") }, null);
+        pcie = new Escolha(P.Medio, new[] { ("desligado", "Desligada"), ("moderado", "Moderada"), ("maximo", "Máxima") });
         pcie.Escolheu += v => _ = Gravar(c => Ajustado(c).EconomiaPcie = v, "Economia do PCI Express atualizada.");
         usb = new Chave();
-        usb.Mudou += on => _ = Gravar(c => Ajustado(c).SuspensaoUsb = on, on ? "Suspensão seletiva do USB ligada." : "Suspensão seletiva do USB desligada.");
+        usb.Mudou += on => _ = Gravar(c => Ajustado(c).SuspensaoUsb = on, $"Suspensão seletiva do USB: {(on ? "ligada" : "desligada")}.");
         restaurar = Botao.Contorno("Restaurar padrão", () =>
         {
             if (Cfg is not { } atual) return;
             var id = Alvo(atual);
-            _ = Gravar(cf => { var i = cf.Energia.Planos.FindIndex(x => x.Id == id); if (i >= 0) cf.Energia.Planos[i] = Padroes.PlanoEnergiaPadrao(id); else cf.Energia.Planos.Add(Padroes.PlanoEnergiaPadrao(id)); },
-                $"Plano {Padroes.NomePlano(id)} de volta ao padrão.");
+            _ = Gravar(c => { c.Energia.Planos.RemoveAll(x => x.Id == id); c.Energia.Planos.Add(Padroes.PlanoEnergiaPadrao(id)); }, $"Plano {Padroes.NomePlano(id)} restaurado ao padrão.");
         });
-        ((TextBlock)restaurar.Child).Foreground = P.Texto;
-        tituloAjustes = K.Titulo("Ajustes do plano");
-        var cab = K.Grade("* 150", 10, tituloAjustes, restaurar);
-        cab.MinHeight = 36;
-        return K.Cartao(K.Col(0, cab, K.DuasColunas(new UIElement[]
-        {
-            Linha("Processador no máximo", "limite do clock; 100% permite o turbo", maximo, "%"),
-            Linha("Processador no mínimo", "clock mínimo em repouso", minimo, "%"),
-            Linha("Preferência de energia", "0 prioriza desempenho, 100 prioriza economia", preferencia, ""),
-            Linha("Núcleos ativos no mínimo", "os demais entram em repouso sem carga", nucleos, "%"),
-            Linha("Desligar a tela após", "0 desativa", tela, "min"),
-            Linha("Suspender o PC após", "0 desativa", suspender, "min"),
-            K.LinhaAjuste(K.Col(0, K.T("Impulso do processador"), K.T("clock acima do base sob carga", 12, P.Apagado)), impulso, 122, 46),
-            K.LinhaAjuste(K.Col(0, K.T("Economia do PCI Express"), K.T("repouso da placa de vídeo e do SSD", 12, P.Apagado)), pcie, 122, 46),
-            K.LinhaAjuste("Suspensão seletiva do USB", usb, 40, 46),
-        }, 28)), new Thickness(16, 12, 16, 6));
+        return cartaoAjustes = new Cartao("", restaurar,
+            new Linha("Clock do processador", "mínimo e máximo", K.Lin(8, minimo, maximo), AlturaLinha),
+            new Linha("Preferência de energia", "0 desempenho, 100 economia", preferencia, AlturaLinha),
+            new Linha("Núcleos ativos no mínimo", null, nucleos, AlturaLinha),
+            new Linha("Impulso do processador", null, impulso, AlturaLinha),
+            new Linha("Economia do PCI Express", null, pcie, AlturaLinha),
+            new Linha("Desligar a tela e suspender", "0 desativa", K.Lin(8, tela, suspender), AlturaLinha),
+            new Linha("Suspensão seletiva do USB", null, usb, AlturaLinha));
     }
 
-    static Grid Meio(Grid g) { g.VerticalAlignment = VerticalAlignment.Center; return g; }
+    public override void NovaConfig(Config c) { PintarPlano(c); PintarWindows(c); }
+    public override void NovasFaixas(Faixas f) { if (Cfg is { } c) PintarWindows(c); }
 
-    protected override void Config(Config c)
-    {
-        PintarPlanos(c);
-        PintarAjustes(c);
-    }
-
-    void PintarAjustes(Config c)
+    void PintarPlano(Config c)
     {
         var id = Alvo(c);
-        var p = c.Energia.Planos.FirstOrDefault(x => x.Id == id) ?? Padroes.PlanoEnergiaPadrao(id);
-        tituloAjustes.Text = "Ajustes do plano " + Padroes.NomePlano(id);
-        maximo.Definir(p.ProcessadorMaximo); minimo.Definir(p.ProcessadorMinimo); nucleos.Definir(p.NucleosMinimos); preferencia.Definir(p.PreferenciaEnergia);
-        tela.Definir(p.DesligarTela); suspender.Definir(p.Suspender);
-        impulso.Selecionar(p.Impulso); pcie.Selecionar(p.EconomiaPcie);
-        usb.Ligada = p.SuspensaoUsb;
-        restaurar.IsEnabled = Json.Texto(p) != Json.Texto(Padroes.PlanoEnergiaPadrao(id));
-        restaurar.ToolTip = restaurar.IsEnabled ? null : "Plano já com os valores de fábrica.";
+        plano.Selecionar(id);
+        foreach (var p in Padroes.PlanosEnergia) plano.Definir(p.Id, Est?.PlanoEnergia == p.Id && p.Id != id ? "em uso" : "", true);
+        var a = c.Energia.Planos.FirstOrDefault(x => x.Id == id) ?? Padroes.PlanoEnergiaPadrao(id);
+        cartaoAjustes.Titulo = "Ajustes do plano " + Padroes.NomePlano(id);
+        maximo.Definir(a.ProcessadorMaximo); minimo.Definir(a.ProcessadorMinimo); nucleos.Definir(a.NucleosMinimos); preferencia.Definir(a.PreferenciaEnergia);
+        tela.Definir(a.DesligarTela); suspender.Definir(a.Suspender);
+        impulso.Selecionar(a.Impulso); pcie.Selecionar(a.EconomiaPcie);
+        usb.Ligada = a.SuspensaoUsb;
+        restaurar.IsEnabled = Json.Texto(a) != Json.Texto(Padroes.PlanoEnergiaPadrao(id));
+    }
+
+    void PintarWindows(Config c)
+    {
+        foreach (var (w, chave, linha) in windows)
+        {
+            chave.Ligada = w.Ler(c.Windows) ?? w.Ler(windowsLido) ?? false;
+            // O Windows só oferece a taxa variável em janela com uma tela de taxa variável ligada.
+            if (w.Nome == TaxaEmJanela) linha.Visivel(Fx?.Telas.Any(t => t.Suporta.Contains("freesync")) == true);
+        }
     }
 
     public override void Mostrada()
     {
         base.Mostrada();
+        windowsLido = WindowsUsuario.Ler();
+        if (Cfg is { } c) PintarWindows(c);
         _ = LerConsumo();
-        relogio ??= new DispatcherTimer(TimeSpan.FromMinutes(1), DispatcherPriority.Background, (_, _) => _ = LerConsumo(), Dispatcher.CurrentDispatcher);
         relogio.Start();
     }
 
-    public override void Escondida() => relogio?.Stop();
+    public override void Escondida() => relogio.Stop();
 
-    string? planoVisto;
     public override void Estado(Estado e)
     {
         if (e.PlanoEnergia == planoVisto || Cfg is not { } c) return;
         planoVisto = e.PlanoEnergia;
-        PintarPlanos(c);
-        PintarAjustes(c);
+        PintarPlano(c);
     }
 }

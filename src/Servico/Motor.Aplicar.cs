@@ -23,7 +23,7 @@ sealed partial class Motor
                 catch (Exception e) { falhas = new() { e.Message }; }
                 lock (r)
                 {
-                    r.Areas[nome] = falhas.Count == 0 ? "aplicado e conferido" : "falhou: " + string.Join(", ", falhas);
+                    r.Areas[nome] = falhas.Count == 0 ? AplicadoEConferido : "falhou: " + string.Join(", ", falhas);
                     r.Falhas.AddRange(falhas.Select(x => $"{nome}: {x}"));
                 }
             }));
@@ -31,7 +31,7 @@ sealed partial class Motor
         string DoJogo(Config c) => JogoNaConfig(c) is { } j ? $"{Json.Texto(j)}|{c.Jogos.VentoinhasDe(j)}|{c.Jogos.LuzDe(j)}" : "";
         bool jogo = jogoAtual is not null && (anterior is null || DoJogo(novo) != DoJogo(anterior));
         if (Mudou(c => c.Ventoinhas.Saidas) || Mudou(c => c.Ventoinhas.Noite))
-            lock (r) r.Areas["ventoinhas"] = ventoinhas.Disponivel ? "aplicado no próximo segundo" : "sem controle: " + ventoinhas.Motivo;
+            lock (r) r.Areas["ventoinhas"] = ventoinhas.Disponivel ? AplicadoEmSeguida : "sem controle: " + ventoinhas.Motivo;
         if ((Mudou(c => c.Luz) || jogo) && luz.Disponivel) Area("luz", () => Task.FromResult(luz.Aplicar(LuzEfetiva(novo))));
         if (Mudou(c => c.Processador))
         {
@@ -252,6 +252,7 @@ sealed partial class Motor
         return n;
     }
 
+    const string AplicadoEConferido = "aplicado e conferido", AplicadoEmSeguida = "aplicado no próximo segundo";
     string ultimaTroca = "";
 
     static string Origem(string o) => o switch
@@ -279,8 +280,9 @@ sealed partial class Motor
         var novo = ComPerfil(atual, p);
         if (areasDeAntes is not null) { novo = ComPerfil(novo, areasDeAntes); novo.PerfilAtivo = p.Nome; }
         var r = await Trocar(novo, origem, guardarNoPerfil: false, regravarPlacaDeVideo: p.Nome == atual.PerfilAtivo);
-        int ok = r.Areas.Count(kv => !kv.Value.StartsWith("falhou"));
-        ultimaTroca = $"{p.Nome} às {DateTime.Now:HH:mm}, {Origem(origem)}. {ok} de {r.Areas.Count} áreas aplicadas e conferidas" + (r.Falhas.Count > 0 ? $"; falhou: {string.Join(", ", r.Falhas)}" : ".");
+        int ok = r.Areas.Values.Count(v => v is AplicadoEConferido or AplicadoEmSeguida);
+        var adiadas = r.Areas.Where(kv => kv.Value is not (AplicadoEConferido or AplicadoEmSeguida) && !kv.Value.StartsWith("falhou")).Select(kv => $"; {kv.Key}: {kv.Value}");
+        ultimaTroca = $"{p.Nome} às {DateTime.Now:HH:mm}, {Origem(origem)}. {ok} de {r.Areas.Count} áreas aplicadas" + string.Concat(adiadas) + (r.Falhas.Count > 0 ? $"; falhou: {string.Join(", ", r.Falhas)}" : ".");
         Registro.Info("Perfil " + ultimaTroca);
         return r;
     }

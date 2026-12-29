@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using SetupHub.Janela.Agente;
@@ -77,6 +76,7 @@ sealed class App : Application
         bool primeira = aparenciaAtual is null;
         aparenciaAtual = chave;
         Kit.K.P = Paleta.De(a);
+        Kit.Botao.NovoTema();
         Janela?.Refazer();
         Bandeja.Refazer();
         Notificacao.Refazer();

@@ -375,6 +375,8 @@ public sealed class Alerta
     public string Tipo { get; set; } = "temperatura";
     public string Sensor { get; set; } = "cpu.temp";
     public double Acima { get; set; } = 90;
+    // Verdadeiro até o valor ser escolhido à mão: acompanha o limite lido da peça.
+    public bool PeloLimite { get; set; }
     public bool Ligado { get; set; } = true;
 }
 
@@ -390,34 +392,26 @@ public sealed class ConfigAparencia
     // Só vale com as temperaturas na bandeja: o programa abre pelo ícone delas.
     public bool EsconderIconeBandeja { get; set; }
     public List<CartaoInicio> Inicio { get; set; } = new();
-    public Dictionary<string, string> ModoSecao { get; set; } = new();
-    // Depende do gabinete, não da placa: sem desenho o quadro do fluxo de ar não aparece.
+    // Fica fora de Ventoinhas porque é do gabinete: aplicar um perfil não pode mudá-lo.
+    public Dictionary<string, string> LocalVentoinhas { get; set; } = new();
+    // Formato até a versão 1 da configuração; lido só para a migração.
     public FluxoDeAr? FluxoDeAr { get; set; }
 }
 
-// Quadro de 480 por 380: posição e raio de cada ventoinha e as linhas de ar que cada uma move.
+// Posições num quadro de 480 por 380.
 public sealed class FluxoDeAr
 {
     public Dictionary<string, PosicaoVentoinha> Ventoinhas { get; set; } = new();
-    public List<LinhaDeAr> Linhas { get; set; } = new();
 }
 
 public sealed class PosicaoVentoinha
 {
     public double X { get; set; }
     public double Y { get; set; }
-    public double Raio { get; set; }
-}
-
-public sealed class LinhaDeAr
-{
-    public string Caminho { get; set; } = "";
-    public List<string> Ventoinhas { get; set; } = new();
 }
 
 public sealed class CartaoInicio
 {
     public string Tipo { get; set; } = "";
-    public int Largura { get; set; } = 1;
     public bool Visivel { get; set; } = true;
 }

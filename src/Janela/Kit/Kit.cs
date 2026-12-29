@@ -3,8 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
-using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 
 namespace SetupHub.Janela.Kit;
@@ -15,83 +15,76 @@ static class K
     public static Paleta P = null!;
     public static readonly CultureInfo Br = CultureInfo.GetCultureInfo("pt-BR");
 
-    public static TextBlock T(string texto, double tamanho = 14, Brush? cor = null, FontWeight? peso = null, FontFamily? fonte = null)
+    // A entrelinha que a Saira traz (1,57) foi feita para texto corrido e afasta demais as linhas de uma tela de controles.
+    const double Entrelinha = 1.3;
+
+    public static TextBlock T(string texto, double tamanho = 15, Brush? cor = null, FontWeight? peso = null, FontFamily? fonte = null)
         => new()
         {
             Text = texto, FontSize = P.F(tamanho), Foreground = cor ?? P.Texto, FontWeight = peso ?? FontWeights.Normal,
             FontFamily = fonte ?? P.Corpo, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            LineHeight = P.F(tamanho) * Entrelinha, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
         };
 
-    public static TextBlock Titulo(string texto, double tamanho = 15) => T(texto, tamanho, P.Texto, FontWeights.SemiBold);
-    public static TextBlock Nota(string texto, double tamanho = 12.5) { var t = T(texto, tamanho, P.Apagado); t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; return t; }
-    public static TextBlock Num(string texto, double tamanho = 23, Brush? cor = null) => T(texto, tamanho, cor, P.PesoNumero, P.Numero);
-
-    public static TextBlock NumUn(out Run valor, string unidade, double tamanho = 23, double tamUnidade = 12.5, Brush? cor = null)
+    public static TextBlock Titulo(string texto) => T(texto, 16, P.Texto, FontWeights.SemiBold);
+    public static TextBlock Num(string texto, double tamanho, Brush? cor = null) => T(texto, tamanho, cor, FontWeights.SemiBold, P.Numero);
+    public static TextBlock Nota(string texto, double tamanho = 13, Brush? cor = null)
     {
-        var t = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        valor = new Run("–") { FontFamily = P.Numero, FontWeight = P.PesoNumero, FontSize = P.F(tamanho), Foreground = cor ?? P.Texto };
-        t.Inlines.Add(valor);
-        t.Inlines.Add(new Run(" " + unidade) { FontFamily = P.Corpo, FontSize = P.F(tamUnidade), Foreground = P.Apagado });
+        var t = T(texto, tamanho, cor ?? P.Apagado);
+        t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None;
         return t;
     }
 
-    public static string N(double? v, int casas = 0) => v is double d && !double.IsNaN(d) ? d.ToString("N" + casas, Br) : "–";
-
-    public static Border Cartao(UIElement filho, Thickness? pad = null)
+    public static TextBlock NumUn(out Run valor, out Run unidade, double tamanho, double tamanhoUnidade = 14)
     {
-        var b = new Border
+        var t = new TextBlock
         {
-            Background = P.Painel, BorderBrush = P.Borda, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(P.RaioCartao), Padding = pad ?? new Thickness(16, P.E(14), 16, P.E(14)), Child = filho,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+            LineHeight = P.F(tamanho) * Entrelinha, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
         };
-        return b;
+        valor = new Run("–") { FontFamily = P.Numero, FontWeight = FontWeights.SemiBold, FontSize = P.F(tamanho), Foreground = P.Texto };
+        unidade = new Run { FontFamily = P.Corpo, FontSize = P.F(tamanhoUnidade), Foreground = P.Apagado };
+        t.Inlines.Add(valor);
+        t.Inlines.Add(unidade);
+        return t;
     }
 
-    public static StackPanel Col(double gap, params UIElement?[] filhos)
+    public static string N(double? v, int casas = 0) => v is double d && double.IsFinite(d) ? d.ToString("N" + casas, Br) : "–";
+
+    static StackPanel Pilha(Orientation sentido, double vao, UIElement?[] filhos)
     {
-        var s = new StackPanel { Orientation = Orientation.Vertical };
-        bool primeiro = true;
+        var s = new StackPanel { Orientation = sentido };
         foreach (var f in filhos)
         {
             if (f is null) continue;
-            if (!primeiro && f is FrameworkElement fe) fe.Margin = new Thickness(fe.Margin.Left, fe.Margin.Top + P.E(gap), fe.Margin.Right, fe.Margin.Bottom);
+            if (s.Children.Count > 0 && f is FrameworkElement e)
+                e.Margin = sentido == Orientation.Vertical
+                    ? new Thickness(e.Margin.Left, e.Margin.Top + vao, e.Margin.Right, e.Margin.Bottom)
+                    : new Thickness(e.Margin.Left + vao, e.Margin.Top, e.Margin.Right, e.Margin.Bottom);
             s.Children.Add(f);
-            primeiro = false;
         }
         return s;
     }
 
-    public static StackPanel Lin(double gap, params UIElement?[] filhos)
-    {
-        var s = new StackPanel { Orientation = Orientation.Horizontal };
-        bool primeiro = true;
-        foreach (var f in filhos)
-        {
-            if (f is null) continue;
-            if (!primeiro && f is FrameworkElement fe) fe.Margin = new Thickness(fe.Margin.Left + gap, fe.Margin.Top, fe.Margin.Right, fe.Margin.Bottom);
-            s.Children.Add(f);
-            primeiro = false;
-        }
-        return s;
-    }
+    public static StackPanel Col(double vao, params UIElement?[] filhos) => Pilha(Orientation.Vertical, vao, filhos);
+    public static StackPanel Lin(double vao, params UIElement?[] filhos) => Pilha(Orientation.Horizontal, vao, filhos);
 
     // Grade com colunas: "*" divide o resto, número fixa a largura, "auto" ajusta ao conteúdo.
-    public static Grid Grade(string colunas, double gap, params UIElement?[] filhos)
+    public static Grid Grade(string colunas, double vao, params UIElement?[] filhos)
     {
         var g = new Grid();
         var cs = colunas.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int passo = vao > 0 ? 2 : 1;
         for (int i = 0; i < cs.Length; i++)
         {
+            if (i > 0 && vao > 0) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(vao) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = Largura(cs[i]) });
-            if (i < cs.Length - 1 && gap > 0) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(gap) });
         }
-        int col = 0;
-        foreach (var f in filhos)
+        for (int i = 0; i < filhos.Length; i++)
         {
-            if (f is null) { col += gap > 0 ? 2 : 1; continue; }
-            Grid.SetColumn(f, Math.Min(col, g.ColumnDefinitions.Count - 1));
+            if (filhos[i] is not { } f) continue;
+            Grid.SetColumn(f, i * passo);
             g.Children.Add(f);
-            col += gap > 0 ? 2 : 1;
         }
         return g;
     }
@@ -104,78 +97,28 @@ static class K
         _ => new GridLength(double.Parse(s, CultureInfo.InvariantCulture)),
     };
 
-    public static Grid Iguais(int colunas, double gap, IEnumerable<UIElement> itens, double alturaLinha = double.NaN)
+    // Escalado para o tamanho pedido a partir de um desenho feito numa caixa de 24.
+    public static Viewbox Icone(string dados, double tamanho, Brush cor, double traco = 1.7)
     {
-        var g = new Grid();
-        for (int i = 0; i < colunas; i++)
-        {
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            if (i < colunas - 1) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(gap) });
-        }
-        int n = 0;
-        foreach (var it in itens)
-        {
-            int linha = n / colunas, c = n % colunas;
-            while (g.RowDefinitions.Count <= linha * 2)
-            {
-                if (g.RowDefinitions.Count > 0) g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(gap) });
-                g.RowDefinitions.Add(new RowDefinition { Height = double.IsNaN(alturaLinha) ? GridLength.Auto : new GridLength(alturaLinha) });
-            }
-            Grid.SetColumn(it, c * 2);
-            Grid.SetRow(it, linha * 2);
-            g.Children.Add(it);
-            n++;
-        }
-        return g;
+        var path = new Path { Data = Geometry.Parse(dados), Stroke = cor, StrokeThickness = traco, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        return new Viewbox { Width = tamanho, Height = tamanho, VerticalAlignment = VerticalAlignment.Center, Child = new Canvas { Width = 24, Height = 24, Children = { path } } };
     }
 
-    // Ordem de leitura por linha: esquerda, direita, esquerda...
-    public static Grid DuasColunas(IReadOnlyList<UIElement> itens, double gap)
+    // O texto do elemento suspenso não herda a fonte da janela.
+    public static Popup Suspenso(UIElement alvo, UIElement conteudo, Thickness? recuo = null)
     {
-        var a = new StackPanel(); var b = new StackPanel();
-        for (int i = 0; i < itens.Count; i++) (i % 2 == 0 ? a : b).Children.Add(itens[i]);
-        var g = Grade("* *", gap, a, b);
-        a.VerticalAlignment = b.VerticalAlignment = VerticalAlignment.Top;
-        return g;
-    }
-
-    // Número no centro do arco do medidor (uma unidade invisível à esquerda equilibra a de verdade) e a nota na abertura de baixo.
-    public static Grid Mostrador(Medidor m, double fonte, Brush cor, out Run valor, out TextBlock nota, string notaTxt)
-    {
-        valor = new Run("–") { FontFamily = P.Numero, FontSize = fonte, FontWeight = FontWeights.SemiBold, Foreground = cor };
-        TextBlock Unidade(bool fantasma) => new()
+        const double Sombra = 12;
+        var caixa = new Border
         {
-            Text = "°C", FontSize = Math.Round(fonte * 0.27), Foreground = P.Secundario, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(2, fonte * 0.2, 2, 0), Visibility = fantasma ? Visibility.Hidden : Visibility.Visible,
+            Background = P.Sup2, BorderBrush = P.Borda, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = recuo ?? new Thickness(6),
+            Margin = new Thickness(Sombra, 4, Sombra, Sombra + 4), Child = conteudo,
+            Effect = new DropShadowEffect { BlurRadius = Sombra, ShadowDepth = 3, Direction = 270, Opacity = P.Claro ? 0.2 : 0.45, Color = Colors.Black },
         };
-        var numero = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        numero.Inlines.Add(valor);
-        var linha = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, fonte * 0.12) };
-        linha.Children.Add(Unidade(true)); linha.Children.Add(numero); linha.Children.Add(Unidade(false));
-        var centro = new Grid { Height = m.Width, VerticalAlignment = VerticalAlignment.Top, Children = { linha } };
-        nota = T(notaTxt, 11.5, P.Apagado);
-        nota.HorizontalAlignment = HorizontalAlignment.Center; nota.VerticalAlignment = VerticalAlignment.Bottom;
-        nota.TextAlignment = TextAlignment.Center; nota.TextWrapping = TextWrapping.Wrap; nota.MaxWidth = m.Width * 0.62;
-        return new Grid { Width = m.Width, Height = m.Height, Children = { m, centro, nota } };
+        TextElement.SetFontFamily(caixa, P.Corpo);
+        TextElement.SetFontSize(caixa, P.F(15));
+        TextElement.SetForeground(caixa, P.Texto);
+        return new Popup { PlacementTarget = alvo, Placement = PlacementMode.Bottom, HorizontalOffset = -Sombra, StaysOpen = false, AllowsTransparency = true, Child = caixa };
     }
 
-    public static Border LinhaAjuste(object rotulo, UIElement controle, double larguraControle, double altura = 46, bool separador = true)
-    {
-        var r = rotulo as UIElement ?? T(rotulo.ToString() ?? "");
-        var g = Grade($"* {larguraControle.ToString(CultureInfo.InvariantCulture)}", 10, r, controle);
-        g.VerticalAlignment = VerticalAlignment.Center;
-        return new Border { Child = g, MinHeight = P.E(altura), BorderBrush = P.Linha, BorderThickness = new Thickness(0, separador ? 1 : 0, 0, 0) };
-    }
-
-    public static Border Separador() => new() { Height = 1, Background = P.Linha };
-
-    // Caminho desenhado numa caixa de 24, escalado para o tamanho pedido.
-    public static Viewbox IconeCaixa(string dados, double tamanho, Brush cor, double traco = 1.7, double caixa = 24, bool preencher = false)
-    {
-        var path = new Path { Data = Geometry.Parse(dados), StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
-        if (preencher) path.Fill = cor; else { path.Stroke = cor; path.StrokeThickness = traco; }
-        return new Viewbox { Width = tamanho, Height = tamanho, Child = new Canvas { Width = caixa, Height = caixa, Children = { path } } };
-    }
-
-    public static Cursor Mao => Cursors.Hand;
+    public static void Visivel(this UIElement e, bool sim) => e.Visibility = sim ? Visibility.Visible : Visibility.Collapsed;
 }

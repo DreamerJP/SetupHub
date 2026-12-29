@@ -171,6 +171,7 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
         lock (trava)
         {
             f.Campos["placaDeVideo.ajustes"] = new Faixa();
+            f.Campos["placaDeVideo.limiteNucleo"] = reducaoClock is uint r ? new Faixa { Max = r, Atual = r, Unidade = "°C" } : new Faixa { Disponivel = false, Motivo = "o driver não informou o limite de temperatura" };
             uint limite = 0, politica = 0;
             var originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideoDoServico, Placa);
             if (f.Gpu is { } info)

@@ -397,7 +397,7 @@ sealed partial class Motor
         var l = new Dictionary<string, double>();
         void P(string k, double? v) { if (v is double x && !double.IsNaN(x)) l[k] = x; }
         P("cpu.temp", e.Cpu.TempMaisQuente); P("cpu.consumo", e.Cpu.Consumo); P("cpu.clock", e.Cpu.ClockMax ?? e.Cpu.Clock); P("cpu.uso", e.Cpu.Uso); P("cpu.tensao", e.Cpu.Tensao);
-        P("gpu.temp", e.Gpu.Temp); P("gpu.quente", e.Gpu.TempMaisQuente); P("gpu.memoria", e.Gpu.TempMemoria); P("gpu.consumo", e.Gpu.Consumo);
+        P("gpu.temp", e.Gpu.Temp); P("gpu.quente", e.Gpu.TempMaisQuente); P("gpu.memoria", e.Gpu.TempMemoria); P("gpu.consumo", e.Gpu.ConsumoTotal ?? e.Gpu.Consumo);
         P("gpu.clock", e.Gpu.Clock); P("gpu.uso", e.Gpu.Uso); P("gpu.vram", e.Gpu.VramUsada); P("gpu.tensao", e.Gpu.Tensao);
         P("placa.sistema", e.Placa.Sistema); P("placa.vrm", e.Placa.Vrm); P("placa.chipset", e.Placa.Chipset);
         P("ssd.temp", e.Discos.Count > 0 ? e.Discos.Max(d => d.Temp) : null);
@@ -524,6 +524,8 @@ sealed partial class Motor
             GuardaPerfil.NoNivel(novo, anterior);
             GuardaPerfil.NoAtivo(novo, anterior);
         }
+        Padroes.AlertasAMao(novo, anterior);
+        Padroes.AlertasPeloLimite(novo, faixas);
         Padroes.AjustarMinimos(novo, Minimo);
         var erros = Validacao.Conferir(novo, faixas, maquina, anterior);
         // O que o driver aceita muda com outros ajustes, também os feitos fora do SetupHub.

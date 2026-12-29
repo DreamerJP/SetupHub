@@ -12,10 +12,10 @@ namespace SetupHub.Janela.Kit;
 sealed class CorEscolha : Botao
 {
     readonly Border amostra;
-    readonly Popup paleta;
-    readonly TextBox codigo;
-    readonly Canvas roda;
-    readonly Grid marcador;
+    Popup? paleta;
+    TextBox codigo = null!;
+    Canvas roda = null!;
+    Grid marcador = null!;
     public event Action<string>? Escolheu;
     public string Valor { get; private set; } = "#FFFFFF";
 
@@ -29,13 +29,18 @@ sealed class CorEscolha : Botao
         "#1FAA59", "#00C2A8", "#FF00FF", "#FF0000", "#00FF00", "#0000FF", "#FFA500", "#000000",
     };
 
-    public CorEscolha(string cor, double altura = 28)
+    public CorEscolha()
     {
-        Height = altura; CornerRadius = new CornerRadius(6); BorderThickness = new Thickness(1); BorderBrush = K.P.BordaForte; BordaNormal = K.P.BordaForte;
-        Padding = new Thickness(3);
-        amostra = new Border { CornerRadius = new CornerRadius(3) };
+        Width = K.P.L(42); Height = K.P.E(34); BorderThickness = new Thickness(1); BorderBrush = K.P.Borda; Fundo = K.P.Poco; Padding = new Thickness(4);
+        HorizontalAlignment = HorizontalAlignment.Right; VerticalAlignment = VerticalAlignment.Center;
+        amostra = new Border { CornerRadius = new CornerRadius(4) };
         Child = amostra;
+        Clique += () => { paleta ??= Montar(); codigo.Text = Valor; Marcar(Valor); paleta.IsOpen = true; };
+        Definir(Valor);
+    }
 
+    Popup Montar()
+    {
         roda = new Canvas { Width = Lado, Height = Lado, Background = Brushes.Transparent, Cursor = Cursors.Cross };
         roda.Children.Add(new Image { Source = Imagem.Value, Width = Lado, Height = Lado, IsHitTestVisible = false });
         marcador = new Grid { Width = 16, Height = 16, IsHitTestVisible = false };
@@ -44,34 +49,30 @@ sealed class CorEscolha : Botao
         roda.Children.Add(marcador);
         roda.MouseLeftButtonDown += (_, e) => { roda.CaptureMouse(); Mover(e.GetPosition(roda)); e.Handled = true; };
         roda.MouseMove += (_, e) => { if (roda.IsMouseCaptured) Mover(e.GetPosition(roda)); };
+        roda.MouseLeftButtonUp += (_, e) => { if (!roda.IsMouseCaptured) return; roda.ReleaseMouseCapture(); Mover(e.GetPosition(roda)); Gravar(codigo.Text, false); };
 
         var grade = new UniformGrid { Columns = 8, VerticalAlignment = VerticalAlignment.Top };
         foreach (var c in Cores)
         {
-            var b = new Botao { Width = 24, Height = 24, Margin = new Thickness(2), CornerRadius = new CornerRadius(4), Background = Paleta.Cor(c), BorderBrush = K.P.BordaForte, BorderThickness = new Thickness(1), Dado = c };
-            b.Clique += (x, _) => Gravar((string)x.Dado!, true);
+            var b = new Botao { Width = 24, Height = 24, Margin = new Thickness(2), CornerRadius = new CornerRadius(4), Fundo = Paleta.Cor(c), Sobre = Paleta.Cor(c), BorderBrush = K.P.Borda, BorderThickness = new Thickness(1) };
+            b.Clique += () => Gravar(c, true);
             grade.Children.Add(b);
         }
-        codigo = new TextBox { Width = 90, Background = K.P.PocoEscuro, Foreground = K.P.Texto, CaretBrush = K.P.Texto, BorderBrush = K.P.BordaForte, FontFamily = new FontFamily("Consolas"), Padding = new Thickness(4, 2, 4, 2), Margin = new Thickness(2, 0, 0, 0) };
-        roda.MouseLeftButtonUp += (_, e) => { if (!roda.IsMouseCaptured) return; roda.ReleaseMouseCapture(); Mover(e.GetPosition(roda)); Gravar(codigo.Text, false); };
+        codigo = new TextBox { Width = K.P.L(90), Background = K.P.Poco, Foreground = K.P.Texto, CaretBrush = K.P.Texto, BorderBrush = K.P.Borda, FontFamily = new FontFamily("Consolas"), Padding = new Thickness(4, 3, 4, 3) };
         codigo.KeyDown += (_, e) => { if (e.Key == Key.Enter && Validacao.CorValida(codigo.Text.Trim().ToUpperInvariant())) Gravar(codigo.Text.Trim().ToUpperInvariant(), true); };
-        var lado = K.Col(10, grade, K.Lin(8, K.T("Código", 12.5, K.P.Apagado), codigo));
-        lado.VerticalAlignment = VerticalAlignment.Top;
+        var lado = K.Col(12, grade, K.Lin(8, K.T("Código", 14, K.P.Secundario), codigo));
 
-        paleta = new Popup
+        var p = K.Suspenso(this, K.Lin(14, roda, lado), new Thickness(12));
+        p.Placement = PlacementMode.Custom;
+        // Os tamanhos chegam em pixels da tela e o ponto devolvido é lido em unidades da janela.
+        p.CustomPopupPlacementCallback = (caixa, alvo, _) =>
         {
-            PlacementTarget = this, Placement = PlacementMode.Custom, StaysOpen = false, AllowsTransparency = true,
-            // Os tamanhos chegam em pixels da tela e o ponto devolvido é lido em unidades da janela.
-            CustomPopupPlacementCallback = (caixa, alvo, _) =>
-            {
-                var e = VisualTreeHelper.GetDpi(this);
-                double x = (alvo.Width - caixa.Width) / e.DpiScaleX, abaixo = (alvo.Height + 4) / e.DpiScaleY, acima = (-caixa.Height - 4) / e.DpiScaleY;
-                return new[] { new CustomPopupPlacement(new Point(x, abaixo), PopupPrimaryAxis.Horizontal), new CustomPopupPlacement(new Point(x, acima), PopupPrimaryAxis.Horizontal) };
-            },
-            Child = new Border { Background = K.P.Painel, BorderBrush = K.P.BordaForte, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10), Child = K.Lin(14, roda, lado) },
+            var e = VisualTreeHelper.GetDpi(this);
+            double x = (alvo.Width - caixa.Width) / e.DpiScaleX + 12, abaixo = alvo.Height / e.DpiScaleY, acima = -caixa.Height / e.DpiScaleY + 12;
+            return new[] { new CustomPopupPlacement(new Point(x, abaixo), PopupPrimaryAxis.Horizontal), new CustomPopupPlacement(new Point(x, acima), PopupPrimaryAxis.Horizontal) };
         };
-        Clique += (_, _) => { codigo.Text = Valor; Marcar(Valor); paleta.IsOpen = true; };
-        Definir(cor);
+        p.HorizontalOffset = 0;
+        return p;
     }
 
     void Mover(Point p)
@@ -99,7 +100,7 @@ sealed class CorEscolha : Botao
 
     void Gravar(string c, bool fechar)
     {
-        if (fechar) paleta.IsOpen = false;
+        if (fechar) paleta!.IsOpen = false;
         Definir(c);
         Escolheu?.Invoke(Valor);
     }

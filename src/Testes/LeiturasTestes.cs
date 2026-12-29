@@ -13,9 +13,24 @@ public sealed class LeiturasTestes
     [InlineData("v1.55", "1.55.0", false)]
     [InlineData("v1.54", "1.55.0", false)]
     [InlineData("v1.10", "1.9.0", true)]
+    [InlineData("v2.0", "1.71.0", true)]
     [InlineData("teste", "1.55.0", false)]
     public void Versao_nova_so_quando_maior_que_a_instalada(string tag, string instalada, bool nova) =>
         Assert.Equal(nova, Lancamentos.MaisNova(tag, instalada));
+
+    [Theory]
+    [InlineData(80.0, 110.0, null, 80.0, 110.0, false)]
+    [InlineData(80.0, null, 97.0, 60.0, 97.0, true)]
+    [InlineData(null, null, 97.0, 60.0, 97.0, true)]
+    [InlineData(80.0, null, null, 80.0, null, false)]
+    [InlineData(null, null, null, 60.0, null, true)]
+    public void Temperatura_da_placa_sai_com_o_limite_da_mesma_medida(double? quente, double? limiteQuente, double? limiteNucleo, double temp, double? limite, bool noNucleo)
+    {
+        var f = new Faixas();
+        if (limiteQuente is double q) f.Campos["placaDeVideo.limiteQuente"] = new() { Disponivel = true, Atual = q };
+        if (limiteNucleo is double n) f.Campos["placaDeVideo.limiteNucleo"] = new() { Disponivel = true, Atual = n };
+        Assert.Equal((temp, limite, noNucleo), new LeituraGpu { Temp = 60, TempQuente = quente }.ComLimite(f));
+    }
 
     static Dictionary<string, string> Monitor(string hex)
     {

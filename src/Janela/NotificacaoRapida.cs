@@ -118,8 +118,8 @@ sealed class NotificacaoRapida : IDisposable
     {
         var p = K.P;
         var corTitulo = falhou ? p.Quente : p.Apagado;
-        var titulo = K.T(this.titulo, 11.5, corTitulo, FontWeights.SemiBold);
-        var texto = K.T(this.texto, 19, p.Texto, p.PesoNumero, p.Numero);
+        var titulo = K.T(this.titulo, 13, corTitulo);
+        var texto = K.T(this.texto, 17, p.Texto, FontWeights.SemiBold);
         texto.MaxWidth = 240;
         texto.TextTrimming = TextTrimming.CharacterEllipsis;
         var informacao = K.Col(1, titulo, texto);
@@ -130,10 +130,10 @@ sealed class NotificacaoRapida : IDisposable
         var grade = K.Grade("28 auto", 11, icone, informacao);
         var cartao = new Border
         {
-            Background = p.Painel,
+            Background = p.Sup,
             BorderBrush = p.Borda,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(p.RaioCartao),
+            CornerRadius = new CornerRadius(Paleta.RaioCartao),
             Padding = new Thickness(14, 9, 14, 9),
             Child = grade,
             Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 7, ShadowDepth = 1, Opacity = p.Claro ? 0.06 : 0.14 },

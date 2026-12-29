@@ -62,6 +62,56 @@ public sealed class MigracaoTestes
     }
 
     [Fact]
+    public void Alerta_de_fabrica_passa_a_seguir_o_limite_da_peca_e_o_escolhido_a_mao_fica()
+    {
+        var c = Antiga();
+        foreach (var a in c.Alertas) a.PeloLimite = false;
+        c.Alertas.First(a => a.Sensor == "gpu.quente").Acima = 92;
+        Migracao.Atualizar(c);
+        var f = new Faixas { Campos = { ["processador.limiteTemperatura"] = new() { Disponivel = true, Padrao = 89, Atual = 70 }, ["placaDeVideo.limiteQuente"] = new() { Disponivel = true, Atual = 110 } } };
+        Padroes.AlertasPeloLimite(c, f);
+        Assert.Equal((84, 92), (Padroes.Alerta(c, "cpu.temp", 0), Padroes.Alerta(c, "gpu.quente", 0)));
+    }
+
+    [Fact]
+    public void Alerta_mudado_a_mao_deixa_de_seguir_o_limite()
+    {
+        var antes = Padroes.Config(Enumerable.Empty<VentoinhaPlaca>(), Enumerable.Empty<SaidaLuzPlaca>());
+        var novo = Json.Copia(antes);
+        novo.Alertas.First(a => a.Sensor == "cpu.temp").Acima = 80;
+        Padroes.AlertasAMao(novo, antes);
+        Padroes.AlertasPeloLimite(novo, new Faixas { Campos = { ["processador.limiteTemperatura"] = new() { Disponivel = true, Atual = 95 }, ["placaDeVideo.limiteNucleo"] = new() { Disponivel = true, Atual = 97 } } });
+        Assert.Equal((80, 92), (Padroes.Alerta(novo, "cpu.temp", 0), Padroes.Alerta(novo, "gpu.quente", 0)));
+
+        var devolvido = Json.Copia(novo);
+        devolvido.Alertas.First(a => a.Sensor == "cpu.temp").PeloLimite = true;
+        Padroes.AlertasAMao(devolvido, novo);
+        Padroes.AlertasPeloLimite(devolvido, new Faixas { Campos = { ["processador.limiteTemperatura"] = new() { Disponivel = true, Atual = 95 } } });
+        Assert.Equal(90, Padroes.Alerta(devolvido, "cpu.temp", 0));
+    }
+
+    [Fact]
+    public void Quadros_do_inicio_mantem_ordem_e_escondidos_e_ganham_os_novos()
+    {
+        var c = Antiga();
+        c.Aparencia.Inicio = new() { new() { Tipo = "ventoinhas" }, new() { Tipo = "fluxoDeAr" }, new() { Tipo = "luz", Visivel = false }, new() { Tipo = "processador" } };
+        Migracao.Atualizar(c);
+        Assert.Equal(new[] { "ventoinhas", "luz", "processador" }, c.Aparencia.Inicio.Take(3).Select(q => q.Tipo));
+        Assert.False(c.Aparencia.Inicio[1].Visivel);
+        Assert.Equal(Padroes.QuadrosInicio().Select(q => q.Tipo).Order(), c.Aparencia.Inicio.Select(q => q.Tipo).Order());
+    }
+
+    [Fact]
+    public void Lugar_das_ventoinhas_vem_do_desenho_antigo()
+    {
+        var c = Antiga();
+        c.Aparencia.FluxoDeAr = new() { Ventoinhas = { ["sys1"] = new() { X = 47, Y = 104 }, ["sys3"] = new() { X = 435, Y = 96 } } };
+        Migracao.Atualizar(c);
+        Assert.Equal(("entrada-frente", "saida-traseira"), (c.Aparencia.LocalVentoinhas["sys1"], c.Aparencia.LocalVentoinhas["sys3"]));
+        Assert.Null(c.Aparencia.FluxoDeAr);
+    }
+
+    [Fact]
     public void Perfil_antigo_perde_o_SMT_e_ganha_fim_de_horario()
     {
         var c = Antiga();

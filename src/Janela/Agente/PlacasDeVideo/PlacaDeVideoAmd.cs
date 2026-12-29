@@ -249,9 +249,12 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             }
             // O fim da faixa já inclui o acréscimo máximo do limite de energia.
             var acrescimo = power != IntPtr.Zero ? Rng(power, 3) : null;
-            f.Campos["placaDeVideo.consumoMaximo"] = ConsumoMaximo() is int w
+            f.Campos["placaDeVideo.consumoMaximo"] = MaximoDaMedida(9, 22) is int w
                 ? new Nucleo.Faixa { Min = 0, Max = w, Padrao = Math.Round(w / (1 + Math.Max(0, acrescimo?.Max ?? 0) / 100.0)), Unidade = "W" }
                 : new Nucleo.Faixa { Disponivel = false, Motivo = semGpu, Unidade = "W" };
+            f.Campos["placaDeVideo.limiteQuente"] = MaximoDaMedida(7, 17) is int quente
+                ? new Nucleo.Faixa { Max = quente, Atual = quente, Unidade = "°C" }
+                : new Nucleo.Faixa { Disponivel = false, Motivo = "o driver não informou o limite de temperatura", Unidade = "°C" };
             Opcao(f, "placaDeVideo.modo", ModoEficiencia is not null, LerModo() == "eficiencia" ? 1 : 0, "esta placa não tem modo de eficiência no driver");
             if (gfx != IntPtr.Zero) info.Suporta.Add("clock");
             if (power != IntPtr.Zero) info.Suporta.Add("energia");
@@ -263,14 +266,15 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
         }
     }
 
-    int? ConsumoMaximo()
+    // Slots do suporte às medidas: 7 e 17 são o ponto mais quente, 9 e 22 o consumo da placa inteira.
+    int? MaximoDaMedida(int suporte, int faixa)
     {
         if (perf == IntPtr.Zero || PtrDe(perf, 21, gpu, out var sup) != 0 || sup == IntPtr.Zero) return null;
         try
         {
-            if (!Bool(sup, 9)) return null;
+            if (!Bool(sup, suporte)) return null;
             int min = 0, max = 0;
-            return ((delegate* unmanaged[Stdcall]<IntPtr, int*, int*, int>)Slot(sup, 22))(sup, &min, &max) == 0 && max > 0 ? max : null;
+            return ((delegate* unmanaged[Stdcall]<IntPtr, int*, int*, int>)Slot(sup, faixa))(sup, &min, &max) == 0 && max > 0 ? max : null;
         }
         finally { Rel(sup); }
     }

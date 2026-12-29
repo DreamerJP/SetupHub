@@ -10,380 +10,288 @@ namespace SetupHub.Janela.Telas.Secoes;
 
 sealed class Inicio : Tela
 {
-    protected override string Id => "inicio";
-    Medidor mCpu = null!, mGpu = null!;
-    TextBlock notaGpu = null!;
-    Run tCpu = null!, tGpu = null!, cpuW = null!, cpuUso = null!, cpuPico = null!, gpuW = null!, vram = null!, gpuTemp = null!;
-    UIElement linhaGpuW = null!;
-    TextBlock cpuLimite = null!, cpuWDe = null!, gpuWDe = null!, vramDe = null!, gpuClock = null!, gpuFanNota = null!, cpuNome = null!, gpuNome = null!, cpuPicoDe = null!;
-    Barra bCpuW = null!, bCpuUso = null!, bGpuW = null!, bVram = null!;
-    readonly List<(Border trilho, Border barra, TextBlock ghz)> nucleos = new();
-    Grid gradeNucleos = null!;
-    IconeVentoinha fanGpu = null!;
-    Run gpuFanRpm = null!;
-    Grid gradeFans = null!;
-    readonly Dictionary<string, (IconeVentoinha icone, Run rpm, Run pct, Barra barra, Border caixa)> fans = new();
-    Segmentado niveis = null!;
-    ModoProcessador modo = null!;
-    Grafico grafico = null!;
-    FitaLed fita = null!;
-    readonly List<(string plano, Botao b)> botoesLuz = new();
-    Fluxo quadros = null!;
+    static readonly TimeSpan PassoLuz = TimeSpan.FromMilliseconds(250);
+
+    sealed record Leitura(TextBlock Nome, Run Valor, Run Unidade, Barra Barra, FrameworkElement Linha);
+
+    sealed class Peca
+    {
+        public required Cartao Cartao;
+        public required TextBlock Modelo, Nota;
+        public required Mostrador Mostrador;
+        public required Leitura[] Leituras;
+        public required Grafico Traco;
+    }
+
+    Pilha raiz = null!;
+    Peca cpu = null!, gpu = null!;
+    Escolha modo = null!, nivel = null!, planoLuz = null!, planoEnergia = null!;
+    Border hostVentoinhas = null!;
+    readonly Dictionary<string, (MostradorVentoinha m, Run rpm, Run unidade, TextBlock nota)> fans = new();
     readonly Dictionary<string, FrameworkElement> porTipo = new();
-    DiagramaAr? diagrama;
-    DispatcherTimer? animacaoLuz;
-    double tLuz;
+    string ordem = "";
+    FitaLed fita = null!;
+    TextBlock luzNota = null!, jogoAberto = null!, jogosNota = null!, sistemaEstado = null!, sistemaNota = null!;
+    StackPanel icones = null!;
+    string jogosMostrados = "";
+    Run kwh = null!;
+    Colunas horas = null!;
+    readonly DispatcherTimer animacao = new() { Interval = PassoLuz };
+    double tempoLuz;
+    long consumoLido = -ConsumoVale, maquinaLida = -ConsumoVale;
+    Atualizacao? biosNova;
 
     protected override FrameworkElement Montar()
     {
-        Cabecalho("Início");
+        modo = new Escolha();
+        modo.Escolheu += m => _ = AcoesProcessador.Aplicar(m);
+        cpu = MontarPeca("Processador", "processador", modo, P.Cpu, "cpu.temp", "Consumo", "Uso", "Clock");
+        gpu = MontarPeca("Placa de vídeo", "placaDeVideo", null, P.Gpu, "gpu.quente", "Consumo", "Memória", "Clock");
+        porTipo["processador"] = cpu.Cartao;
+        porTipo["placaDeVideo"] = gpu.Cartao;
 
-        porTipo["processador"] = Fluxo.Item(CartaoCpu(), 400);
-        porTipo["placaDeVideo"] = Fluxo.Item(CartaoGpu(), 400);
-        porTipo["ventoinhas"] = Fluxo.Item(CartaoFans(), 520, 3);
-        modo = new ModoProcessador("Modo do processador", 46);
-        porTipo["modoProcessador"] = Fluxo.Item(modo.Cartao, 230);
-        porTipo["temperatura"] = Fluxo.Item(CartaoGrafico(), 520, 3);
-        porTipo["luz"] = Fluxo.Item(CartaoLuz(), 260);
-        quadros = new Fluxo { Espaco = 12 };
+        nivel = new Escolha();
+        nivel.Escolheu += n => _ = AcoesVentoinhas.Nivel(n);
+        hostVentoinhas = new Border { Padding = new Thickness(0, 2, 0, 6) };
+        porTipo["ventoinhas"] = new Cartao(Titulo("Ventoinhas", "ventoinhas"), nivel, hostVentoinhas);
+
+        planoLuz = new Escolha();
+        planoLuz.Escolheu += p => _ = Fazer("luz.plano", Ligacao.Args(("nome", p)));
+        fita = new FitaLed(12);
+        luzNota = K.T("", 14, P.Apagado);
+        porTipo["luz"] = Quadro("Luz", "luz", planoLuz, luzNota, fita);
+
+        jogoAberto = K.T("");
+        jogosNota = K.T("", 14, P.Apagado);
+        icones = new StackPanel { Orientation = Orientation.Horizontal, Height = 28 };
+        porTipo["jogos"] = Quadro("Jogos", "jogos", null, K.Col(2, jogoAberto, jogosNota), icones);
+
+        planoEnergia = new Escolha(null, Padroes.PlanosEnergia.Select(p => (p.Id, p.Nome)));
+        planoEnergia.Escolheu += p => _ = Gravar(c => c.Energia.Plano = p);
+        horas = new Colunas(P.Secundario, 3) { Height = 28 };
+        var consumo = K.NumUn(out kwh, out var un, 24);
+        un.Text = " kWh hoje";
+        porTipo["energia"] = Quadro("Energia", "energia", planoEnergia, consumo, horas);
+
+        sistemaEstado = K.T("");
+        sistemaNota = K.Nota("", 14);
+        porTipo["sistema"] = Quadro("Sistema", "sistema", null, sistemaEstado, sistemaNota);
+
+        raiz = new Pilha(Paleta.Vao);
+        animacao.Tick += (_, _) => { tempoLuz += PassoLuz.TotalSeconds; PintarFita(); };
         Ordenar();
-        var raiz = K.Col(10, quadros);
-        raiz.Margin = new Thickness(20, 12, 20, 16);
         return raiz;
     }
 
+    static Botao Titulo(string texto, string tela) => Botao.Link(texto, () => App.Janela?.Ir(tela));
+
+    static Cartao Quadro(string titulo, string tela, UIElement? direita, FrameworkElement alto, FrameworkElement baixo)
+    {
+        alto.VerticalAlignment = VerticalAlignment.Top;
+        baixo.VerticalAlignment = VerticalAlignment.Bottom;
+        baixo.Margin = new Thickness(0, 10, 0, 8);
+        return new Cartao(K.Grade("auto *", 8, Titulo(titulo, tela), direita), null, alto, Pilha.Cresce(baixo));
+    }
+
+    static Peca MontarPeca(string titulo, string tela, UIElement? direita, Brush cor, string sensor, params string[] leituras)
+    {
+        var modelo = K.T("", 14, P.Apagado);
+        var nota = K.T("", 13, P.Apagado);
+        var mostrador = new Mostrador();
+        nota.HorizontalAlignment = HorizontalAlignment.Center;
+        var medida = K.Col(0, mostrador, nota);
+        medida.VerticalAlignment = VerticalAlignment.Center;
+        var linhas = leituras.Select(nome =>
+        {
+            var rotulo = K.T(nome, 15, P.Secundario);
+            var valor = K.NumUn(out var v, out var un, 24);
+            var barra = new Barra(cor) { Margin = new Thickness(0, 3, 0, 0) };
+            return new Leitura(rotulo, v, un, barra, new StackPanel { Children = { K.Grade("* auto", 8, rotulo, valor), barra } });
+        }).ToArray();
+        var lista = K.Col(8, linhas.Select(l => (UIElement?)l.Linha).ToArray());
+        lista.VerticalAlignment = VerticalAlignment.Center;
+        var traco = Grafico.Traco(sensor, cor);
+        var pe = K.T("últimos 2 min", 13, P.Apagado);
+        pe.HorizontalAlignment = HorizontalAlignment.Right;
+        var cabeca = K.Grade("auto *", 6, Titulo(titulo, tela), modelo);
+        return new Peca
+        {
+            Cartao = new Cartao(cabeca, direita, K.Grade("auto *", 20, medida, lista), Pilha.Cresce(traco), pe),
+            Modelo = modelo, Nota = nota, Mostrador = mostrador, Leituras = linhas, Traco = traco,
+        };
+    }
+
+    internal static bool Existe(string tipo) => tipo != "luz" || ComLuz;
+
+    static int Faixa(string tipo) => tipo switch { "processador" or "placaDeVideo" => 0, "ventoinhas" => 1, _ => 2 };
+
     void Ordenar()
     {
-        quadros.Children.Clear();
-        var lista = Cfg?.Aparencia.Inicio ?? Padroes.QuadrosInicio();
-        bool comFluxo = false;
-        foreach (var q in lista)
+        var tipos = (Cfg?.Aparencia.Inicio ?? Padroes.QuadrosInicio()).Where(q => q.Visivel && Existe(q.Tipo) && porTipo.ContainsKey(q.Tipo)).Select(q => q.Tipo).ToList();
+        var nova = string.Join(",", tipos);
+        if (nova == ordem && raiz.Children.Count > 0) return;
+        ordem = nova;
+        foreach (var l in raiz.Children.OfType<Lado>()) l.Children.Clear();
+        raiz.Children.Clear();
+        foreach (var faixa in tipos.GroupBy(Faixa))
         {
-            if (!q.Visivel || !QuadroExiste(q.Tipo)) continue;
-            if (q.Tipo == "fluxoDeAr" && Cfg?.Aparencia.FluxoDeAr is { } fluxo)
-            {
-                comFluxo = true;
-                var ids = VentoinhasLigadas();
-                var desenho = Json.Texto(fluxo);
-                if (diagrama is null || string.Join(",", ids) != idsDiagrama || desenho != desenhoDiagrama)
-                {
-                    diagrama?.Parar();
-                    diagrama = new DiagramaAr(fluxo, ids, NomeVentoinha) { Height = 330, Width = 330 * DiagramaAr.Largura / DiagramaAr.Altura };
-                    idsDiagrama = string.Join(",", ids);
-                    desenhoDiagrama = desenho;
-                    // Largura do desenho mais a margem e a borda do cartão.
-                    porTipo["fluxoDeAr"] = Fluxo.Item(Cartao("Fluxo de ar", diagrama), diagrama.Width + 34, 0);
-                }
-            }
-            if (porTipo.TryGetValue(q.Tipo, out var e)) { if (e.Parent is Panel pai) pai.Children.Remove(e); quadros.Children.Add(e); }
-        }
-        if (!comFluxo && diagrama is not null) { diagrama.Parar(); diagrama = null; idsDiagrama = desenhoDiagrama = ""; porTipo.Remove("fluxoDeAr"); }
-    }
-
-    string idsDiagrama = "", desenhoDiagrama = "";
-
-    UIElement Medidor(out Medidor m, out Run valor, out TextBlock nota, Brush cor, string notaTxt)
-    {
-        m = new Medidor(cor) { Width = 148, Height = 139 };
-        return K.Mostrador(m, 52, cor, out valor, out nota, notaTxt);
-    }
-
-    static UIElement Linha(string rotulo, UIElement valor, Barra? barra)
-    {
-        var cab = K.Grade("* auto", 8, K.T(rotulo, 12.5, P.Apagado), valor);
-        return barra is null ? cab : K.Col(5, cab, barra);
-    }
-
-    TextBlock Valor(out Run num, out TextBlock unidadeRef, string unidade)
-    {
-        var t = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        num = new Run("–") { FontFamily = P.Numero, FontSize = 23, FontWeight = FontWeights.SemiBold };
-        t.Inlines.Add(num);
-        var u = new Run(" " + unidade) { FontSize = 12.5, Foreground = P.Apagado };
-        t.Inlines.Add(u);
-        unidadeRef = t;
-        return t;
-    }
-
-    Border CartaoCpu()
-    {
-        var link = Link("Processador", "processador");
-        cpuNome = K.T("", 12.5, P.Apagado);
-        var cab = K.Grade("* auto", 10, link, cpuNome);
-        var med = Medidor(out mCpu, out tCpu, out cpuLimite, P.Cpu, "limite não lido");
-        bCpuW = new Barra(P.Cpu); bCpuUso = new Barra(P.Cpu);
-        cpuWDe = Valor(out cpuW, out _, "W de –");
-        var uso = new TextBlock(); cpuUso = new Run("–") { FontFamily = P.Numero, FontSize = 23, FontWeight = FontWeights.SemiBold }; uso.Inlines.Add(cpuUso); uso.Inlines.Add(new Run(" %") { FontSize = 12.5, Foreground = P.Apagado });
-        cpuPicoDe = Valor(out cpuPico, out _, "GHz");
-        var direita = K.Col(13,
-            Linha("Consumo", cpuWDe, bCpuW),
-            K.Col(5, K.Grade("* auto", 8, K.T("Uso do processador", 12.5, P.Apagado), uso), bCpuUso),
-            Linha("Clock mais alto", cpuPicoDe, null));
-        direita.VerticalAlignment = VerticalAlignment.Center;
-        var corpo = K.Grade("148 *", 18, med, direita);
-        gradeNucleos = new Grid { Height = 56 };
-        var clock = K.Col(6, K.T("Clock por núcleo", 12.5, P.Apagado), gradeNucleos);
-        return K.Cartao(K.Col(10, cab, corpo, clock));
-    }
-
-    void MontarNucleos(int n)
-    {
-        if (nucleos.Count == n) return;
-        nucleos.Clear();
-        gradeNucleos.Children.Clear(); gradeNucleos.ColumnDefinitions.Clear();
-        for (int i = 0; i < n; i++)
-        {
-            gradeNucleos.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            if (i < n - 1) gradeNucleos.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-            var ghz = K.T("–", 11.5, P.Secundario); ghz.HorizontalAlignment = HorizontalAlignment.Center;
-            var barra = new Border { Background = P.Cpu, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Bottom, Height = 0 };
-            var trilho = new Border { Background = P.Poco, CornerRadius = new CornerRadius(3), Child = barra, ClipToBounds = true };
-            var col = new Grid();
-            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            col.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            trilho.Margin = new Thickness(0, 3, 0, 0);
-            Grid.SetRow(trilho, 1);
-            col.Children.Add(ghz); col.Children.Add(trilho);
-            Grid.SetColumn(col, i * 2);
-            gradeNucleos.Children.Add(col);
-            nucleos.Add((trilho, barra, ghz));
+            var l = new Lado(Paleta.Vao, faixa.Select(t => (UIElement?)porTipo[t]).ToArray());
+            raiz.Children.Add(faixa.Key == 0 ? Pilha.Cresce(l) : l);
         }
     }
 
-    Border CartaoGpu()
+    void MontarVentoinhas(List<(string id, string nome)> lista)
     {
-        var link = Link("Placa de vídeo", "placaDeVideo");
-        gpuNome = K.T("", 12.5, P.Apagado);
-        var cab = K.Grade("* auto", 10, link, gpuNome);
-        var med = Medidor(out mGpu, out tGpu, out notaGpu, P.Gpu, "");
-        bGpuW = new Barra(P.Gpu); bVram = new Barra(P.Gpu);
-        gpuWDe = Valor(out gpuW, out _, "W");
-        vramDe = Valor(out vram, out _, "GB");
-        var nucleo = new TextBlock(); gpuTemp = new Run("–") { FontFamily = P.Numero, FontSize = 23, FontWeight = FontWeights.SemiBold }; nucleo.Inlines.Add(gpuTemp);
-        gpuClock = K.T(" °C", 12.5, P.Apagado);
-        var direita = K.Col(13,
-            linhaGpuW = Linha("Consumo da placa", gpuWDe, bGpuW),
-            Linha("Memória de vídeo", vramDe, bVram),
-            Linha("Núcleo", K.Lin(0, nucleo, gpuClock), null));
-        direita.VerticalAlignment = VerticalAlignment.Center;
-        var corpo = K.Grade("148 *", 18, med, direita);
-        fanGpu = new IconeVentoinha(36);
-        var rpm = new TextBlock(); gpuFanRpm = new Run("–") { FontFamily = P.Numero, FontSize = 23, FontWeight = FontWeights.SemiBold }; rpm.Inlines.Add(gpuFanRpm);
-        gpuFanNota = K.T(" rpm", 12.5, P.Apagado);
-        var caixaFan = new Border { Background = P.Poco, CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 10, 12, 10), Child = K.Grade("36 *", 12, fanGpu, K.Col(0, K.T("Ventoinhas da placa", 12.5, P.Apagado), K.Lin(0, rpm, gpuFanNota))) };
-        return K.Cartao(K.Col(10, cab, corpo, caixaFan));
-    }
-
-    static UIElement Link(string texto, string secao)
-    {
-        var t = K.T(texto, 15, P.Texto, FontWeights.SemiBold);
-        var b = new Botao { Child = t, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Left };
-        b.MouseEnter += (_, _) => t.TextDecorations = TextDecorations.Underline;
-        b.MouseLeave += (_, _) => t.TextDecorations = null;
-        b.Clique += (_, _) => App.Janela?.Ir(secao);
-        return b;
-    }
-
-    Border CartaoFans()
-    {
-        niveis = new Segmentado(new[] { ("silencioso", "Silencioso"), ("equilibrado", "Equilibrado"), ("forte", "Forte"), ("maximo", "Máximo") }, 34, 96);
-        niveis.Escolheu += n => _ = Fazer("ventoinhas.nivel", Ligacao.Args(("nivel", n)));
-        niveis.Visibility = NiveisVentoinhas ? Visibility.Visible : Visibility.Collapsed;
-        AoConfig(() => niveis.Selecionar(Cfg?.Ventoinhas.Nivel));
-        var cab = K.Grade("* auto", 10, Link("Ventoinhas", "ventoinhas"), niveis);
-        gradeFans = new Grid();
-        return K.Cartao(K.Col(12, cab, gradeFans));
-    }
-
-    void MontarFans(Estado e)
-    {
-        var ligadas = e.Ventoinhas.Where(v => v.Conectada).ToList();
-        if (ligadas.Count == 0) ligadas = e.Ventoinhas;
-        if (ligadas.Select(v => v.Id).SequenceEqual(fans.Keys)) return;
+        if (lista.Select(v => v.id).SequenceEqual(fans.Keys)) return;
         fans.Clear();
-        var itens = new List<UIElement>();
-        foreach (var v in ligadas)
+        bool muitas = lista.Count > 5, cheia = lista.Count > 4;
+        var itens = new List<UIElement?>();
+        foreach (var (id, nome) in lista)
         {
-            var ic = new IconeVentoinha(38);
-            var t = new TextBlock(); var rpm = new Run("–") { FontFamily = P.Numero, FontSize = 25, FontWeight = FontWeights.SemiBold }; var pct = new Run(" rpm") { FontSize = 12, Foreground = P.Apagado };
-            t.Inlines.Add(rpm); t.Inlines.Add(pct);
-            var barra = new Barra(P.Pa, 3);
-            var col = K.Col(2, K.T(v.Nome, 12.5, P.Secundario), t, barra);
-            var caixa = new Border { Background = P.Poco, CornerRadius = new CornerRadius(9), Padding = new Thickness(10), Child = K.Grade("38 *", 10, ic, col) };
-            fans[v.Id] = (ic, rpm, pct, barra, caixa);
-            itens.Add(caixa);
+            var m = new MostradorVentoinha(muitas ? 52 : cheia ? 62 : 74);
+            var t = K.NumUn(out var rpm, out var unidade, muitas ? 20 : cheia ? 22 : 24);
+            var nota = K.T("", 13, P.Apagado);
+            var textos = K.Col(0, K.T(nome, 15, P.Secundario), t, nota);
+            textos.VerticalAlignment = VerticalAlignment.Center;
+            fans[id] = (m, rpm, unidade, nota);
+            itens.Add(K.Grade("auto *", 12, m, textos));
         }
-        gradeFans.Children.Clear();
-        var f = new Fluxo { Espaco = 10 };
-        foreach (var i in itens) f.Children.Add(Fluxo.Item((UIElement)i, 150));
-        gradeFans.Children.Add(f);
+        hostVentoinhas.Child = new Lado(12, muitas ? (lista.Count + 1) / 2 : 0, itens.ToArray());
     }
 
-    Border CartaoGrafico()
+    public override void NovaConfig(Config c)
     {
-        grafico = new Grafico(30, 90) { Height = 100, Capacidade = 120 };
-        grafico.Series.Add(new Grafico.Serie { Cor = P.Gpu, Largura = 2 });
-        grafico.Series.Add(new Grafico.Serie { Cor = P.Cpu, Largura = 2 });
-        UIElement Legenda(string nome, Brush cor) => K.Lin(6, new Border { Width = 14, Height = 3, CornerRadius = new CornerRadius(2), Background = cor, VerticalAlignment = VerticalAlignment.Center }, K.T(nome, 12.5, P.Secundario));
-        var cab = K.Grade("* auto", 10, K.Titulo("Temperatura nos últimos 2 minutos"), K.Lin(14, Legenda("Processador", P.Cpu), Legenda("Placa de vídeo", P.Gpu)));
-        var eixo = new Grid { Width = 22, Height = 100 };
-        eixo.RowDefinitions.Add(new RowDefinition()); eixo.RowDefinitions.Add(new RowDefinition()); eixo.RowDefinitions.Add(new RowDefinition());
-        foreach (var (txt, linha, va) in new[] { ("90°", 0, VerticalAlignment.Top), ("60°", 1, VerticalAlignment.Center), ("30°", 2, VerticalAlignment.Bottom) })
-        {
-            var t = K.T(txt, 11.5, P.Apagado); t.HorizontalAlignment = HorizontalAlignment.Right; t.VerticalAlignment = va; Grid.SetRow(t, linha); eixo.Children.Add(t);
-        }
-        return K.Cartao(K.Col(8, cab, K.Grade("22 *", 8, eixo, grafico)));
-    }
-
-    Border CartaoLuz()
-    {
-        fita = new FitaLed(false);
-        var faixa = new Border { Background = P.Claro ? P.Profundo : Paleta.Cor("#0A0D10"), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 7, 8, 7), Child = fita };
-        var botoes = new List<UIElement>();
-        foreach (var (plano, curto) in new[] { ("Temperatura", "Temperatura"), ("Arco-íris", "Arco-íris"), ("Foco", "Foco"), ("Respiração", "Respiração"), ("Música", "Música"), ("Desligada", "Desligada") })
-        {
-            var b = new Botao { Height = 30, CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Child = Botao.Texto(curto, P.Secundario, FontWeights.Normal, 13) };
-            var nome = plano;
-            b.Clique += (_, _) => _ = Fazer("luz.plano", Ligacao.Args(("nome", nome)));
-            botoesLuz.Add((plano, b));
-            botoes.Add(b);
-        }
-        animacaoLuz = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        animacaoLuz.Tick += (_, _) => { tLuz += 0.25; PintarFita(); };
-        return K.Cartao(K.Col(10, Link("Luz", "luz"), faixa, K.Iguais(3, 6, botoes)));
-    }
-
-    void PintarLuz()
-    {
-        var c = Cfg;
-        if (c is null) return;
-        var ativo = c.Luz.Ligada ? c.Luz.Plano : "Desligada";
-        foreach (var (plano, b) in botoesLuz)
-        {
-            bool on = plano == ativo;
-            b.Fundo(on ? P.Selecao : Brushes.Transparent);
-            b.FundoSobre = on ? P.Selecao : P.Poco;
-            b.BordaNormal = on ? P.Selecao : P.BordaForte; b.BorderBrush = b.BordaNormal;
-            ((TextBlock)b.Child).Foreground = on ? P.TextoSelecao : P.Secundario;
-        }
-    }
-
-    void PintarFita()
-    {
-        var c = Cfg;
-        if (c is null) return;
-        var ef = c.Luz.Ligada ? PreviaLuz.DoPlano(c, c.Luz.Plano) ?? c.Luz.Saidas.FirstOrDefault()?.Efeito : new EfeitoLuz { Tipo = "desligado" };
-        if (ef is null) return;
-        fita.Mostrar(PreviaLuz.Cores(ef, 24, tLuz, Est), ef.Tipo == "desligado" ? 1 : 0.35 + ef.Brilho / 100.0 * 0.65);
-    }
-
-    protected override void Config(Config c)
-    {
-        modo.Pintar();
-        PintarLuz();
+        Ordenar();
+        modo.Selecionar(AcoesProcessador.Ativo());
+        nivel.Opcoes(AcoesVentoinhas.Niveis.Select(n => (n.Id, n.Nome, (string?)AcoesVentoinhas.Repouso(c, n.Id))));
+        nivel.Selecionar(c.Ventoinhas.Nivel);
+        planoLuz.Opcoes(c.Luz.Planos.Select(p => (p.Nome, p.Nome)));
+        planoLuz.Selecionar(c.Luz.Ligada ? c.Luz.Plano : "Desligada");
         PintarFita();
-        if (quadros is not null) Ordenar();
+        planoEnergia.Selecionar(c.Energia.Plano ?? Est?.PlanoEnergia);
+        PintarJogos(c);
     }
 
     public override void NovasFaixas(Faixas f)
     {
-        modo.Pintar();
-        niveis.Visibility = NiveisVentoinhas ? Visibility.Visible : Visibility.Collapsed;
         Ordenar();
+        modo.Visivel(AcoesProcessador.TemEscolha(f));
+        modo.Opcoes(AcoesProcessador.Modos.Where(m => AcoesProcessador.Limite(m.Id, f) is not null).Select(m => (m.Id, m.Nome, (string?)$"{m.Efeito}, {AcoesProcessador.Limite(m.Id, f):0} W")));
+        modo.Selecionar(AcoesProcessador.Ativo());
+        nivel.Visivel(NiveisVentoinhas);
+    }
+
+    void PintarFita()
+    {
+        if (Cfg is not { } c || !ComLuz) return;
+        var ef = c.Luz.Ligada ? PreviaLuz.DoPlano(c, c.Luz.Plano) ?? c.Luz.Saidas.FirstOrDefault()?.Efeito : null;
+        ef ??= new EfeitoLuz { Tipo = "desligado" };
+        luzNota.Text = ef.Tipo == "desligado" ? "apagada" : $"brilho {EditorLuz.Nivel(ef.Brilho)} de 5";
+        fita.Mostrar(PreviaLuz.Cores(ef, 24, tempoLuz, Est), ef.Tipo == "desligado" ? 1 : 0.35 + ef.Brilho / 100.0 * 0.65);
+    }
+
+    void PintarJogos(Config c)
+    {
+        const int Cabem = 6;
+        var perfil = c.Jogos.Perfil is { Length: > 0 } p ? $", perfil {p}" : "";
+        jogosNota.Text = c.Jogos.Lista.Count switch { 0 => "lista vazia", 1 => "1 na lista" + perfil, var n => $"{n} na lista{perfil}" };
+        var mostrar = c.Jogos.Lista.OrderBy(j => j.Nome).Take(Cabem).Select(j => j.Executavel).ToList();
+        var chave = string.Join("|", mostrar);
+        if (chave == jogosMostrados) return;
+        jogosMostrados = chave;
+        icones.Children.Clear();
+        foreach (var exe in mostrar)
+        {
+            var i = new Image { Width = 28, Height = 28, Margin = new Thickness(0, 0, 8, 0) };
+            _ = AdicionarJogo.PorIcone(i, exe);
+            icones.Children.Add(i);
+        }
     }
 
     public override void Mostrada()
     {
         base.Mostrada();
-        animacaoLuz?.Start();
-        if (grafico.Series[0].V.Count == 0) _ = Preencher();
+        if (ComLuz) animacao.Start();
     }
 
-    public override void Escondida()
-    {
-        animacaoLuz?.Stop();
-        foreach (var f in fans.Values) f.icone.Rpm(0);
-        fanGpu.Rpm(0);
-        diagrama?.Parar();
-    }
+    public override void Escondida() => animacao.Stop();
 
-    async Task Preencher()
+    // Consumo do dia e procura de BIOS mudam devagar: uma leitura por minuto, só com a tela à vista.
+    async Task LerDevagar()
     {
-        long agora = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        foreach (var (sensor, serie) in new[] { ("gpu.quente", 0), ("cpu.temp", 1) })
+        long agora = Environment.TickCount64;
+        if (agora - consumoLido < ConsumoVale) return;
+        consumoLido = agora;
+        if (await ConsumoDoDia() is { } v)
         {
-            var r = await App.Lig.Pedir("historico", Ligacao.Args(("sensor", sensor), ("de", agora - 120), ("ate", agora), ("pontos", 120)));
-            var s = Json.Ler<SerieHistorico>(r.Dados);
-            if (s is null) continue;
-            grafico.Series[serie].V.Clear();
-            grafico.Series[serie].V.AddRange(s.Valores);
+            kwh.Text = K.N(v[24], 2);
+            double max = Math.Max(1, v.Take(24).Max());
+            horas.Mostrar(v.Take(24).Select(x => x / max).ToArray());
         }
-        grafico.Atualizar();
+        if (agora - maquinaLida < 10 * ConsumoVale) return;
+        maquinaLida = agora;
+        biosNova = Json.Ler<EstadoMaquina>((await App.Lig.Pedir("maquina", null, 5000)).Dados)?.Atualizacoes.FirstOrDefault(a => a.Tipo == "bios" && a.Nova);
+        if (Est is { } e) PintarSistema(e);
+    }
+
+    void PintarSistema(Estado e)
+    {
+        var avisos = e.Alertas.Select(a => a.Texto).Concat(e.Avisos).ToList();
+        if (e.AvisoConfig is { } a) avisos.Insert(0, a);
+        sistemaEstado.Text = avisos.Count switch { 0 when biosNova is not null => "BIOS nova", 0 => "Nenhum alerta", 1 => "1 alerta", var n => $"{n} alertas" };
+        sistemaEstado.Foreground = avisos.Count > 0 || biosNova is not null ? P.Morno : P.Texto;
+        sistemaNota.Text = avisos.Count > 0 ? avisos[0] : biosNova is { } b ? $"{b.Versao}, de {b.Data}" : "temperaturas e ventoinhas";
+    }
+
+    static void Escrever(Leitura l, double? v, string unidade, double? fracao, Brush? cor = null, int casas = 0)
+    {
+        l.Valor.Text = K.N(v, casas);
+        l.Unidade.Text = " " + unidade;
+        l.Barra.Visibility = fracao is null ? Visibility.Hidden : Visibility.Visible;
+        l.Barra.Valor(fracao, cor);
     }
 
     public override void Estado(Estado e)
     {
-        var lim = LimiteTemperaturaCpu;
-        cpuNome.Text = NomeCurto(e.Cpu.Nome);
-        var corC = CorCpu(e.Cpu.TempMaisQuente);
-        tCpu.Text = K.N(e.Cpu.TempMaisQuente); tCpu.Foreground = corC;
-        mCpu.Valor(Proporcao(e.Cpu.TempMaisQuente, lim), corC);
-        cpuLimite.Text = lim is double limiteCpu ? $"limite {limiteCpu:0} °C" : "limite não lido";
-        double? pptLim = Cfg?.Processador.Ppt ?? Fx?.Campos.GetValueOrDefault("processador.ppt")?.Atual;
-        cpuW.Text = K.N(e.Cpu.Consumo);
-        ((Run)cpuWDe.Inlines.LastInline).Text = pptLim is double pw ? $" W de {pw:0}" : " W";
-        bCpuW.Valor(Proporcao(e.Cpu.Consumo, pptLim));
-        cpuUso.Text = K.N(e.Cpu.Uso);
-        bCpuUso.Valor(Proporcao(e.Cpu.Uso, 100));
-        var fmax = ClockMaximoCpu;
-        cpuPico.Text = K.N(e.Cpu.ClockMax / 1000, 2);
-        ((Run)cpuPicoDe.Inlines.LastInline).Text = fmax is double fm ? $" GHz de {(fm / 1000).ToString("0.00", K.Br)}" : " GHz";
-        MontarNucleos(e.Cpu.Nucleos.Count);
-        for (int i = 0; i < nucleos.Count && i < e.Cpu.Nucleos.Count; i++)
-        {
-            var c = e.Cpu.Nucleos[i].Clock;
-            nucleos[i].ghz.Text = K.N(c / 1000, 1);
-            double h = nucleos[i].trilho.ActualHeight > 0 ? nucleos[i].trilho.ActualHeight : 40;
-            nucleos[i].barra.Height = Proporcao(c, fmax) is double proporcao ? Math.Clamp(proporcao, 0, 1) * h : 0;
-        }
+        var c = e.Cpu;
+        cpu.Modelo.Text = NomeCurto(c.Nome);
+        cpu.Mostrador.Valor(c.TempMaisQuente, LimiteTemperaturaCpu, CorCpu(c.TempMaisQuente));
+        Escrever(cpu.Leituras[0], c.Consumo, De("W", ConsumoMaximoCpu), Proporcao(c.Consumo, ConsumoMaximoCpu));
+        Escrever(cpu.Leituras[1], c.Uso, "%", Proporcao(c.Uso, 100));
+        Escrever(cpu.Leituras[2], c.ClockMax / 1000, De("GHz", ClockMaximoCpu / 1000, 2), Proporcao(c.ClockMax, ClockMaximoCpu), null, 2);
+        cpu.Traco.Atualizar();
 
-        gpuNome.Text = NomeCurto(e.Gpu.Nome);
-        var corG = CorGpu(e.Gpu.TempMaisQuente);
-        tGpu.Text = K.N(e.Gpu.TempMaisQuente); tGpu.Foreground = corG;
-        notaGpu.Text = NotaGpu(e.Gpu);
-        mGpu.Valor(null, corG);
-        var tbp = ConsumoMaximoGpu;
-        var gw = e.Gpu.ConsumoTotal ?? e.Gpu.Consumo;
-        linhaGpuW.Visibility = SemLeitura(gw) ? Visibility.Collapsed : Visibility.Visible;
-        gpuW.Text = K.N(gw); ((Run)gpuWDe.Inlines.LastInline).Text = tbp is double tw ? $" W de {tw:0}" : " W";
-        bGpuW.Valor(Proporcao(gw, tbp));
-        var vramTotal = VramTotalGpu(e.Gpu);
-        vram.Text = K.N(e.Gpu.VramUsada, 1); ((Run)vramDe.Inlines.LastInline).Text = $" GB de {K.N(vramTotal, 0)}";
-        bVram.Valor(Proporcao(e.Gpu.VramUsada, vramTotal));
-        gpuTemp.Text = K.N(e.Gpu.Temp);
-        gpuClock.Text = $" °C, {K.N(e.Gpu.Clock)} MHz";
-        gpuFanRpm.Text = K.N(e.Gpu.FanRpm);
-        gpuFanNota.Text = e.Gpu.FanRpm is < 60 ? " rpm, parada automática" : " rpm";
-        fanGpu.Rpm(e.Gpu.FanRpm);
+        var g = e.Gpu;
+        var (temp, limite, noNucleo) = g.ComLimite(Fx);
+        gpu.Modelo.Text = NomeCurto(g.Nome);
+        gpu.Nota.Text = noNucleo ? "núcleo" : "ponto mais quente";
+        gpu.Mostrador.Valor(temp, limite, CorGpu(g.TempMaisQuente));
+        var watts = g.ConsumoTotal ?? g.Consumo;
+        gpu.Leituras[0].Linha.Visivel(!SemLeitura(watts));
+        Escrever(gpu.Leituras[0], watts, De("W", ConsumoMaximoGpu), Proporcao(watts, ConsumoMaximoGpu));
+        Escrever(gpu.Leituras[1], g.VramUsada, De("GB", VramTotalGpu(g)), Proporcao(g.VramUsada, VramTotalGpu(g)), null, 1);
+        Escrever(gpu.Leituras[2], g.Clock, De("MHz", g.ClockMaiorMedido), Proporcao(g.Clock, g.ClockMaiorMedido));
+        gpu.Traco.Atualizar();
 
-        MontarFans(e);
+        var ligadas = e.Ventoinhas.Where(v => v.Conectada).ToList();
+        if (ligadas.Count == 0) ligadas = e.Ventoinhas;
+        var lista = ligadas.Select(v => (v.Id, NomeVentoinha(v.Id))).ToList();
+        if (g.FanRpm is not null) lista.Add(("gpu", "Placa de vídeo"));
+        MontarVentoinhas(lista);
         foreach (var (id, f) in fans)
         {
-            var v = e.Ventoinhas.FirstOrDefault(x => x.Id == id);
-            if (v is null) continue;
-            f.rpm.Text = v.Rpm is < 60 ? "parada" : K.N(v.Rpm);
-            f.pct.Text = v.Rpm is < 60 ? $", {Pct(v.Porcentagem)}" : $" rpm, {Pct(v.Porcentagem)}";
-            f.barra.Valor(Proporcao(v.Porcentagem, 100));
-            f.icone.Rpm(v.Rpm);
+            var v = ligadas.FirstOrDefault(x => x.Id == id);
+            double? rpm = v is null ? g.FanRpm : v.Rpm, pct = v is null ? g.FanPorcentagem : v.Porcentagem;
+            f.m.Valor(rpm, pct);
+            f.rpm.Text = rpm is < 60 ? "parada" : K.N(rpm);
+            f.rpm.Foreground = v?.Defeito == true ? P.Quente : P.Texto;
+            f.unidade.Text = rpm is < 60 ? "" : " rpm";
+            f.nota.Text = string.Join(", ", new[] { pct is double q ? $"{q:0}%" : "", LocalVentoinha(id).Split(", ")[^1].ToLower(K.Br) }.Where(t => t.Length > 0));
         }
 
-        grafico.Empurrar(0, e.Gpu.TempMaisQuente);
-        grafico.Empurrar(1, e.Cpu.TempMaisQuente);
-        grafico.Atualizar();
-        if (diagrama is not null && string.Join(",", VentoinhasLigadas()) != idsDiagrama) Ordenar();
-        diagrama?.Atualizar(e);
+        jogoAberto.Text = e.Jogo is { } j ? j + (e.Fps is double fps ? $", {fps:0} FPS" : "") : "Nenhum jogo aberto";
+        if (Cfg?.Energia.Plano is null) planoEnergia.Selecionar(e.PlanoEnergia);
+        PintarSistema(e);
+        _ = LerDevagar();
     }
-
-
-    public override void Descartar() { animacaoLuz?.Stop(); diagrama?.Parar(); }
 }

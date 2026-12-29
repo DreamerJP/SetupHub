@@ -3,19 +3,41 @@ namespace SetupHub.Nucleo;
 // Configuração de versão anterior passa para o formato atual sem mudar o que ela fazia.
 public static class Migracao
 {
-    public const int Versao = 1;
+    public const int Versao = 2;
 
     public static List<string> Atualizar(Config c)
     {
         var feito = new List<string>();
         if (c.Versao >= Versao) return feito;
-        LimiteNosPerfis(c, feito);
-        PadraoDosJogos(c);
-        RegrasDeEnergia(c, feito);
-        foreach (var p in c.Perfis) Atualizar(p);
-        foreach (var j in c.Jogos.Lista) if (j.Processador is { } cpu) cpu.Smt = null;
+        if (c.Versao < 1)
+        {
+            LimiteNosPerfis(c, feito);
+            PadraoDosJogos(c);
+            RegrasDeEnergia(c, feito);
+            foreach (var p in c.Perfis) Atualizar(p);
+            foreach (var j in c.Jogos.Lista) if (j.Processador is { } cpu) cpu.Smt = null;
+        }
+        foreach (var a in c.Alertas)
+            if ((a.Sensor, a.Acima) is ("cpu.temp", Padroes.AlertaCpu) or ("gpu.quente", Padroes.AlertaGpu)) a.PeloLimite = true;
+        QuadrosDoInicio(c);
+        LocalDasVentoinhas(c);
         c.Versao = Versao;
         return feito;
+    }
+
+    static void QuadrosDoInicio(Config c)
+    {
+        var l = c.Aparencia.Inicio;
+        l.RemoveAll(q => Padroes.Quadros.All(x => x.Tipo != q.Tipo));
+        foreach (var q in Padroes.QuadrosInicio()) if (l.All(x => x.Tipo != q.Tipo)) l.Add(q);
+    }
+
+    static void LocalDasVentoinhas(Config c)
+    {
+        if (c.Aparencia.FluxoDeAr is not { } fluxo) return;
+        foreach (var (id, v) in fluxo.Ventoinhas)
+            c.Aparencia.LocalVentoinhas.TryAdd(id, id == "cpu" ? "processador" : v.X > 380 ? "saida-traseira" : v.X < 120 ? "entrada-frente" : v.Y < 70 ? "saida-topo" : v.Y > 310 ? "entrada-base" : "processador");
+        c.Aparencia.FluxoDeAr = null;
     }
 
     // Perfil exportado por uma versão anterior entra pelo mesmo caminho.

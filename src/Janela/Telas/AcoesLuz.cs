@@ -47,17 +47,17 @@ static class AcoesLuz
     }
 
     public static Task Plano(IEnumerable<string> ids, string nome) =>
-        Fazer("luz.plano", Ligacao.Args(("nome", nome), ("ids", ids.ToList())), $"Plano {nome}.");
+        Tela.Fazer("luz.plano", Ligacao.Args(("nome", nome), ("ids", ids.ToList())), $"Plano {nome}.");
 
-    public static Task SalvarPlano(string nome) => Fazer("luz.salvarPlano", Ligacao.Args(("nome", nome)), $"Plano {nome} criado.");
-    public static Task ExcluirPlano(string nome) => Fazer("luz.excluirPlano", Ligacao.Args(("nome", nome)), $"Plano {nome} excluído.");
-    public static Task RestaurarPlano(string nome) => Fazer("luz.restaurarPlano", Ligacao.Args(("nome", nome)), $"Plano {nome} de volta ao padrão.");
+    public static Task SalvarPlano(string nome) => Tela.Fazer("luz.salvarPlano", Ligacao.Args(("nome", nome)), $"Plano {nome} criado.");
+    public static Task ExcluirPlano(string nome) => Tela.Fazer("luz.excluirPlano", Ligacao.Args(("nome", nome)), $"Plano {nome} excluído.");
+    public static Task RestaurarPlano(string nome) => Tela.Fazer("luz.restaurarPlano", Ligacao.Args(("nome", nome)), $"Plano {nome} de volta ao padrão.");
 
     public static bool PlanoAlterado(Config c, string nome) =>
         c.Luz.Planos.FirstOrDefault(x => x.Nome == nome) is { } p && Padroes.PlanosProntos().FirstOrDefault(x => x.Nome == nome) is { } f && Json.Texto(p) != Json.Texto(f);
 
     public static Task Efeito(IEnumerable<string> ids, EfeitoLuz ef, string? ok = null) =>
-        Fazer("luz.efeito", Ligacao.Args(("ids", ids.ToList()), ("efeito", Json.Elemento(ef))), ok);
+        Tela.Fazer("luz.efeito", Ligacao.Args(("ids", ids.ToList()), ("efeito", Json.Elemento(ef))), ok);
 
     // Ajuste do efeito: muda o plano em uso (vale em toda saída com ele) ou o efeito próprio das saídas.
     public static Task Gravar(Config c, IEnumerable<string> ids, EfeitoLuz ef, string ok)
@@ -92,27 +92,10 @@ static class AcoesLuz
         return ef;
     }
 
-    public static async Task AjustarPlano(string nome, Action<EfeitoLuz> mudar, string? ok = null)
+    public static Task AjustarPlano(string nome, Action<EfeitoLuz> mudar, string? ok = null) => Tela.Gravar(c =>
     {
-        var c = App.Lig.Config;
-        if (c is null) return;
-        var n = Json.Copia(c);
-        var p = n.Luz.Planos.FirstOrDefault(x => x.Nome == nome);
-        if (p is null) return;
+        if (c.Luz.Planos.FirstOrDefault(x => x.Nome == nome) is not { } p) return;
         mudar(p.Efeito);
         foreach (var e in p.PorSaida.Values) mudar(e);
-        var r = await App.Lig.Pedir("config.gravar", Ligacao.Args(("config", Json.Elemento(n)), ("origem", "ajuste do plano de luz")));
-        if (!r.Ok) App.Janela?.Aviso(r.Erro ?? "Recusado.", true);
-        else if (Json.Ler<ResultadoAplicar>(r.Dados) is { Falhas.Count: > 0 } res) App.Janela?.Aviso("Falhou: " + string.Join("; ", res.Falhas), true);
-        else if (ok is not null) App.Janela?.Aviso(ok);
-    }
-
-    static async Task Fazer(string cmd, System.Text.Json.JsonElement args, string? ok)
-    {
-        var r = await App.Lig.Pedir(cmd, args, 30000);
-        if (!r.Ok) { App.Janela?.Aviso(r.Erro ?? "Recusado.", true); return; }
-        var res = Json.Ler<ResultadoAplicar>(r.Dados);
-        if (res is { Falhas.Count: > 0 }) App.Janela?.Aviso("Falhou: " + string.Join("; ", res.Falhas), true);
-        else if (ok is not null) App.Janela?.Aviso(ok);
-    }
+    }, ok, "ajuste do plano de luz");
 }

@@ -25,9 +25,9 @@ static class Estilos
               <Thumb>
                 <Thumb.Template>
                   <ControlTemplate TargetType='Thumb'>
-                    <Border x:Name='b' Background='{c(P.BordaForte)}' CornerRadius='3' Margin='2,2,2,2'/>
+                    <Border x:Name='b' Background='{c(P.Borda)}' CornerRadius='3' Margin='2,2,2,2'/>
                     <ControlTemplate.Triggers>
-                      <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{c(P.SubSel)}'/></Trigger>
+                      <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{c(P.Apagado)}'/></Trigger>
                       <Trigger Property='IsDragging' Value='True'><Setter TargetName='b' Property='Background' Value='{c(P.Apagado)}'/></Trigger>
                     </ControlTemplate.Triggers>
                   </ControlTemplate>
@@ -47,7 +47,7 @@ static class Estilos
         <Setter.Value>
           <ControlTemplate TargetType='ScrollBar'>
             <Track x:Name='PART_Track'>
-              <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='{c(P.BordaForte)}' CornerRadius='3' Margin='2'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+              <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='{c(P.Borda)}' CornerRadius='3' Margin='2'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
             </Track>
           </ControlTemplate>
         </Setter.Value>

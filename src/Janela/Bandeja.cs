@@ -266,15 +266,14 @@ sealed class Bandeja
 
     Border? aviso;
     TextBlock? avisoTexto;
-    Grid? leituras;
+    Lado? leituras;
     Run? tCpu, tGpu;
     TextBlock? nCpu, nGpu;
     StackPanel? listaPerfis;
     string chavePerfis = "";
-    readonly List<(string nome, Botao b, TextBlock texto, Run alterado, TextBlock atalho)> perfis = new();
+    readonly List<(string nome, Botao b, TextBlock texto, Run alterado)> perfis = new();
     Chave? luz, sobreposicao;
-    TextBlock? atalhoSobreposicao;
-    Border? linhaSobreposicao, linhaLuz;
+    Linha? linhaSobreposicao, linhaLuz;
 
     void AbrirMenu()
     {
@@ -310,63 +309,47 @@ sealed class Bandeja
         perfis.Clear();
         chavePerfis = "";
 
-        avisoTexto = K.T("", 13);
-        avisoTexto.TextWrapping = TextWrapping.Wrap; avisoTexto.TextTrimming = TextTrimming.None;
-        aviso = new Border { Child = avisoTexto, Background = P.Poco, CornerRadius = new CornerRadius(P.RaioBotao), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
+        avisoTexto = K.Nota("", 14, P.Texto);
+        aviso = new Border { Child = avisoTexto, Background = P.Poco, CornerRadius = new CornerRadius(Paleta.Raio), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
 
-        UIElement Leitura(string rotulo, Brush cor, out Run valor, out TextBlock nota)
+        UIElement Leitura(string rotulo, out Run valor, out TextBlock nota)
         {
-            var t = new TextBlock();
-            valor = new Run("–") { FontFamily = P.Numero, FontWeight = FontWeights.SemiBold, FontSize = P.F(24), Foreground = cor };
-            t.Inlines.Add(valor);
-            nota = K.T("", 11.5, P.Apagado);
-            return new Border { Child = K.Col(0, K.T(rotulo, 12, P.Apagado), t, nota), Padding = new Thickness(10, 8, 10, 8), Background = P.Poco, CornerRadius = new CornerRadius(P.RaioBotao) };
+            var t = K.NumUn(out valor, out _, 24);
+            nota = K.T("", 13, P.Apagado);
+            return new Border { Child = K.Col(0, K.T(rotulo, 13, P.Apagado), t, nota), Padding = new Thickness(10, 8, 10, 8), Background = P.Poco, CornerRadius = new CornerRadius(Paleta.Raio) };
         }
-        leituras = K.Iguais(2, 6, new[] { Leitura("Processador", P.Cpu, out tCpu, out nCpu), Leitura("Placa de vídeo", P.Gpu, out tGpu, out nGpu) });
-        leituras.Margin = new Thickness(0, 0, 0, 10);
-        leituras.Visibility = Visibility.Collapsed;
+        leituras = new Lado(6, Leitura("Processador", out tCpu, out nCpu), Leitura("Placa de vídeo", out tGpu, out nGpu)) { Margin = new Thickness(0, 0, 0, 10) };
+        leituras.Visivel(false);
 
-        var rotuloPerfil = K.T("Perfil", 12, P.Apagado);
+        var rotuloPerfil = K.T("Perfil", 13, P.Apagado);
         rotuloPerfil.Margin = new Thickness(10, 0, 0, 4);
-        listaPerfis = new StackPanel();
+        listaPerfis = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
 
         luz = new Chave();
         luz.Mudou += on => _ = App.Lig.Pedir("luz.ligar", Ligacao.Args(("ligada", on)));
-        linhaLuz = new Border
-        {
-            Child = K.Grade("* 40 64", 8, K.T("Luz"), luz, null), Padding = new Thickness(10, 10, 10, 0),
-            BorderBrush = P.Linha, BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 8, 0, 0),
-        };
+        linhaLuz = new Linha("Luz", null, luz, 42) { Padding = new Thickness(10, 0, 10, 0) };
         sobreposicao = new Chave();
         sobreposicao.Mudou += on => _ = App.Lig.Definir("jogos.sobreposicao.ligada", on ? "true" : "false");
-        atalhoSobreposicao = K.T("", 12, P.Apagado);
-        atalhoSobreposicao.HorizontalAlignment = HorizontalAlignment.Right;
-        linhaSobreposicao = new Border
-        {
-            Child = K.Grade("* 40 64", 8, K.T("Sobreposição"), sobreposicao, atalhoSobreposicao), Padding = new Thickness(10, 10, 10, 0),
-        };
+        linhaSobreposicao = new Linha("Sobreposição", null, sobreposicao, 42) { Padding = new Thickness(10, 0, 10, 0) };
 
-        var abrir = Botao.Contorno("Abrir o SetupHub", () => { menu?.Hide(); App.Mostrar(); }, 38);
-        ((TextBlock)abrir.Child).Foreground = P.Texto;
+        var abrir = Botao.Contorno("Abrir o SetupHub", () => { menu?.Hide(); App.Mostrar(); });
+        abrir.HorizontalAlignment = HorizontalAlignment.Stretch;
         var sair = new Botao
         {
-            Width = P.E(38), Height = P.E(38), CornerRadius = new CornerRadius(P.RaioBotao), BorderThickness = new Thickness(1),
-            Child = K.IconeCaixa("M12 3v8M6.3 6.4a8 8 0 1 0 11.4 0", 16, P.Secundario, 2),
+            Width = P.E(34), Height = P.E(34), BorderThickness = new Thickness(1), BorderBrush = P.Borda, Child = K.Icone("M12 3v8M6.3 6.4a8 8 0 1 0 11.4 0", 16, P.Secundario, 2),
             ToolTip = "Sair do SetupHub: as ventoinhas voltam para a BIOS e a luz fica no efeito do controlador",
         };
-        sair.FundoNormal = Brushes.Transparent; sair.Background = Brushes.Transparent; sair.FundoSobre = P.Poco;
-        sair.BordaNormal = P.BordaForte; sair.BorderBrush = P.BordaForte; sair.BordaSobre = P.SubSel;
-        sair.Clique += (_, _) => { menu?.Hide(); App.Sair(); };
-        var rodape = K.Grade($"* {P.E(38).ToString(System.Globalization.CultureInfo.InvariantCulture)}", 8, abrir, sair);
-        rodape.Margin = new Thickness(0, 14, 0, 0);
+        sair.Clique += () => { menu?.Hide(); App.Sair(); };
+        var rodape = K.Grade("* auto", 8, abrir, sair);
+        rodape.Margin = new Thickness(0, 8, 0, 0);
 
         menu.Content = new Border
         {
-            Child = K.Col(0, aviso, leituras, rotuloPerfil, listaPerfis, linhaLuz, linhaSobreposicao, rodape), Background = P.Painel, BorderBrush = P.BordaForte, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(P.RaioCartao), Padding = new Thickness(12),
+            Child = K.Col(0, aviso, leituras, rotuloPerfil, listaPerfis, linhaLuz, linhaSobreposicao, rodape), Background = P.Sup, BorderBrush = P.Borda, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(Paleta.RaioCartao), Padding = new Thickness(12),
         };
         TextElement.SetFontFamily(menu, P.Corpo);
-        TextElement.SetFontSize(menu, P.F(14));
+        TextElement.SetFontSize(menu, P.F(15));
         TextElement.SetForeground(menu, P.Texto);
     }
 
@@ -382,15 +365,14 @@ sealed class Bandeja
         foreach (var p in lista)
         {
             var nome = p.Nome;
-            var alterado = new Run("") { FontSize = P.F(12) };
-            var tx = K.T("", 14);
+            var alterado = new Run("") { FontSize = P.F(13), Foreground = P.Apagado, FontWeight = FontWeights.Normal };
+            var tx = K.T("", 15);
             tx.Inlines.Add(new Run(nome));
             tx.Inlines.Add(alterado);
-            var atalho = K.T((p.Atalho ?? "").Replace("+", " "), 12, P.Apagado);
-            var bt = new Botao { Height = P.E(36), CornerRadius = new CornerRadius(P.RaioBotao), Padding = new Thickness(10, 0, 10, 0), Child = K.Grade("* auto", 8, tx, atalho), Background = Brushes.Transparent };
+            var bt = new Botao { Height = P.E(36), Padding = new Thickness(10, 0, 10, 0), Child = K.Grade("* auto", 8, tx, K.T((p.Atalho ?? "").Replace("+", " "), 13, P.Apagado)) };
             bt.Margin = new Thickness(0, 0, 0, 2);
-            bt.Clique += (_, _) => { PintarPerfis(nome, false); _ = App.Lig.Pedir("perfil.aplicar", Ligacao.Args(("nome", nome), ("origem", "ícone da bandeja"))); };
-            perfis.Add((nome, bt, tx, alterado, atalho));
+            bt.Clique += () => { PintarPerfis(nome, false); _ = App.Lig.Pedir("perfil.aplicar", Ligacao.Args(("nome", nome), ("origem", "ícone da bandeja"))); };
+            perfis.Add((nome, bt, tx, alterado));
             listaPerfis.Children.Add(bt);
         }
     }
@@ -398,15 +380,12 @@ sealed class Bandeja
     void PintarPerfis(string? ativo, bool alteradoAtivo)
     {
         var P = K.P;
-        foreach (var (nome, b, tx, alterado, atalho) in perfis)
+        foreach (var (nome, b, tx, alterado) in perfis)
         {
             bool on = nome == ativo;
-            b.Fundo(on ? P.Selecao : Brushes.Transparent);
-            b.FundoSobre = on ? P.Selecao : P.Poco;
-            tx.Foreground = on ? P.TextoSelecao : P.Texto; tx.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+            b.Fundo = on ? P.Sup2 : Brushes.Transparent;
+            tx.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
             alterado.Text = on && alteradoAtivo ? "  alterado" : "";
-            alterado.Foreground = P.SubSel; alterado.FontWeight = FontWeights.Normal;
-            atalho.Foreground = on ? P.SubSel : P.Apagado;
         }
     }
 
@@ -436,17 +415,14 @@ sealed class Bandeja
         PintarPerfis(e?.Perfil ?? c?.PerfilAtivo, e?.PerfilAlterado == true);
 
         bool comLuz = App.Lig.Faixas is null || App.Lig.Faixas.Placa.Luz is not null;
-        linhaLuz!.Visibility = comLuz ? Visibility.Visible : Visibility.Collapsed;
-        linhaSobreposicao!.BorderThickness = new Thickness(0, comLuz ? 0 : 1, 0, 0);
-        linhaSobreposicao.BorderBrush = K.P.Linha;
+        linhaLuz!.Visivel(comLuz);
         luz!.IsEnabled = e?.Luz.Disponivel != false;
         if (e is not null) luz.Ligada = e.Luz.Ligada;
 
         var s = c?.Jogos.Sobreposicao;
         bool rivaTuner = App.Lig.Faixas?.RivaTuner == true;
-        atalhoSobreposicao!.Text = (s?.Atalho ?? "").Replace("+", " ");
+        linhaSobreposicao!.Sub = (s?.Atalho ?? "").Replace("+", " ");
         sobreposicao!.Ligada = s?.Ligada == true;
-        sobreposicao.IsEnabled = rivaTuner;
-        linhaSobreposicao!.Opacity = rivaTuner ? 1 : 0.38;
+        linhaSobreposicao.Ligada = rivaTuner;
     }
 }
