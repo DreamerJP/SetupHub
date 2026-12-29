@@ -70,7 +70,7 @@ static class AcoesJogos
         ("modoJogo", "Modo de jogo do Windows", "prioriza recursos para o jogo em execução"),
         ("agendamentoGpu", "Agendamento pela placa de vídeo", "reduz a latência; requer reinicialização"),
         ("otimizacaoJanela", "Otimização de jogos em janela", "desempenho de tela cheia em modo janela"),
-        ("vrrJanela", "Taxa variável em janela", "FreeSync em jogos no modo janela"),
+        ("vrrJanela", "Taxa variável em janela", "FreeSync ou G-SYNC em jogos no modo janela"),
         ("gravacaoFundo", "Gravação da Xbox Game Bar", "gravação de clipes e capturas durante o jogo"),
         ("precisaoPonteiro", "Precisão do ponteiro", "aceleração do mouse do Windows"),
         ("transparencia", "Transparência do Windows", "efeito translúcido nas janelas"),

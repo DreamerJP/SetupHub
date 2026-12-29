@@ -334,14 +334,14 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
 
     public string? Ler(string campo)
     {
-        var a = Acessos[campo];
+        if (!Acessos.TryGetValue(campo, out var a)) return null;
         var o = a.Abrir(this);
         try { return Valor(o, a); } finally { Rel(o); }
     }
 
     public int Gravar(string campo, string valor)
     {
-        var a = Acessos[campo];
+        if (!Acessos.TryGetValue(campo, out var a)) return 12;
         var o = a.Abrir(this);
         if (o == IntPtr.Zero) return 12;
         try
@@ -374,6 +374,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             }
             Rel(o);
         }
+        Opcao(f, "graficos.modoEnergia", false, null, sem);
         var cache = Obter3D(15);
         Opcao(f, "graficos.limparCache", cache != IntPtr.Zero && Bool(cache, 3), null, "o driver não aceita limpar o cache de sombreadores");
         Rel(cache);

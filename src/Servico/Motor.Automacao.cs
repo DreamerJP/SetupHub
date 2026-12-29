@@ -120,7 +120,8 @@ sealed partial class Motor
     }
 
     // Campo vazio no envio devolve o valor do driver.
-    Ajustes3D GraficosEfetivos(Config c) => AjustesGraficos.Efetivos(c.Jogos.Global, JogoNaConfig(c)?.Graficos);
+    Ajustes3D GraficosEfetivos(Config c) => AjustesGraficos.Efetivos(c.Jogos.Global,
+        faixas.Campos.GetValueOrDefault("graficos.porJogo") is { Disponivel: false } ? null : JogoNaConfig(c)?.Graficos);
 
     int LimiteEfetivo(Config c) => JogoNaConfig(c)?.LimiteQuadros ?? c.Jogos.LimiteQuadros ?? 0;
 

@@ -36,7 +36,10 @@ sealed class Jogos : Tela
     Border linhaMetodo = null!;
     readonly List<(string Recurso, Border Linha, Action<Ajustes3D, Faixas?> Pintar)> niveis = new();
     Botao limpar = null!;
-    Border cartaoAmd = null!;
+    Border cartaoAmd = null!, cartaoNvidia = null!;
+    Chave latencia = null!;
+    Escolha energiaNvidia = null!, vsyncNvidia = null!, texturasNvidia = null!;
+    CampoNum limiteDriver = null!;
     Chave sobreLigada = null!;
     readonly Dictionary<string, Chave> sobreItens = new();
     Grid previa = null!;
@@ -211,7 +214,7 @@ sealed class Jogos : Tela
     {
         // 500 e 360: as menores larguras em que os rótulos dos dois quadros não quebram; abaixo disso o segundo vai para a linha seguinte.
         var g = new Fluxo { EsticarAltura = false };
-        g.Children.Add(Fluxo.Item(K.Col(12, MontarAmd(), MontarWindows()), 500, 1.5));
+        g.Children.Add(Fluxo.Item(K.Col(12, MontarAmd(), MontarNvidia(), MontarWindows()), 500, 1.5));
         g.Children.Add(Fluxo.Item(MontarSobreposicao(), 360, 1));
         return g;
     }
@@ -274,6 +277,40 @@ sealed class Jogos : Tela
         var colunas = K.Grade("* *", 24, esq, dir);
         foreach (UIElement x in colunas.Children) if (x is FrameworkElement f) f.VerticalAlignment = VerticalAlignment.Top;
         return cartaoAmd = K.Cartao(K.Col(6, K.Titulo("Ajustes gráficos da AMD"), colunas), new Thickness(16, 14, 16, 6));
+    }
+
+    Border MontarNvidia()
+    {
+        var linhas = new StackPanel();
+        latencia = new Chave();
+        latencia.Mudou += on => _ = AcoesJogos.Graficos(null, g => g.AntiLag = on, $"Baixa latência: {(on ? "ligada" : "desligada")}.");
+        linhas.Children.Add(Linha(Centro(K.Grade("* 40", 10, K.Col(0, K.T("Baixa latência"), K.T("no máximo um quadro na fila da placa", 12, P.Apagado)), latencia))));
+        energiaNvidia = Lista("Gerenciamento de energia", linhas, new[] { ("normal", "Normal"), ("adaptativo", "Adaptativo"), ("maximo", "Máximo") }, v => g => g.ModoEnergia = v,
+            K.T("Máximo mantém o clock alto durante o jogo", 12, P.Apagado));
+        vsyncNvidia = Lista("Sincronia vertical", linhas, new[] { ("desligado-salvo-app", "Do jogo"), ("sempre-desligado", "Sempre desligada"), ("sempre-ligado", "Sempre ligada") }, v => g => g.Vsync = v);
+        texturasNvidia = Lista("Filtro de texturas", linhas, new[] { ("", "Do jogo"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x") },
+            v => g => { g.Anisotropica = v != ""; g.AnisotropicaNivel = v == "" ? null : int.Parse(v); });
+        limiteDriver = new CampoNum(null, "", double.NaN, 32) { Width = double.NaN };
+        limiteDriver.Confirmou += v => _ = AcoesJogos.Graficos(null, g => { g.Frtc = v is not null; g.FrtcFps = v is double d ? (int)Math.Round(d) : null; }, v is double x ? $"Limite do driver: {x:0} quadros por segundo." : "Driver sem limite de quadros.");
+        linhas.Children.Add(Linha(Centro(K.Grade("* 120", 10, K.Col(0, K.T("Limite de quadros do driver"), K.T("vazio: sem limite", 12, P.Apagado)), limiteDriver))));
+        return cartaoNvidia = K.Cartao(K.Col(6, K.Titulo("Ajustes gráficos da NVIDIA"), linhas, K.Nota("O driver lê estes ajustes ao abrir o jogo: um jogo já aberto só muda ao ser reaberto.")), new Thickness(16, 14, 16, 10));
+    }
+
+    void PintarNvidia(Ajustes3D g, Faixas? f)
+    {
+        Faixa? Lida(string campo) => f?.Campos.GetValueOrDefault("graficos." + campo);
+        bool Aceita(string campo) => Lida(campo) is { Disponivel: true };
+        latencia.Ligada = g.AntiLag ?? Lida("antiLag")?.Atual == 1;
+        latencia.IsEnabled = Aceita("antiLag");
+        string? Atual(string campo, string[] nomes) => Lida(campo)?.Atual is double i ? nomes.ElementAtOrDefault((int)i) : null;
+        energiaNvidia.Selecionar(g.ModoEnergia ?? Atual("modoEnergia", Validacao.ModosEnergia));
+        energiaNvidia.IsEnabled = Aceita("modoEnergia");
+        vsyncNvidia.Selecionar(g.Vsync ?? Atual("vsync", Validacao.ModosVsync));
+        vsyncNvidia.IsEnabled = Aceita("vsync");
+        texturasNvidia.Selecionar(g.Anisotropica ?? Lida("anisotropica")?.Atual == 1 ? (g.AnisotropicaNivel ?? (int?)Lida("anisotropicaNivel")?.Atual)?.ToString() : "");
+        texturasNvidia.IsEnabled = Aceita("anisotropica");
+        limiteDriver.Definir(g.Frtc ?? Lida("frtc")?.Atual == 1 ? g.FrtcFps ?? Lida("frtcFps")?.Atual : null);
+        limiteDriver.IsEnabled = Aceita("frtc");
     }
 
     static string Porcento(double v) => v < 1 ? "desligada" : $"{v:0}%";
@@ -485,6 +522,7 @@ sealed class Jogos : Tela
         colVentoinhas.Visibility = Fx is null || NiveisVentoinhas ? Visibility.Visible : Visibility.Collapsed;
         colLuz.Visibility = QuadroExiste("luz") ? Visibility.Visible : Visibility.Collapsed;
         cartaoAmd.Visibility = Fx is null || Fx.AjustesDeVideo && Fx.Pecas.PlacaDeVideo.Fabricante == Fabricante.Amd ? Visibility.Visible : Visibility.Collapsed;
+        cartaoNvidia.Visibility = todos && Fx is { AjustesDeVideo: true, Pecas.PlacaDeVideo.Fabricante: Fabricante.Nvidia } && Fx.AreasLidas.Contains("graficos") ? Visibility.Visible : Visibility.Collapsed;
         var aplica = !comLimite ? "Limite de quadros indisponível: RivaTuner não instalado."
             : Fx?.RivaTuner == true ? "Limite aplicado pelo RivaTuner." : "Limite aplicado pelo driver da placa de vídeo (RivaTuner não instalado).";
         if (!comLimite) notaLimite.Text = aplica;
@@ -525,6 +563,7 @@ sealed class Jogos : Tela
             t.Text = Porcento(v);
             d.IsEnabled = Aceita(campo);
         }
+        PintarNvidia(c.Jogos.Global, f);
         ComDesligado(nitidez, nitidezTxt, "nitidez", g.Nitidez, g.NitidezNivel);
         ComDesligado(ampliacao, ampliacaoTxt, "ampliacaoVideo", g.AmpliacaoVideo, g.AmpliacaoVideoNivel);
         foreach (var (recurso, linha, pintar) in niveis)

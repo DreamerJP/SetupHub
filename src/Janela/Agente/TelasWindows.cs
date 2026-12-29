@@ -33,16 +33,6 @@ static class TelasWindows
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string dev, int modo, ref DevMode m);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string dev, ref DevMode m, IntPtr h, uint f, IntPtr p);
 
-    public static string Placa(string dispositivo)
-    {
-        for (uint i = 0; ; i++)
-        {
-            var d = new DisplayDevice { cb = Marshal.SizeOf<DisplayDevice>() };
-            if (!EnumDisplayDevicesW(null, i, ref d, 0)) return "";
-            if (d.DeviceName == dispositivo) return d.DeviceString;
-        }
-    }
-
     [StructLayout(LayoutKind.Sequential)] struct ChaveDePropriedade { public Guid Grupo; public uint Numero; }
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Locate_DevNodeW(out uint no, string id, uint opcoes);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Get_DevNode_PropertyW(uint no, ref ChaveDePropriedade chave, out uint tipo, out long valor, ref uint tamanho, uint opcoes);

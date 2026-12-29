@@ -27,6 +27,8 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
     // Driver anterior ao SDK atual recusa a versão 2 da estrutura de gravação da taxa variável.
     readonly Dictionary<string, uint> versaoSincronia = new();
     bool aberto;
+    PerfilGlobalNvidia? perfil3D;
+    AjustesDrs? graficos;
 
     public string? Motivo => null;
 
@@ -41,6 +43,8 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
                 var consulta = (delegate* unmanaged[Cdecl]<uint, IntPtr>)qi;
                 var iniciar = (delegate* unmanaged[Cdecl]<int>)consulta(0x0150e828);
                 if (iniciar == null || iniciar() != Ok) return true;
+                perfil3D = new PerfilGlobalNvidia(consulta);
+                graficos = new AjustesDrs(perfil3D.Ler, perfil3D.Gravar);
                 enumerar = (delegate* unmanaged[Cdecl]<uint, IntPtr*, int>)consulta(0x9abdd40d);
                 nomeDaTela = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int>)consulta(0x22a78b05);
                 idDaTela = (delegate* unmanaged[Cdecl]<byte*, uint*, int>)consulta(0xae457190);
@@ -62,6 +66,7 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
     {
         lock (trava)
         {
+            Faixas3D(f);
             if (!aberto) return;
             var windows = TelasWindows.Listar();
             f.Telas.Clear();
@@ -88,7 +93,55 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
 
     public List<string> AplicarGpu(ConfigPlacaDeVideo alvo) => new();
     public List<string> AplicarVentoinha(VentoinhaGpu v) => new();
-    public List<string> Aplicar3D(Ajustes3D alvo) => new();
+    public bool DesligaLimiteNaoPedido => false;
+
+    public List<string> Aplicar3D(Ajustes3D alvo)
+    {
+        lock (trava)
+        {
+            if (perfil3D is not { Disponivel: true } || graficos is null) return new();
+            var originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, Placa());
+            var falhas = graficos.Aplicar(alvo, originais);
+            Guardar(originais);
+            return falhas;
+        }
+    }
+
+    static string Placa() => PecasPc.Identificar().PlacaDeVideo.Modelo;
+
+    static void Guardar(OriginaisDeVideo originais)
+    {
+        try { originais.Gravar(Caminhos.OriginaisDeVideo); }
+        catch (Exception e) { RegistroJanela.Erro("Guardar os valores originais do driver de vídeo", e); }
+    }
+
+    void Faixas3D(Faixas f)
+    {
+        const string semAjuste = "o driver NVIDIA não oferece este ajuste por um caminho público";
+        foreach (var r in AjustesGraficos.Recursos)
+            foreach (var campo in r.Niveis.Select(n => n.Campo).Prepend(r.Campo))
+                f.Campos["graficos." + campo] = new Faixa { Disponivel = false, Motivo = semAjuste };
+        f.Campos["graficos.chillFps"] = new Faixa { Disponivel = false, Motivo = semAjuste };
+        f.Campos["graficos.limparCache"] = new Faixa { Disponivel = false, Motivo = semAjuste };
+        if (perfil3D is not { Disponivel: true } p || graficos is null) return;
+        foreach (var (campo, (id, valores)) in AjustesDrs.Opcoes)
+        {
+            if (p.Aceitos(id) is not { } a || graficos.Ler(campo) is not { } atual) continue;
+            var aceitas = valores.Where(v => a.Valores.Contains(v.Valor) || campo == "antiLag").Select(v => v.Texto).ToList();
+            var nomes = campo switch { "vsync" => Validacao.ModosVsync, "modoEnergia" => Validacao.ModosEnergia, _ => new[] { "false", "true" } };
+            int i = Array.IndexOf(nomes, atual);
+            f.Campos["graficos." + campo] = new Faixa { Max = nomes.Length - 1, Atual = i < 0 ? null : i, Opcoes = nomes.Length > 2 ? aceitas : null };
+        }
+        if (f.Campos["graficos.anisotropica"].Disponivel && p.Ler(AjustesDrs.FiltroNivel) is uint nivel)
+            f.Campos["graficos.anisotropicaNivel"] = new Faixa { Min = 2, Max = 16, Passo = 1, Atual = nivel, Unidade = "x" };
+        if (p.Aceitos(AjustesDrs.LimiteDeQuadros) is { Valores.Length: > 0 } limite && p.Ler(AjustesDrs.LimiteDeQuadros) is uint fps)
+        {
+            f.Campos["graficos.frtc"] = new Faixa { Max = 1, Atual = fps > 0 ? 1 : 0 };
+            f.Campos["graficos.frtcFps"] = new Faixa { Min = AjustesDrs.MenorLimite, Max = limite.Valores.Max(), Passo = 1, Atual = fps, Unidade = "fps" };
+        }
+        f.Campos["graficos.porJogo"] = new Faixa { Disponivel = false, Motivo = "o driver NVIDIA lê estes ajustes ao abrir o jogo: eles valem para todos os jogos" };
+        if (!f.AreasLidas.Contains("graficos")) f.AreasLidas.Add("graficos");
+    }
 
     public List<string> AplicarTelas(ConfigTelas c)
     {
@@ -98,7 +151,7 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
             if (!aberto) return falhas;
             var telas = Telas();
             if (telas.Count == 0) return falhas;
-            var originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, TelasWindows.Placa(telas[0].nome));
+            var originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, Placa());
             foreach (var (nome, id) in telas)
             {
                 var alvo = c.Lista.FirstOrDefault(x => x.Id == nome) ?? new AjusteTela();
@@ -112,8 +165,7 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
                     x => GravarEscala(id, int.Parse(x, CultureInfo.InvariantCulture)));
                 originais.Aplicar(falhas, $"telas.{nome}.freesync", $"{rotulo}: G-SYNC compatível", Txt(alvo.FreeSync), () => Txt(Sincronia(id)), x => GravarSincronia(nome, id, x == "true"));
             }
-            try { originais.Gravar(Caminhos.OriginaisDeVideo); }
-            catch (Exception e) { RegistroJanela.Erro("Guardar os valores originais do driver de vídeo", e); }
+            Guardar(originais);
         }
         return falhas;
     }

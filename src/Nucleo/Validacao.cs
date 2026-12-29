@@ -8,6 +8,7 @@ namespace SetupHub.Nucleo;
 public static partial class Validacao
 {
     public static readonly string[] ModosVsync = { "sempre-desligado", "desligado-salvo-app", "ligado-salvo-app", "sempre-ligado" };
+    public static readonly string[] ModosEnergia = { "normal", "adaptativo", "maximo" };
     public static readonly string[] ModosSuavizacao = { "app", "melhorar", "substituir" };
     public static readonly string[] MetodosSuavizacao = { "multiamostragem", "adaptativa", "superamostragem" };
     public static readonly string[] ModosTesselacao = { "amd", "app", "substituir" };
@@ -56,6 +57,9 @@ public static partial class Validacao
         if (c.Jogos.LimiteQuadros is int lq && (lq < 20 || lq > 1000)) e.Add($"Limite de quadros {lq}: aceito de 20 a 1000 quadros por segundo, ou vazio para sem limite.");
         foreach (var j in c.Jogos.Lista)
         {
+            if (f.Campos.GetValueOrDefault("graficos.porJogo") is { Disponivel: false } soGlobal && j.Graficos is { } gj && AjustesGraficos.Valores(gj).Count > 0
+                && Json.Texto(gj) != Json.Texto(anterior?.Jogos.Lista.FirstOrDefault(x => x.Executavel == j.Executavel)?.Graficos ?? new Ajustes3D()))
+                e.Add($"Jogo \"{j.Nome}\": ajustes gráficos próprios não disponíveis ({soGlobal.Motivo}).");
             if (string.IsNullOrWhiteSpace(j.Executavel)) e.Add($"Jogo \"{j.Nome}\": falta o programa.");
             if (j.Graficos is not null) Graficos(SemTravados(j.Graficos, f, "graficos"), f, e, $"jogo {j.Nome}");
             if (j.Processador is not null) Processador(SemTravados(j.Processador, f, "processador"), f, e, $"jogo {j.Nome}: ");
@@ -344,6 +348,7 @@ public static partial class Validacao
         if (!AreaLida(f, chave)) return;
         if (!f.Campos.TryGetValue(chave, out var x) || !x.Disponivel)
             e.Add(pre + $"{nome}: não disponível nesta máquina ({x?.Motivo ?? "o kit não informou suporte"}).");
+        else if (x.Opcoes is { } aceitas && valor is string v && !aceitas.Contains(v)) e.Add(pre + $"{nome} \"{v}\" não é aceito por esta placa ({string.Join(", ", aceitas)}).");
     }
 
     static void Processador(ConfigProcessador p, Faixas f, List<string> e, string pre)
@@ -402,6 +407,7 @@ public static partial class Validacao
             if (v is int x && !aceitos.Contains(x)) e.Add(pre + $"{nome} {x}x não existe ({string.Join(", ", aceitos.Select(y => y + "x"))}).");
         }
         Lista(a.Vsync, ModosVsync, "sincronia vertical");
+        Lista(a.ModoEnergia, ModosEnergia, "gerenciamento de energia");
         Lista(a.Suavizacao, ModosSuavizacao, "suavização de bordas");
         Lista(a.SuavizacaoNivel, new[] { "2", "4", "8" }, "nível da suavização");
         Lista(a.SuavizacaoMetodo, MetodosSuavizacao, "método da suavização");
@@ -421,13 +427,14 @@ public static partial class Validacao
         Opcao(f, "graficos.ampliacaoVideo", a.AmpliacaoVideo, "Ampliação de vídeo", pre, e);
         Campo(f, "graficos.ampliacaoVideoNivel", a.AmpliacaoVideoNivel, "Nitidez da ampliação de vídeo", pre, e);
         Opcao(f, "graficos.vsync", a.Vsync, "Sincronia vertical", pre, e);
+        Opcao(f, "graficos.modoEnergia", a.ModoEnergia, "Gerenciamento de energia", pre, e);
         Opcao(f, "graficos.suavizacao", a.Suavizacao, "Suavização de bordas", pre, e);
         Opcao(f, "graficos.anisotropica", a.Anisotropica, "Filtragem de texturas", pre, e);
         Campo(f, "graficos.anisotropicaNivel", a.AnisotropicaNivel, "Nível da filtragem", pre, e);
         Opcao(f, "graficos.tesselacao", a.Tesselacao, "Tesselação", pre, e);
         Campo(f, "graficos.tesselacaoNivel", a.TesselacaoNivel, "Nível da tesselação", pre, e);
-        Opcao(f, "graficos.frtc", a.Frtc, "Limite de quadros da AMD", pre, e);
-        Campo(f, "graficos.frtcFps", a.FrtcFps, "Limite de quadros da AMD", pre, e);
+        Opcao(f, "graficos.frtc", a.Frtc, "Limite de quadros do driver", pre, e);
+        Campo(f, "graficos.frtcFps", a.FrtcFps, "Limite de quadros do driver", pre, e);
     }
 
     static readonly string[] LeiturasSobreposicao = { "fps", "frametime", "cpu.temp", "cpu.uso", "cpu.consumo", "cpu.clock", "gpu.temp", "gpu.quente", "gpu.uso", "gpu.consumo", "gpu.clock", "gpu.vram", "memoria.uso", "hora", "cpu.ventoinha", "gpu.ventoinha" };

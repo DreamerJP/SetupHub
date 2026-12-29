@@ -118,6 +118,10 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
         lock (trava)
         {
             f.Campos["placaDeVideo.ajustes"] = new Faixa();
+            uint limite = 0, politica = 0;
+            if (f.Gpu is { } info)
+                info.DeFabrica = (!ComLimite || lerLimite(d, &limite) == Sucesso && limite == limitePadrao)
+                    && (!ComVentoinha || politicaVentoinha == null || politicaVentoinha(d, 0, &politica) == Sucesso && politica != PoliticaManual);
             if (ComLimite)
             {
                 uint atual = 0;

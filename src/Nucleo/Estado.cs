@@ -141,6 +141,7 @@ public sealed class Faixa
     public string Unidade { get; set; } = "";
     public bool Disponivel { get; set; } = true;
     public string? Motivo { get; set; }
+    public List<string>? Opcoes { get; set; }
 }
 
 public sealed class Faixas

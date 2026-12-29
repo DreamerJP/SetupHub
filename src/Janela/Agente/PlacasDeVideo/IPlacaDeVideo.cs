@@ -8,6 +8,7 @@ interface IPlacaDeVideo : IDisposable
     string? Motivo { get; }
     bool Abrir();
     bool Reabrir() => true;
+    bool DesligaLimiteNaoPedido => true;
     void Ler(LeituraGpu g);
     double? Fps();
     void Faixas(Faixas f);

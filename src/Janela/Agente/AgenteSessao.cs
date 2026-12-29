@@ -309,7 +309,12 @@ sealed class AgenteSessao : IDisposable
             if (p.LimiteQuadros is int lim)
             {
                 limite = Math.Max(0, lim);
-                if (Rtss.Instalado)
+                if (lim == 0 && !video.DesligaLimiteNaoPedido)
+                {
+                    if (Rtss.Instalado) f.AddRange(Rtss.Perfil(new() { ["FramerateLimit"] = 0 }));
+                    graficos ??= GraficosGuardados();
+                }
+                else if (Rtss.Instalado)
                 {
                     f.AddRange(Rtss.Perfil(new() { ["FramerateLimit"] = Math.Max(0, lim) }));
                     graficos ??= GraficosGuardados();

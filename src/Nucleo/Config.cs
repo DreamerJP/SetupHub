@@ -206,6 +206,8 @@ public sealed class Ajustes3D
     public int? TesselacaoNivel { get; set; }
     public bool? Frtc { get; set; }
     public int? FrtcFps { get; set; }
+    // normal, adaptativo, maximo.
+    public string? ModoEnergia { get; set; }
 }
 
 public sealed class ConfigJogos
