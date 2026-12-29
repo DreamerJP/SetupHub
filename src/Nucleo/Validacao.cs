@@ -144,7 +144,7 @@ public static partial class Validacao
         if (c.Jogos.Global.Rsr != true || anterior.Jogos.Global.Rsr != true) return;
         static IEnumerable<string> SemEscala(Config x) => x.Telas.Lista.Where(t => t.EscalaGpu == false).Select(t => t.Nome.Length > 0 ? t.Nome : t.Id);
         foreach (var tela in SemEscala(c).Except(SemEscala(anterior)))
-            e.Add($"o Radeon Super Resolution requer a escala pela placa de vídeo na tela \"{tela}\". A escala só pode ser desligada depois dele.");
+            e.Add($"o Radeon Super Resolution requer a escala pela placa de vídeo na tela \"{tela}\". Para desligar a escala, é necessário desligar antes o Radeon Super Resolution.");
     }
 
     static void VentoinhaDaPlacaDeVideo(VentoinhaGpu g, VentoinhaGpu antes, Faixas f, List<string> e)

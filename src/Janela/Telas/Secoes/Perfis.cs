@@ -194,8 +194,8 @@ sealed class Perfis : Tela
         fim.Confirmou += x => _ = Horario();
         var a = K.T("a", 14, P.Apagado); a.HorizontalAlignment = HorizontalAlignment.Center; a.VerticalAlignment = VerticalAlignment.Center;
         var horario = K.Grade("* 20 *", 4, inicio, a, fim);
-        var titulo = K.Titulo("Quando entrar"); titulo.Height = 36; titulo.Padding = new Thickness(0, 8, 0, 0);
-        var nota = K.Nota("Quando a condição termina, o perfil anterior volta.");
+        var titulo = K.Titulo("Ativação do perfil"); titulo.Height = 36; titulo.Padding = new Thickness(0, 8, 0, 0);
+        var nota = K.Nota("Ao fim da condição, o perfil anterior é restaurado.");
         nota.Margin = new Thickness(0, 6, 0, 6);
         return K.Cartao(K.Col(0, titulo,
             K.LinhaAjuste("Atalho de teclado", atalho, 210, 46),
