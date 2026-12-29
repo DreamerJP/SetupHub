@@ -390,6 +390,7 @@ sealed class AgenteSessao : IDisposable
             return new Mensagem { Ok = false, Erro = "O driver não aceita mudar a tensão desta placa." };
         int inicio = (int)(faixa.Atual ?? 0), piso = (int)faixa.Min, passo = 10, segundos = 60;
         int estavel = inicio;
+        double? parouEm = null;
         void Progresso(string etapa, double p) => _ = lig.Pedir("agente.tarefa", Ligacao.Args(("etapa", etapa), ("progresso", p.ToString(System.Globalization.CultureInfo.InvariantCulture))), 2000);
         using var t = new EstresseGpu();
         if (!t.Abrir()) return new Mensagem { Ok = false, Erro = t.Motivo };
@@ -413,7 +414,7 @@ sealed class AgenteSessao : IDisposable
                 {
                     var h = await Task.Run(() => t.Rodada());
                     if (h != referencia) { ok = false; break; }
-                    if (lig.Estado?.Gpu.TempQuente > 100) { ok = false; break; }
+                    if (lig.Estado?.Gpu is { QuenteDemaisParaTeste: true } g) { parouEm = g.TempMaisQuente; ok = false; break; }
                 }
                 if (!ok || cancelar.IsCancellationRequested) break;
                 estavel = v;
@@ -430,7 +431,7 @@ sealed class AgenteSessao : IDisposable
         await travaVideo.WaitAsync();
         try { video.AplicarGpu(ComTensao(gravar)); } finally { travaVideo.Release(); }
         Progresso($"Aprovado até {estavel} mV; gravado {gravar} mV", 1);
-        return new Mensagem { Ok = true, Dados = Json.Elemento(gravar) };
+        return new Mensagem { Ok = true, Dados = Json.Elemento(new ResultadoAssistente { Tensao = gravar, Aprovada = estavel < inicio ? estavel : null, ParouEm = parouEm }) };
     }
 
     public bool BuscaDeBiosVencida(long buscadaEm) => atualizacoes is not null && Formato.Agora - buscadaEm >= 20 * 3600 * 1000;

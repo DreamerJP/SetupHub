@@ -55,6 +55,8 @@ public sealed class LeituraGpu
     public double? Temp { get; set; }
     public double? TempQuente { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public double? TempMaisQuente => TempQuente ?? Temp;
+    // O núcleo fica abaixo do ponto mais quente: sem este, o limite é menor.
+    [System.Text.Json.Serialization.JsonIgnore] public bool QuenteDemaisParaTeste => TempQuente is double q ? q >= Padroes.AlertaGpu : Temp >= Padroes.CriticaGpu;
     public double? TempMemoria { get; set; }
     public double? Consumo { get; set; }
     public double? ConsumoTotal { get; set; }

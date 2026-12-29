@@ -338,13 +338,13 @@ sealed partial class Motor
                     var resp = await ag.PedirAsync("agente.assistenteGpu", a, 60 * 60 * 1000);
                     ct.ThrowIfCancellationRequested();
                     if (!resp.Ok) throw new ErroSetupHub(resp.Erro ?? "falhou");
-                    var tensao = Json.Ler<int>(resp.Dados);
-                    var n = Copia(); n.PlacaDeVideo.Tensao = tensao; n.PlacaDeVideo.Modo = null;
+                    var fim = Json.Ler<ResultadoAssistente>(resp.Dados) ?? throw new ErroSetupHub("Resposta vazia da janela do SetupHub.");
+                    var n = Copia(); n.PlacaDeVideo.Tensao = fim.Tensao; n.PlacaDeVideo.Modo = null;
                     lock (trava) { GuardaPerfil.NoAtivo(n, config); config = n; }
                     GravarConfig(n);
                     maquina.GpuConfirmada = Json.Copia(n.PlacaDeVideo); maquina.GpuPendente = null; SalvarMaquina();
                     _ = Evento("config", null);
-                    return $"Tensão gravada: {tensao} mV, 10 mV acima do último valor aprovado.";
+                    return fim.Texto();
                 });
                 return Ok(tarefa);
             }

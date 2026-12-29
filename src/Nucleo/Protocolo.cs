@@ -67,6 +67,7 @@ public sealed class ErroRegistrado
 [JsonSerializable(typeof(List<ComandoInfo>))]
 [JsonSerializable(typeof(EventoTexto))]
 [JsonSerializable(typeof(ResultadoAplicar))]
+[JsonSerializable(typeof(ResultadoAssistente))]
 [JsonSerializable(typeof(LeituraGpu))]
 [JsonSerializable(typeof(Ajustes3D))]
 [JsonSerializable(typeof(ConfigPlacaDeVideo))]
@@ -141,6 +142,16 @@ public sealed class ResultadoAplicar
     public List<string> Falhas { get; set; } = new();
     public List<string> Avisos { get; set; } = new();
     public bool ConfiguracaoMudou { get; set; }
+}
+
+public sealed class ResultadoAssistente
+{
+    public int Tensao { get; set; }
+    public int? Aprovada { get; set; }
+    public double? ParouEm { get; set; }
+
+    public string Texto() => (Aprovada is int a ? $"Tensão gravada: {Tensao} mV. Aprovada até {a} mV, com uma etapa de margem." : $"Nenhuma redução aprovada: a tensão continua em {Tensao} mV.")
+        + (ParouEm is double t ? $" O teste parou porque a placa chegou a {t:0} °C." : "");
 }
 
 public sealed class PedidoAgente

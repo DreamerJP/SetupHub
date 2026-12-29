@@ -243,6 +243,22 @@ public sealed class ValidacaoTestes
         Assert.StartsWith("Clock máximo", Assert.Single(Conferir(f, c => c.PlacaDeVideo.ClockMax = 3001, comAnterior: true)));
     }
 
+    [Theory]
+    [InlineData(99.0, 95.0, false)]
+    [InlineData(100.0, 80.0, true)]
+    [InlineData(null, 89.0, false)]
+    [InlineData(null, 90.0, true)]
+    [InlineData(null, null, false)]
+    public void Teste_de_carga_para_pela_temperatura_que_a_placa_informa(double? quente, double? nucleo, bool para) =>
+        Assert.Equal(para, new LeituraGpu { TempQuente = quente, Temp = nucleo }.QuenteDemaisParaTeste);
+
+    [Fact]
+    public void Fim_do_assistente_diz_o_que_foi_aprovado_e_por_que_parou()
+    {
+        Assert.Equal("Tensão gravada: -30 mV. Aprovada até -40 mV, com uma etapa de margem.", new ResultadoAssistente { Tensao = -30, Aprovada = -40 }.Texto());
+        Assert.Equal("Nenhuma redução aprovada: a tensão continua em 0 mV. O teste parou porque a placa chegou a 100 °C.", new ResultadoAssistente { ParouEm = 100.2 }.Texto());
+    }
+
     // Os valores de fábrica dos perfis até a versão 1.64.
     static Config Antiga(Faixas f)
     {

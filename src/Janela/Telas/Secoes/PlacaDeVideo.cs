@@ -45,7 +45,7 @@ sealed class PlacaDeVideo : Tela
     {
         ("limiteEnergia", "Limite de energia", "%"), ("tensao", "Desvio de tensão", "mV"), ("clockMax", "Desvio do clock máximo", "MHz"),
         ("clockMin", "Clock mínimo", "MHz"), ("clockMemoria", "Clock da memória", "MHz"),
-        ("temperaturaAlvo", "Temperatura alvo", "°C"),
+        ("temperaturaAlvo", "Temperatura alvo do núcleo", "°C"),
     };
 
     const string NotaFabricante = "Se o programa do fabricante da placa também alterar estes ajustes, prevalece a última gravação.";
@@ -210,7 +210,7 @@ sealed class PlacaDeVideo : Tela
         modo.Mostrar("eficiencia", Fx?.Campos.GetValueOrDefault("placaDeVideo.modo") is { Disponivel: true });
         curvaModo.IsEnabled = c?.PlacaDeVideo.Modo is null;
         bool nvidia = Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia, propria = c?.Ventoinhas.Gpu.Modo == "curva";
-        MostrarCurva(Est?.Gpu.TempMaisQuente);
+        MostrarCurva(Est?.Gpu);
         var menor = Fx?.Campos.GetValueOrDefault("ventoinhas.gpu.velocidade")?.Min ?? 0;
         notaCurva.Text = c?.PlacaDeVideo.Modo is not null ? "No modo de eficiência, a curva é a do fabricante."
             : nvidia && propria && menor > 0 ? $"A placa não gira abaixo de {menor:0}%: pontos menores ficam nesse valor." : "";
@@ -304,11 +304,13 @@ sealed class PlacaDeVideo : Tela
             pontos[i].t.IsEnabled = pontos[i].p.IsEnabled = pts is not null;
         }
         gradePontos.Visibility = pts is null ? Visibility.Collapsed : Visibility.Visible;
-        MostrarCurva(Est?.Gpu.TempMaisQuente);
+        MostrarCurva(Est?.Gpu);
     }
 
-    void MostrarCurva(double? temperatura)
+    void MostrarCurva(LeituraGpu? g)
     {
+        // Na NVIDIA a ventoinha segue a temperatura do núcleo.
+        var temperatura = Fx?.Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia ? g?.Temp : g?.TempMaisQuente;
         var menor = Fx?.Campos.GetValueOrDefault("ventoinhas.gpu.velocidade")?.Min ?? 0;
         var emUso = Cfg is { PlacaDeVideo.Modo: null, Ventoinhas.Gpu: { Modo: "curva", Curva: { Count: 5 } propria } }
             ? propria.Select(p => new Ponto(p.T, Math.Max(p.P, menor))).ToList() : Fx?.Gpu?.CurvaVentoinha;
@@ -339,7 +341,7 @@ sealed class PlacaDeVideo : Tela
         colunas["memoria"].Visibility = SemLeitura(g.TempMemoria) ? Visibility.Collapsed : Visibility.Visible;
         fan.Rpm(g.FanRpm);
         fanTxt.Text = g.FanRpm is < 60 ? "paradas" : $"{K.N(g.FanRpm)} rpm";
-        MostrarCurva(g.TempMaisQuente);
+        MostrarCurva(g);
         if (e.Tarefa is { } t && t.Nome.Contains("tensão"))
         {
             assistBotao.TextoBotao = t.Rodando ? "Cancelar" : "Começar";
