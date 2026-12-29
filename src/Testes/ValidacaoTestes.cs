@@ -233,6 +233,16 @@ public sealed class ValidacaoTestes
         Assert.Contains("sem modo no teste", Assert.Single(Conferir(sem, c => c.PlacaDeVideo.Modo = "eficiencia", comAnterior: true)));
     }
 
+    [Fact]
+    public void Recusa_de_clock_diz_desvio_quando_a_faixa_e_de_desvio()
+    {
+        var f = ComPlaca();
+        f.Campos["placaDeVideo.clockMax"] = new Faixa { Min = -500, Max = 1000, Passo = 1, Unidade = "MHz" };
+        Assert.StartsWith("Desvio do clock máximo", Assert.Single(Conferir(f, c => c.PlacaDeVideo.ClockMax = 1001, comAnterior: true)));
+        f.Campos["placaDeVideo.clockMax"] = new Faixa { Min = 500, Max = 3000, Passo = 1, Unidade = "MHz" };
+        Assert.StartsWith("Clock máximo", Assert.Single(Conferir(f, c => c.PlacaDeVideo.ClockMax = 3001, comAnterior: true)));
+    }
+
     // Os valores de fábrica dos perfis até a versão 1.64.
     static Config Antiga(Faixas f)
     {

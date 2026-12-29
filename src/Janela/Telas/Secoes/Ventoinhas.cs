@@ -43,7 +43,7 @@ sealed class Ventoinhas : Tela
         Cabecalho("Ventoinhas", () =>
         {
             var e = Est; int n = e?.Ventoinhas.Count(v => v.Conectada) ?? 0;
-            return $"{n} ligadas, das {Fx?.Placa.Ventoinhas.Count ?? 0} saídas da placa";
+            return $"{n} {(n == 1 ? "ligada" : "ligadas")}, das {Fx?.Placa.Ventoinhas.Count ?? 0} saídas da placa";
         });
         hostDiagrama = new Border();
         posicionar = Botao.Contorno("Posicionar", () => AlternarPosicionar());
@@ -433,7 +433,7 @@ sealed class Ventoinhas : Tela
     async Task Calibracao(Estado e)
     {
         int vazias = (Fx?.Placa.Ventoinhas.Count ?? 0) - e.Ventoinhas.Count(v => v.Conectada);
-        var semVentoinha = vazias > 0 ? $"Mais {vazias} saídas sem ventoinha." : "";
+        var semVentoinha = vazias switch { > 1 => $"Mais {vazias} saídas sem ventoinha.", 1 => "Mais 1 saída sem ventoinha.", _ => "" };
         bool controla = ControleVentoinhas?.Disponivel == true;
         calibrar.Visibility = controla ? Visibility.Visible : Visibility.Collapsed;
         if (!controla) { rodapeTabela.Text = semVentoinha; return; }

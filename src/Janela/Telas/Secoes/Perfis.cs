@@ -157,7 +157,7 @@ sealed class Perfis : Tela
         "luz" when p.Luz is { } l => l.Ligada ? l.Plano : "Apagada",
         "energia" when p.Energia is { } e => e.Plano is string id ? "Plano " + Padroes.NomePlano(id) : "Não muda o plano",
         "graficos" when p.Graficos is { } a => Ligados(a, f),
-        "sobreposicao" when p.Sobreposicao is { } s => s.Ligada ? $"Ligada, {s.Leituras.Count} leituras" : "Desligada",
+        "sobreposicao" when p.Sobreposicao is { } s => s.Ligada ? $"Ligada, {s.Leituras.Count} {(s.Leituras.Count == 1 ? "leitura" : "leituras")}" : "Desligada",
         _ => "não guardado",
     };
 

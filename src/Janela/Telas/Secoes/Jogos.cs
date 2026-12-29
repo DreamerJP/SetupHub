@@ -207,7 +207,7 @@ sealed class Jogos : Tela
     Task<bool> Limite(double? v)
     {
         int? l = v is double d ? (int)Math.Round(d) : null;
-        if (exe is null) return Gravar(c => c.Jogos.LimiteQuadros = l, l is null ? "Sem limite de quadros." : $"Limite de {l} quadros por segundo.");
+        if (exe is null) return Gravar(c => { c.Jogos.LimiteQuadros = l; if (c.Jogos.Global.Frtc == true) { c.Jogos.Global.Frtc = false; c.Jogos.Global.FrtcFps = null; } }, l is null ? "Sem limite de quadros." : $"Limite de {l} quadros por segundo.");
         return Jogo(j => j.LimiteQuadros = l, l is null ? "O jogo usa o limite geral." : $"Limite de {l} quadros por segundo neste jogo.");
     }
 
@@ -504,6 +504,9 @@ sealed class Jogos : Tela
         if (c is null) return;
         PintarLista();
         var j = exe is null ? null : c.Jogos.Lista.FirstOrDefault(x => x.Executavel == exe);
+        int? doDriver = c.Jogos.Global is { Frtc: true, FrtcFps: int fps } ? fps : null;
+        bool pelaPlaca = doDriver is int d1 && (c.Jogos.LimiteQuadros is not int d2 || d1 < d2);
+        int? limiteGeral = pelaPlaca ? doDriver : c.Jogos.LimiteQuadros;
         tituloAbrir.Text = j is null ? "Em qualquer jogo sem perfil próprio" : "Ao abrir " + j.Nome;
         bool todos = j is null;
         tirar.Visibility = gradeAbrir.Visibility = todos ? Visibility.Collapsed : Visibility.Visible;
@@ -516,7 +519,7 @@ sealed class Jogos : Tela
             luzPlano.Opcoes(c.Luz.Planos.Select(p => (p.Nome, p.Nome)).Prepend(("", "Não muda")), j.Luz ?? "");
             corJogo.Visibility = j.Luz == "Jogo" ? Visibility.Visible : Visibility.Collapsed;
             corJogo.Definir(j.Cor ?? c.Luz.Planos.FirstOrDefault(p => p.Nome == "Jogo")?.Efeito.Cores.FirstOrDefault() ?? "#6FC3E8");
-            limite.Definir(j.LimiteQuadros ?? c.Jogos.LimiteQuadros);
+            limite.Definir(j.LimiteQuadros ?? limiteGeral);
         }
         var tela = Fx?.Telas.FirstOrDefault();
         bool comLimite = Fx is null || Fx.RivaTuner || Fx.AjustesDeVideo;
@@ -527,15 +530,16 @@ sealed class Jogos : Tela
         cartaoAmd.Visibility = Fx is null || Fx.AjustesDeVideo && Fx.Pecas.PlacaDeVideo.Fabricante == Fabricante.Amd ? Visibility.Visible : Visibility.Collapsed;
         cartaoNvidia.Visibility = todos && Fx is { AjustesDeVideo: true, Pecas.PlacaDeVideo.Fabricante: Fabricante.Nvidia } && Fx.AreasLidas.Contains("graficos") ? Visibility.Visible : Visibility.Collapsed;
         var aplica = !comLimite ? "Limite de quadros indisponível: RivaTuner não instalado."
+            : pelaPlaca && todos ? "Limite aplicado pelo driver da placa de vídeo."
             : Fx?.RivaTuner == true ? "Limite aplicado pelo RivaTuner." : "Limite aplicado pelo driver da placa de vídeo (RivaTuner não instalado).";
         if (!comLimite) notaLimite.Text = aplica;
         else if (todos)
         {
             MontarAtalhos(tela?.Hz ?? 0);
-            var atual = c.Jogos.LimiteQuadros?.ToString() ?? "";
+            var atual = limiteGeral?.ToString() ?? "";
             atalhosLimite?.Selecionar(atual);
             // Valor de atalho já aparece marcado nele; o campo fica para o valor fora dos atalhos.
-            limite.Definir(presetsLimite.Contains(atual) ? null : c.Jogos.LimiteQuadros);
+            limite.Definir(presetsLimite.Contains(atual) ? null : limiteGeral);
             notaLimite.Text = aplica;
         }
         else

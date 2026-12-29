@@ -372,11 +372,13 @@ public static partial class Validacao
     static void PlacaDeVideo(ConfigPlacaDeVideo g, Faixas f, List<string> e, string pre)
     {
         Campo(f, "placaDeVideo.clockMin", g.ClockMin, "Clock mínimo", pre, e);
-        Campo(f, "placaDeVideo.clockMax", g.ClockMax, "Clock máximo", pre, e);
-        if (g.ClockMin is int a && g.ClockMax is int b && b - a < 100) e.Add(pre + $"Clock máximo ({b} MHz) tem que ficar ao menos 100 MHz acima do mínimo ({a} MHz).");
+        bool PorDesvio(string campo) => f.Campos.GetValueOrDefault(campo) is { Disponivel: true, Min: < 0 };
+        bool maximoPorDesvio = PorDesvio("placaDeVideo.clockMax");
+        Campo(f, "placaDeVideo.clockMax", g.ClockMax, maximoPorDesvio ? "Desvio do clock máximo" : "Clock máximo", pre, e);
+        if (!maximoPorDesvio && g.ClockMin is int a && g.ClockMax is int b && b - a < 100) e.Add(pre + $"Clock máximo ({b} MHz) tem que ficar ao menos 100 MHz acima do mínimo ({a} MHz).");
         Campo(f, "placaDeVideo.tensao", g.Tensao, "Tensão", pre, e);
         Campo(f, "placaDeVideo.limiteEnergia", g.LimiteEnergia, "Limite de energia", pre, e);
-        Campo(f, "placaDeVideo.clockMemoria", g.ClockMemoria, "Clock da memória de vídeo", pre, e);
+        Campo(f, "placaDeVideo.clockMemoria", g.ClockMemoria, PorDesvio("placaDeVideo.clockMemoria") ? "Desvio do clock da memória de vídeo" : "Clock da memória de vídeo", pre, e);
         Campo(f, "placaDeVideo.temperaturaAlvo", g.TemperaturaAlvo, "Temperatura alvo", pre, e);
         Opcao(f, "placaDeVideo.memoriaRapida", g.MemoriaRapida, "Tempos rápidos da memória", pre, e);
         if (g.Modo is null) return;

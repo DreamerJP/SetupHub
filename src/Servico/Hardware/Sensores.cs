@@ -58,7 +58,7 @@ sealed class Sensores : IDisposable
             }
             if (!comFrequencia) Registro.Aviso("Contador de frequência do Windows indisponível: o clock dos núcleos vem da biblioteca de sensores.");
             Aberto = true;
-            Registro.Info($"Sensores abertos: processador {cpu?.Name}, chip {Chip?.Name}, placa de vídeo {gpu?.Name}, {discos.Count} discos.");
+            Registro.Info($"Sensores abertos: processador {cpu?.Name}, chip {Chip?.Name}, placa de vídeo {gpu?.Name}, {discos.Count} {(discos.Count == 1 ? "disco" : "discos")}.");
         }
         catch (Exception e)
         {

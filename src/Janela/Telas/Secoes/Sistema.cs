@@ -141,7 +141,13 @@ sealed class Sistema : Tela
     void PintarMemoria()
     {
         memoria.Children.Clear();
-        void Linha(string nome, string valor) { if (valor.Length > 0) memoria.Children.Add(new Border { MinHeight = 26, Child = Par(nome, K.T(valor, 14, P.Secundario)) }); }
+        void Linha(string nome, string valor)
+        {
+            if (valor.Length == 0) return;
+            var texto = K.T(valor, 14, P.Secundario);
+            texto.TextWrapping = TextWrapping.Wrap;
+            memoria.Children.Add(new Border { MinHeight = 26, Child = Par(nome, texto) });
+        }
         if (info is null) return;
         Linha("Módulos", info.MemoriaModulos);
         var expo = info.OpcoesBios.FirstOrDefault(o => o.Nome.Contains("EXPO", StringComparison.OrdinalIgnoreCase) || o.Nome.Contains("Extended Memory Profile", StringComparison.OrdinalIgnoreCase));
