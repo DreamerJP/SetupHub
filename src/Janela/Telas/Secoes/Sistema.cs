@@ -191,10 +191,10 @@ sealed class Sistema : Tela
         }
         if (info is null) return;
         Linha("Módulos", info.MemoriaModulos);
-        var expo = info.OpcoesBios.FirstOrDefault(o => o.Nome.Contains("EXPO", StringComparison.OrdinalIgnoreCase) || o.Nome.Contains("Extended Memory Profile", StringComparison.OrdinalIgnoreCase));
-        bool perfil = expo is not null && !expo.Valor.Contains("Disabled", StringComparison.OrdinalIgnoreCase) && !expo.Valor.Equals("Auto", StringComparison.OrdinalIgnoreCase);
-        var mts = int.TryParse(info.MemoriaPerfil.Split(' ')[0], out var v) ? v.ToString("N0", K.Br) + " MT/s" : info.MemoriaPerfil;
-        Linha("Velocidade", mts.Length == 0 ? "" : mts + (perfil ? " pelo perfil EXPO" : ""));
+        var velocidade = PerfilMemoria.Atual(info) is int mts ? mts.ToString("N0", K.Br) + " MT/s" : "";
+        if (velocidade.Length > 0 && PerfilMemoria.Escolhido(info) is { } p)
+            velocidade += PerfilMemoria.Valendo(info) ? $" pelo perfil {p.nome}" : $", abaixo dos {p.mts.ToString("N0", K.Br)} do perfil {p.nome}";
+        Linha("Velocidade", velocidade);
         Linha("Latência", string.Join(", ", info.MemoriaTempos));
         if (memoria.Children.Count == 0) memoria.Children.Add(K.Nota("Memória ainda não lida."));
     }

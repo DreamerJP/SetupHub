@@ -346,10 +346,8 @@ sealed class Processador : Tela
         var s = Json.Ler<InfoSistema>((await App.Lig.Pedir("sistema", null, 5000)).Dados);
         if (s is null) return;
         memoriaInfo = s.MemoriaPerfil;
-        var mts = System.Text.RegularExpressions.Regex.Match(s.MemoriaPerfil, @"\d+").Value;
-        memoria.Text = double.TryParse(mts, out var v) ? v.ToString("N0", K.Br) : "–";
-        bool expo = s.OpcoesBios.Any(o => o.Nome.Contains("EXPO", StringComparison.OrdinalIgnoreCase) || o.Nome.Contains("Memory Profile", StringComparison.OrdinalIgnoreCase) && !o.Valor.Contains("Disabled"));
-        ((Run)memoriaDe.Inlines.LastInline).Text = expo ? " MT/s, EXPO" : " MT/s";
+        memoria.Text = PerfilMemoria.Atual(s)?.ToString("N0", K.Br) ?? "–";
+        ((Run)memoriaDe.Inlines.LastInline).Text = " MT/s" + (PerfilMemoria.Escolhido(s) is not { } p ? "" : PerfilMemoria.Valendo(s) ? $", {p.nome}" : $", fora do {p.nome}");
     }
 
     public override void Estado(Estado e)
