@@ -9,6 +9,7 @@ interface IAjustesPlacaDeVideo : IDisposable
     bool Pronto { get; }
     string? Motivo { get; }
     void Abrir();
+    bool Responde();
     void Faixas(Faixas f);
     List<string> AplicarGpu(ConfigPlacaDeVideo alvo);
     string? Ventoinha(VentoinhaGpu v);

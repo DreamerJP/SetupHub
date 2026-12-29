@@ -32,6 +32,7 @@ static unsafe class ServicoWindows
     const int ACCEPT_STOP = 1, ACCEPT_PRESHUTDOWN = 0x100, ACCEPT_POWEREVENT = 0x40, ACCEPT_SESSIONCHANGE = 0x80;
     const int CONTROL_STOP = 1, CONTROL_INTERROGATE = 4, CONTROL_SHUTDOWN = 5, CONTROL_POWEREVENT = 13, CONTROL_SESSIONCHANGE = 14, CONTROL_PRESHUTDOWN = 15;
     const int PBT_APMSUSPEND = 4, PBT_APMRESUMEAUTOMATIC = 0x12, PBT_POWERSETTINGCHANGE = 0x8013;
+    const int ERROR_PROCESS_ABORTED = 1067;
     static readonly Guid GUID_CONSOLE_DISPLAY_STATE = new("6fe69556-704a-47a0-8f24-c28d936fda47");
 
     [StructLayout(LayoutKind.Sequential)]
@@ -75,6 +76,8 @@ static unsafe class ServicoWindows
             nucleo = new Motor();
             nucleo.AoSair = () => Informar(SERVICE_STOP_PENDING, 20000);
             nucleo.SairProcesso = () => parado.Set();
+            // Saída com erro faz o próprio Windows abrir o serviço de novo.
+            nucleo.ReiniciarProcesso = () => { Informar(SERVICE_STOP_PENDING, 20000); status.SaidaWin32 = ERROR_PROCESS_ABORTED; parado.Set(); };
             nucleo.AoDemorar = ms => Informar(SERVICE_START_PENDING, ms);
             nucleo.Iniciar();
             Informar(SERVICE_RUNNING, 0);

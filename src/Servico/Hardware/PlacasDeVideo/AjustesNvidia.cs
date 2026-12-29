@@ -90,6 +90,15 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
         }
     }
 
+    public bool Responde()
+    {
+        lock (trava)
+        {
+            uint v = 0;
+            return Pronto && (ComLimite ? lerLimite(d, &v) : lerTemperatura(d, TemperaturaGpu, &v)) == Sucesso;
+        }
+    }
+
     double Porcentagem(uint mw) => Math.Round((mw / (double)limitePadrao - 1) * 100, 1);
 
     public void Faixas(Faixas f)

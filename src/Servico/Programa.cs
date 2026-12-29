@@ -22,7 +22,7 @@ static class Programa
                 Registro.Console_ = true;
                 var m = new Motor();
                 var fim = new ManualResetEventSlim();
-                m.SairProcesso = fim.Set;
+                m.SairProcesso = m.ReiniciarProcesso = fim.Set;
                 Console.CancelKeyPress += (_, e) => { e.Cancel = true; fim.Set(); };
                 manter = t => { m.Parar(t == 5 || t == 6); fim.Set(); return true; };
                 SetConsoleCtrlHandler(manter, true);

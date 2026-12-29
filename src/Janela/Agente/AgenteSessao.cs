@@ -6,7 +6,7 @@ namespace SetupHub.Janela.Agente;
 sealed class AgenteSessao : IDisposable
 {
     readonly Ligacao lig;
-    readonly IPlacaDeVideo video = PlacaDeVideoPorFabricante.Para(PecasPc.Identificar().PlacaDeVideo);
+    IPlacaDeVideo video = PlacaDeVideoPorFabricante.Para(PecasPc.Identificar().PlacaDeVideo);
     readonly IFonteAtualizacoes? atualizacoes = FonteAtualizacoesPorFabricante.Para(PecasPc.Identificar().PlacaMae);
     public string? PaginaAtualizacoes => atualizacoes?.Pagina;
     readonly Som som = new();
@@ -20,6 +20,8 @@ sealed class AgenteSessao : IDisposable
     bool videoPronto;
     readonly SemaphoreSlim travaVideo = new(1, 1);
     CancellationTokenSource? assistenteGpu;
+    IDisposable? vigiaDeVideo;
+    Timer? relogioDeVideo;
 
     public AgenteSessao(Ligacao lig, IntPtr janela)
     {
@@ -31,6 +33,8 @@ sealed class AgenteSessao : IDisposable
     {
         lig.Agente = Tratar;
         _ = Task.Run(() => { monitoresAbertos = TelasWindows.Ligacoes(); videoPronto = video.Abrir(); });
+        relogioDeVideo = new Timer(_ => _ = TrocarVideo(), null, Timeout.Infinite, Timeout.Infinite);
+        vigiaDeVideo = AdaptadoresVideo.Vigiar(() => { try { relogioDeVideo.Change(5000, Timeout.Infinite); } catch (ObjectDisposedException) { } });
         relogio = new Timer(_ => Ciclo(), null, 1000, 1000);
         relogioSom = new Timer(_ => CicloSom(), null, 1000, 50);
         lig.AoConfig += c => App.Interface(() => DefinirAtalhos(c));
@@ -106,6 +110,26 @@ sealed class AgenteSessao : IDisposable
         catch (Exception e) { RegistroJanela.Erro("Reabrir a placa de vídeo depois de mudança no monitor", e); }
         finally { travaVideo.Release(); }
         await lig.RelerFaixas();
+    }
+
+    async Task TrocarVideo()
+    {
+        try
+        {
+            var placa = PecasPc.Identificar().PlacaDeVideo;
+            if (placa.Modelo.Length == 0) return;
+            await travaVideo.WaitAsync();
+            try
+            {
+                videoPronto = false;
+                video.Dispose();
+                video = PlacaDeVideoPorFabricante.Para(placa);
+                videoPronto = await Task.Run(video.Abrir);
+            }
+            finally { travaVideo.Release(); }
+            await lig.Pedir("agente.registrar");
+        }
+        catch (Exception e) { RegistroJanela.Erro("Reabrir a placa de vídeo depois de troca de placa ou de driver", e); }
     }
 
     // O efeito Música precisa do volume 20 vezes por segundo; só mede quando alguma saída usa o efeito.
@@ -419,6 +443,7 @@ sealed class AgenteSessao : IDisposable
 
     public void Dispose()
     {
+        vigiaDeVideo?.Dispose(); relogioDeVideo?.Dispose();
         relogio?.Dispose(); relogioSom?.Dispose();
         try { Rtss.Texto(""); } catch { }
         atalhos?.Dispose();

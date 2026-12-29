@@ -96,10 +96,12 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
     {
         try
         {
-            using var classe = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            using var classe = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(AdaptadoresVideo.ChaveClasse);
             if (classe is null) return "";
+            var presentes = AdaptadoresVideo.Presentes();
             foreach (var sub in classe.GetSubKeyNames())
             {
+                if (presentes?.Contains(sub) == false) continue;
                 using var k = classe.OpenSubKey(sub);
                 if (k?.GetValue("DriverDesc")?.ToString() != NomeGpu) continue;
                 var pacote = k.GetValue("RadeonSoftwareVersion")?.ToString();

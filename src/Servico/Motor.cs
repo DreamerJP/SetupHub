@@ -53,7 +53,10 @@ sealed partial class Motor
         bool queda = !maquina.DesligouLimpo;
         maquina.DesligouLimpo = false;
         faixas = Carregar<Faixas>(Caminhos.Faixas) ?? new Faixas();
-        faixas.Pecas = PecasPc.Identificar();
+        VigiarPlacaDeVideo();
+        var pecas = PecasPc.Identificar();
+        if (faixas.Pecas.PlacaDeVideo.Modelo != pecas.PlacaDeVideo.Modelo) faixas.EsquecerPlacaDeVideo();
+        faixas.Pecas = pecas;
         Registro.Info($"Peças: {faixas.Pecas}.");
         foreach (var (peca, erro) in faixas.Pecas.Falhas) Registro.Erro($"Identificação: {peca}", erro);
         faixas.Gpu = new InfoGpu { Nome = faixas.Pecas.PlacaDeVideo.Modelo, Driver = faixas.Pecas.DriverDeVideo, VramMb = faixas.Pecas.MemoriaDeVideoMb };
@@ -107,6 +110,7 @@ sealed partial class Motor
         laco.Start();
 
         _ = Task.Run(Preparar);
+        TentarPlacaDeVideoDeNovo();
         Vigiar();
         Registro.Info($"{Produto.Nome} pronto em {Environment.TickCount64 - inicio} ms.");
     }
@@ -183,13 +187,22 @@ sealed partial class Motor
     void ConferirHardware()
     {
         List<string> avisos;
+        bool trocouPlaca;
         lock (trava)
         {
             var n = Json.Copia(config);
             avisos = Padroes.DescartarDeOutroHardware(n, Padrao(), sensores.NomeCpu, PlacaDeVideoAjustavel());
+            if (avisos.Count > 0) Padroes.AjustarAoHardware(n, faixas);
             if (Json.Texto(n) == Json.Texto(config)) return;
+            trocouPlaca = config.Hardware.PlacaDeVideo.Length > 0 && config.Hardware.PlacaDeVideo != n.Hardware.PlacaDeVideo;
             config = n;
             GravarConfig(n);
+        }
+        // O ajuste confirmado volta depois de uma queda: o da placa anterior não pode voltar nesta.
+        if (trocouPlaca)
+        {
+            lock (travaMaquina) { maquina.GpuConfirmada = null; maquina.GpuPendente = null; }
+            SalvarMaquina();
         }
         foreach (var a in avisos) Avisar(a);
     }
@@ -601,6 +614,7 @@ sealed partial class Motor
         try { luz.Encerrar(); } catch (Exception e) { Registro.Erro("Encerrar luz", e); }
         try { historico?.Dispose(); } catch { }
         try { vigia?.Dispose(); } catch { }
+        try { vigiaDeVideo?.Dispose(); relogioDeVideo?.Dispose(); } catch { }
         try { servidor?.Parar(); } catch { }
         try { sensores?.Dispose(); } catch { }
         maquina.DesligouLimpo = true;

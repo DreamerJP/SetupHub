@@ -159,6 +159,15 @@ public sealed class Faixas
     // Programa de luz do fabricante da placa, que desfaz a luz do SetupHub; nulo quando o SetupHub não controla a luz.
     public string? ProgramaDeLuz { get; set; }
 
+    // As faixas ficam em disco e continuariam valendo para a placa seguinte.
+    public void EsquecerPlacaDeVideo()
+    {
+        foreach (var k in Campos.Keys.Where(k => k.StartsWith("placaDeVideo.") || k.StartsWith("graficos.") || k.StartsWith("telas.") || k.StartsWith("ventoinhas.gpu.")).ToList()) Campos.Remove(k);
+        AreasLidas.RemoveAll(a => a is "placaDeVideo" or "graficos" or "telas");
+        Telas.Clear();
+        AjustesDeVideo = false;
+    }
+
     public string NomeSincronia() => Pecas.PlacaDeVideo.Fabricante == Fabricante.Nvidia ? "G-SYNC compatível" : "FreeSync";
 }
 

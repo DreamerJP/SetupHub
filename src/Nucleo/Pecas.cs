@@ -50,6 +50,9 @@ public sealed class PecasPc
         return p;
     }
 
+    public bool MesmaPlacaDeVideo(PecasPc outra) =>
+        PlacaDeVideo.Modelo == outra.PlacaDeVideo.Modelo && DriverDeVideo == outra.DriverDeVideo && MemoriaDeVideoMb == outra.MemoriaDeVideoMb;
+
     public override string ToString() =>
         $"processador {Processador.Fabricante} \"{Processador.Modelo}\"; placa-mãe {PlacaMae.Fabricante} \"{PlacaMae.Modelo}\"; BIOS {Bios.Fabricante} \"{Bios.Modelo}\"; "
         + $"placa de vídeo {PlacaDeVideo.Fabricante} \"{PlacaDeVideo.Modelo}\", driver {DriverDeVideo}, {MemoriaDeVideoMb} MB";
@@ -59,11 +62,12 @@ public sealed class PecasPc
     // Com mais de uma (a do processador e a dedicada), vale a de mais memória.
     static void PlacaDeVideoPrincipal(PecasPc p)
     {
-        using var classe = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+        using var classe = Registry.LocalMachine.OpenSubKey(AdaptadoresVideo.ChaveClasse);
+        var presentes = AdaptadoresVideo.Presentes();
         long maior = -1;
         foreach (var nome in classe?.GetSubKeyNames() ?? Array.Empty<string>())
         {
-            if (!int.TryParse(nome, out _)) continue;
+            if (!int.TryParse(nome, out _) || presentes?.Contains(nome) == false) continue;
             using var k = classe!.OpenSubKey(nome);
             var peca = Nova(k?.GetValue("ProviderName") as string, k?.GetValue("DriverDesc") as string);
             if (peca.Fabricante == Fabricante.Desconhecido) continue;
