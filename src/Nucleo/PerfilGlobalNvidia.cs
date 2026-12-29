@@ -1,9 +1,9 @@
 using System.Runtime.InteropServices;
 
-namespace SetupHub.Janela.Agente.PlacasDeVideo;
+namespace SetupHub.Nucleo;
 
 // Uma sessão por operação: ela guarda uma cópia da base do driver e não vê o que outro programa gravou depois.
-sealed unsafe class PerfilGlobalNvidia
+public sealed unsafe class PerfilGlobalNvidia
 {
     const int Ok = 0, SemValor = -160;
     // NVDRS_SETTING e NVDRS_SETTING_VALUES, com alinhamento de 4: textos de 4096 bytes e uniões de 4100.

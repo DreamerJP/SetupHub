@@ -29,6 +29,7 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
     bool aberto;
     PerfilGlobalNvidia? perfil3D;
     AjustesDrs? graficos;
+    PerfisDeJogoNvidia? jogosNoDriver;
 
     public string? Motivo => null;
 
@@ -45,6 +46,7 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
                 if (iniciar == null || iniciar() != Ok) return true;
                 perfil3D = new PerfilGlobalNvidia(consulta);
                 graficos = new AjustesDrs(perfil3D.Ler, perfil3D.Gravar);
+                jogosNoDriver = new PerfisDeJogoNvidia(consulta);
                 enumerar = (delegate* unmanaged[Cdecl]<uint, IntPtr*, int>)consulta(0x9abdd40d);
                 nomeDaTela = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int>)consulta(0x22a78b05);
                 idDaTela = (delegate* unmanaged[Cdecl]<byte*, uint*, int>)consulta(0xae457190);
@@ -107,6 +109,17 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
         }
     }
 
+    public List<string> AplicarJogos(List<JogoNoDriver> jogos, int? limiteGeral, bool rivaTuner)
+    {
+        lock (trava)
+        {
+            if (jogosNoDriver is not { Disponivel: true } || perfil3D is null) return new();
+            var globais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, Placa());
+            return JogosNoDriver.Sincronizar(jogosNoDriver, Caminhos.OriginaisDosJogos,
+                jogos.Select(j => (j.Nome, j.Executavel, DriverNvidia.Valores(j, rivaTuner, limiteGeral, globais, id => perfil3D.Aceitos(id) is not null))));
+        }
+    }
+
     static string Placa() => PecasPc.Identificar().PlacaDeVideo.Modelo;
 
     static void Guardar(OriginaisDeVideo originais)
@@ -139,7 +152,7 @@ sealed unsafe class PlacaDeVideoNvidia : IPlacaDeVideo
             f.Campos["graficos.frtc"] = new Faixa { Max = 1, Atual = fps > 0 ? 1 : 0 };
             f.Campos["graficos.frtcFps"] = new Faixa { Min = AjustesDrs.MenorLimite, Max = limite.Valores.Max(), Passo = 1, Atual = fps, Unidade = "fps" };
         }
-        f.Campos["graficos.porJogo"] = new Faixa { Disponivel = false, Motivo = "o driver NVIDIA lê estes ajustes ao abrir o jogo: eles valem para todos os jogos" };
+        f.Campos["graficos.jogosNoDriver"] = new Faixa { Disponivel = jogosNoDriver is { Disponivel: true }, Motivo = jogosNoDriver is { Disponivel: true } ? null : semAjuste };
         if (!f.AreasLidas.Contains("graficos")) f.AreasLidas.Add("graficos");
     }
 

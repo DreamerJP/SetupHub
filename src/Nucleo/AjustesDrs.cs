@@ -9,7 +9,7 @@ public sealed class AjustesDrs(Func<uint, uint?> ler, Func<uint, uint, int> grav
         FiltroModo = 0x10D2BB16, FiltroNivel = 0x101E61A9, LimiteDeQuadros = 0x10835002;
     public const int MenorLimite = 20;
     const uint FiltroSemNivel = 1;
-    const int LimiteSemValor = 60;
+    const int LimiteSemValor = 60, FiltroMaximo = 16;
     const int NaoAceita = 12, ValorInvalido = 4;
 
     public static readonly Dictionary<string, (uint Id, (string Texto, uint Valor)[] Valores)> Opcoes = new()
@@ -51,6 +51,30 @@ public sealed class AjustesDrs(Func<uint, uint?> ler, Func<uint, uint, int> grav
         originais.Aplicar(falhas, "graficos.limite", AjustesGraficos.Recurso("frtc").Nome, limite,
             () => ler(LimiteDeQuadros) is uint q ? Num(q) : null, v => gravar(LimiteDeQuadros, uint.Parse(v, CultureInfo.InvariantCulture)));
         return falhas;
+    }
+
+    static uint? Numero(string campo, string valor) => valor.StartsWith('#') ? uint.Parse(valor.AsSpan(1), CultureInfo.InvariantCulture)
+        : Opcoes[campo].Valores.Where(x => x.Texto == valor).Select(x => (uint?)x.Valor).FirstOrDefault();
+
+    public static Dictionary<uint, uint> Numeros(Ajustes3D a)
+    {
+        var r = new Dictionary<uint, uint>();
+        foreach (var (campo, valor) in AjustesGraficos.Valores(a))
+            if (Opcoes.TryGetValue(campo, out var o) && Numero(campo, valor) is uint v) r[o.Id] = v;
+        if (a.Anisotropica == true) r[FiltroNivel] = (uint)(a.AnisotropicaNivel ?? FiltroMaximo);
+        if (a.Frtc is bool limite) r[LimiteDeQuadros] = limite ? (uint)(a.FrtcFps ?? LimiteSemValor) : 0;
+        return r;
+    }
+
+    // Os valores que o perfil global tinha antes do SetupHub, dos ajustes que ele mudou.
+    public static Dictionary<uint, uint> Originais(OriginaisDeVideo originais)
+    {
+        var r = new Dictionary<uint, uint>();
+        foreach (var (campo, o) in Opcoes)
+            if (originais.Valores.TryGetValue("graficos." + campo, out var valor) && Numero(campo, valor) is uint v) r[o.Id] = v;
+        if (originais.Valores.TryGetValue("graficos.anisotropicaNivel", out var nivel)) r[FiltroNivel] = uint.Parse(nivel, CultureInfo.InvariantCulture);
+        if (originais.Valores.TryGetValue("graficos.limite", out var fps)) r[LimiteDeQuadros] = uint.Parse(fps, CultureInfo.InvariantCulture);
+        return r;
     }
 
     static string Num(uint v) => v.ToString(CultureInfo.InvariantCulture);

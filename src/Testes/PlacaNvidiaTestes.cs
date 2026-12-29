@@ -27,7 +27,6 @@ public sealed class PlacaNvidiaTestes
         f.Campos["graficos.anisotropicaNivel"] = new Faixa { Min = 2, Max = 16, Passo = 1 };
         f.Campos["graficos.frtc"] = new Faixa { Max = 1 };
         f.Campos["graficos.frtcFps"] = new Faixa { Min = 20, Max = 1023, Passo = 1 };
-        f.Campos["graficos.porJogo"] = new Faixa { Disponivel = false, Motivo = "o driver lê ao abrir o jogo" };
         f.Campos["placaDeVideo.modo"] = new Faixa { Disponivel = false, Motivo = "sem suporte" };
         f.Campos["placaDeVideo.limiteEnergia"] = new Faixa { Min = -40, Max = 0, Passo = 1, Unidade = "%" };
         return f;
@@ -124,14 +123,13 @@ public sealed class PlacaNvidiaTestes
     }
 
     [Fact]
-    public void Escolha_que_a_placa_nao_tem_e_ajuste_por_jogo_sao_recusados()
+    public void Escolha_que_a_placa_nao_tem_e_recusada_e_ajuste_por_jogo_e_aceito()
     {
         var f = ComNvidia();
         List<string> Com(Action<Config> mudar) { var c = Nova(f); mudar(c); return Validacao.Conferir(c, f, new EstadoMaquina(), Nova(f)); }
         Assert.Contains("ligado-salvo-app", Assert.Single(Com(c => c.Jogos.Global.Vsync = "ligado-salvo-app")));
         Assert.Empty(Com(c => c.Jogos.Global.Vsync = "sempre-ligado"));
         Assert.Single(Com(c => c.Jogos.Global.FrtcFps = 10));
-        Assert.Contains("ao abrir o jogo", Assert.Single(Com(c => c.Jogos.Lista.Add(new PerfilJogo { Nome = "Jogo", Executavel = "jogo.exe", Graficos = new Ajustes3D { AntiLag = true } }))));
-        Assert.Empty(Com(c => c.Jogos.Lista.Add(new PerfilJogo { Nome = "Jogo", Executavel = "jogo.exe", Graficos = new Ajustes3D() })));
+        Assert.Empty(Com(c => c.Jogos.Lista.Add(new PerfilJogo { Nome = "Jogo", Executavel = "jogo.exe", Graficos = new Ajustes3D { AntiLag = true } })));
     }
 }

@@ -24,6 +24,7 @@ public static class Caminhos
     public static string EstadoMaquina => Path.Combine(Dados, "estado.json");
     public static string Faixas => Path.Combine(Dados, "faixas.json");
     public static string OriginaisDeVideoDoServico => Path.Combine(Dados, "originais-de-video-do-servico.json");
+    public static string OriginaisDosJogos => Path.Combine(Dados, "originais-dos-jogos.json");
     public static string OriginaisDeVideo => Path.Combine(Dados, "originais-de-video.json");
     public static string Historico => Path.Combine(Dados, "historico.bin");
     public static string Registro => Path.Combine(Dados, "registro.txt");

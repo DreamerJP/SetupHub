@@ -120,10 +120,14 @@ sealed partial class Motor
     }
 
     // Campo vazio no envio devolve o valor do driver.
-    Ajustes3D GraficosEfetivos(Config c) => AjustesGraficos.Efetivos(c.Jogos.Global,
-        faixas.Campos.GetValueOrDefault("graficos.porJogo") is { Disponivel: false } ? null : JogoNaConfig(c)?.Graficos);
+    Ajustes3D GraficosEfetivos(Config c) => JogosPeloDriver ? graficosAntesDoJogo ?? c.Jogos.Global : AjustesGraficos.Efetivos(c.Jogos.Global, JogoNaConfig(c)?.Graficos);
 
-    int LimiteEfetivo(Config c) => JogoNaConfig(c)?.LimiteQuadros ?? c.Jogos.LimiteQuadros ?? 0;
+    // O RivaTuner limita o jogo aberto; o limite do driver já está no perfil do jogo.
+    int LimiteEfetivo(Config c) => (JogosPeloDriver && !faixas.RivaTuner ? null : JogoNaConfig(c)?.LimiteQuadros) ?? c.Jogos.LimiteQuadros ?? 0;
+
+    // O driver lê os ajustes ao abrir o programa: ficam gravados antes, no perfil de cada jogo, e o global não muda com o jogo aberto.
+    bool JogosPeloDriver => faixas.Campos.GetValueOrDefault("graficos.jogosNoDriver") is { Disponivel: true };
+    Ajustes3D? graficosAntesDoJogo;
 
     async Task TrocarJogo(PerfilJogo? antes, PerfilJogo? agora)
     {
@@ -134,6 +138,7 @@ sealed partial class Motor
                 Registro.Info($"Jogo fechado: {antes.Nome}.");
                 var volta = perfilAntesDoJogo;
                 perfilAntesDoJogo = null;
+                graficosAntesDoJogo = null;
                 if (volta is not null && antes.Perfil is not null) await AplicarPerfil(volta, "jogo fechado");
                 Config c; lock (trava) c = config;
                 if (antes.Processador is not null) await GravarProcessador(c.Processador);
@@ -148,6 +153,7 @@ sealed partial class Motor
                 if (agora.Perfil is not null && agora.Perfil != c.PerfilAtivo)
                 {
                     perfilAntesDoJogo = c.PerfilAtivo;
+                    graficosAntesDoJogo = Json.Copia(c.Jogos.Global);
                     await AplicarPerfil(agora.Perfil, $"jogo {agora.Nome} aberto");
                     lock (trava) c = config;
                 }

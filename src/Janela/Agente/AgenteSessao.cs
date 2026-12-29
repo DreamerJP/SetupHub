@@ -315,9 +315,9 @@ sealed class AgenteSessao : IDisposable
             if (p.LimiteQuadros is int lim)
             {
                 limite = Math.Max(0, lim);
-                if (lim == 0 && !video.DesligaLimiteNaoPedido)
+                if (!video.DesligaLimiteNaoPedido && (lim == 0 || Rtss.Instalado && !(lig.Config?.Jogos.LimiteQuadros > 0)))
                 {
-                    if (Rtss.Instalado) f.AddRange(Rtss.Perfil(new() { ["FramerateLimit"] = 0 }));
+                    if (Rtss.Instalado) f.AddRange(Rtss.Perfil(new() { ["FramerateLimit"] = lim }));
                     graficos ??= GraficosGuardados();
                 }
                 else if (Rtss.Instalado)
@@ -334,6 +334,7 @@ sealed class AgenteSessao : IDisposable
                 }
             }
             if (graficos is not null) f.AddRange(video.Aplicar3D(graficos));
+            if (p.Jogos is not null) f.AddRange(video.AplicarJogos(p.Jogos, p.LimiteGeral, Rtss.Instalado));
             if (p.Telas is not null)
             {
                 f.AddRange(video.AplicarTelas(p.Telas));

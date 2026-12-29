@@ -827,6 +827,8 @@ static class Instalador
             }
             Log($"Removendo o {Produto.Nome}.");
             PararTudo();
+            try { foreach (var f in DriverNvidia.DevolverTudo()) Log("Aviso: driver NVIDIA: " + f); }
+            catch (Exception e) { Log("Aviso: driver NVIDIA: " + e.Message); }
             var dono = ServicoWindows.Usuario;
             Rodar("sc.exe", $"delete {ServicoWindows.Nome}");
             DevolverServicosLuz(Ler<EstadoMaquina>(Caminhos.EstadoMaquina));

@@ -60,6 +60,7 @@ sealed partial class Motor
             if (!videoNoServico && MudouPlaca(c => c.PlacaDeVideo)) { p.PlacaDeVideo = novo.PlacaDeVideo; algo = true; MarcarPendenteGpu(novo.PlacaDeVideo); }
             if (MudouPlaca(c => c.Ventoinhas.Gpu) || jogo) { p.Ventoinha = VentoinhasEfetivas(novo).Gpu; algo = true; }
             if (MudouPlaca(c => c.Jogos.Global) || Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.Graficos = GraficosEfetivos(novo); algo = true; }
+            if (JogosPeloDriver && (Mudou(JogoNoDriver.De) || Mudou(c => c.Jogos.LimiteQuadros) || MudouPlaca(c => c.Jogos.Global))) { p.Jogos = JogoNoDriver.De(novo); p.LimiteGeral = novo.Jogos.LimiteQuadros; algo = true; }
             if (Mudou(c => c.Telas)) { p.Telas = novo.Telas; algo = true; }
             if (Mudou(c => c.Jogos.Sobreposicao)) { p.Sobreposicao = novo.Jogos.Sobreposicao; algo = true; }
             if (Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.LimiteQuadros = LimiteEfetivo(novo); algo = true; }

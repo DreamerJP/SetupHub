@@ -89,6 +89,8 @@ public sealed class ErroRegistrado
 [JsonSerializable(typeof(ConfigWindows))]
 [JsonSerializable(typeof(List<ProcessoInfo>))]
 [JsonSerializable(typeof(List<ErroRegistrado>))]
+[JsonSerializable(typeof(List<PerfilDeJogoGravado>))]
+[JsonSerializable(typeof(List<JogoNoDriver>))]
 [JsonSerializable(typeof(OriginaisDeVideo))]
 [JsonSerializable(typeof(PedidoResolucao))]
 public partial class SetupHubJson : JsonSerializerContext
@@ -148,6 +150,8 @@ public sealed class PedidoAgente
     public ConfigTelas? Telas { get; set; }
     public Sobreposicao? Sobreposicao { get; set; }
     public int? LimiteQuadros { get; set; }
+    public List<JogoNoDriver>? Jogos { get; set; }
+    public int? LimiteGeral { get; set; }
     public ConfigWindows? Windows { get; set; }
 }
 

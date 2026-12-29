@@ -15,6 +15,8 @@ interface IPlacaDeVideo : IDisposable
     List<string> AplicarGpu(ConfigPlacaDeVideo alvo);
     List<string> AplicarVentoinha(VentoinhaGpu v);
     List<string> Aplicar3D(Ajustes3D alvo);
+    // Só na placa cujo driver lê os ajustes ao abrir o programa.
+    List<string> AplicarJogos(List<JogoNoDriver> jogos, int? limiteGeral, bool rivaTuner) => new();
     List<string> AplicarTelas(ConfigTelas c);
     bool VoltarFabrica();
     bool LimparCache();
