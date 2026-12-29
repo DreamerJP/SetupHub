@@ -231,6 +231,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             Por(f, "placaDeVideo.tensao", gfx != IntPtr.Zero ? Rng(gfx, 9) : null, Int(gfx, 10), gfxVersao == 21 ? Int(gfx, 14) : null, "mV", semGpu);
             Por(f, "placaDeVideo.limiteEnergia", power != IntPtr.Zero ? Rng(power, 3) : null, Int(power, 4), powerVersao == 1 ? Int(power, 10) : 0, "%", semGpu);
             Por(f, "placaDeVideo.clockMemoria", vram != IntPtr.Zero ? Rng(vram, 7) : null, Int(vram, 8), vramVersao == 21 ? Int(vram, 10) : null, "MHz", semGpu);
+            f.Campos["placaDeVideo.temperaturaAlvo"] = new Nucleo.Faixa { Disponivel = false, Motivo = "este ajuste ainda não tem suporte em placa AMD" };
             bool tempos = vram != IntPtr.Zero && Bool(vram, 3);
             Opcao(f, "placaDeVideo.memoriaRapida", tempos, tempos && TempoMemoria() is bool tr ? (tr ? 1 : 0) : null, "o driver não aceita mudar os tempos da memória");
             if (fan != IntPtr.Zero)

@@ -172,14 +172,15 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
         {
             f.Campos["placaDeVideo.ajustes"] = new Faixa();
             uint limite = 0, politica = 0;
+            var originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideoDoServico, Placa);
             if (f.Gpu is { } info)
                 info.DeFabrica = (!ComLimite || lerLimite(d, &limite) == Sucesso && limite == limitePadrao)
-                    && (!ComVentoinha || politicaVentoinha == null || politicaVentoinha(d, 0, &politica) == Sucesso && politica != PoliticaManual);
+                    && (!ComVentoinha || politicaVentoinha == null || politicaVentoinha(d, 0, &politica) == Sucesso && politica != PoliticaManual)
+                    && originais.Valores.Count == 0 && LerDesvio(RelogioNucleo) is null or { Mhz: 0 } && LerDesvio(RelogioMemoria) is null or { Mhz: 0 };
             void Campo(string nome, (int Min, int Max)? faixa, int? atual, int? padrao, string unidade)
             {
                 if (faixa is { } x) f.Campos["placaDeVideo." + nome] = new Faixa { Min = x.Min, Max = x.Max, Passo = 1, Padrao = padrao, Atual = atual, Unidade = unidade };
             }
-            var originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideoDoServico, Placa);
             Campo("clockMax", faixaNucleo, LerDesvio(RelogioNucleo)?.Mhz, 0, "MHz");
             Campo("clockMemoria", faixaMemoria, LerDesvio(RelogioMemoria)?.Mhz, 0, "MHz");
             Campo("temperaturaAlvo", faixaAlvo, Alvo(), originais.Valores.TryGetValue("temperaturaAlvo", out var o) ? int.Parse(o, CultureInfo.InvariantCulture) : Alvo(), "°C");

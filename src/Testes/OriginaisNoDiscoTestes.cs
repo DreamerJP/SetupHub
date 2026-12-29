@@ -43,7 +43,7 @@ public sealed class OriginaisNoDiscoTestes : IDisposable
         naPlaca = "83";
         File.WriteAllText(arquivo, "{ cortado");
         Assert.Single(Aplicar("80"));
-        Assert.Empty(Aplicar(null));
+        Assert.Single(Aplicar(null));
         File.Delete(arquivo);
         Directory.CreateDirectory(arquivo);
         try { Assert.Single(Aplicar("80")); } finally { Directory.Delete(arquivo); }

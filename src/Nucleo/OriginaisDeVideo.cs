@@ -43,7 +43,7 @@ public sealed class OriginaisDeVideo
         try { originais = File.Exists(arquivo) ? Json.DeTexto<OriginaisDeVideo>(File.ReadAllText(arquivo)) ?? new() : new(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            var parados = ajustes.Where(a => a.Desejado is not null).Select(a => a.Nome).ToList();
+            var parados = ajustes.Select(a => a.Nome).ToList();
             if (parados.Count > 0) falhas.Add($"{string.Join(", ", parados)}: os valores originais guardados não puderam ser lidos ({e.Message}), e nada foi gravado");
             return falhas;
         }
