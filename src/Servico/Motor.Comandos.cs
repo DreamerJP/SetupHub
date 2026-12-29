@@ -111,7 +111,10 @@ sealed partial class Motor
             {
                 var caminho = S(a, "caminho") ?? throw new ErroSetupHub("Falta o caminho do campo.");
                 var valor = S(a, "valor") ?? "";
-                var novo = Caminho.Definir(Copia(), caminho, valor);
+                var atual = Copia();
+                foreach (var t in faixas.Telas.Where(t => caminho.StartsWith($"telas.lista[{t.Id}]", StringComparison.OrdinalIgnoreCase) && atual.Telas.Lista.All(x => x.Id != t.Id)))
+                    atual.Telas.Lista.Add(new AjusteTela { Id = t.Id, Nome = t.Nome });
+                var novo = Caminho.Definir(atual, caminho, valor);
                 var rd = await Trocar(novo, "comando definir " + caminho);
                 const string graficos = "jogos.global.";
                 if (caminho.StartsWith(graficos, StringComparison.OrdinalIgnoreCase) && AjustesGraficos.ValeQuando(novo.Jogos.Global, caminho[graficos.Length..], faixas) is string quando)
