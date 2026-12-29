@@ -202,7 +202,7 @@ sealed class Sistema : Tela
     Border MontarOpcoes()
     {
         lidas = K.T("", 12.5, P.Apagado); lidas.VerticalAlignment = VerticalAlignment.Center;
-        lerBios = Botao.Contorno("Ler de novo", () => _ = LerBios(), 30);
+        lerBios = Botao.Contorno("Ler novamente", () => _ = LerBios(), 30);
         lerBios.Width = 110;
         var cab = K.Grade("* auto auto", 10, K.Titulo("Todas as opções da BIOS"), lidas, lerBios);
         busca = new TextBox
@@ -236,7 +236,7 @@ sealed class Sistema : Tela
             if (!r.Ok) App.Janela?.Aviso(r.Erro ?? "A leitura da BIOS falhou.", true);
             else { info = Json.Ler<InfoSistema>(r.Dados) ?? info; App.Janela?.Aviso($"BIOS lida: {info?.OpcoesBios.Count ?? 0} opções."); Pintar(); }
         }
-        finally { lerBios.IsEnabled = true; lerBios.TextoBotao = "Ler de novo"; }
+        finally { lerBios.IsEnabled = true; lerBios.TextoBotao = "Ler novamente"; }
     }
 
     const int Maximo = 300;

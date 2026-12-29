@@ -29,7 +29,7 @@ static class AcoesVentoinhas
         Fazer("ventoinha", Ligacao.Args(("ids", ids.ToList()), ("modo", "bios")), "Curva da BIOS em uso.");
 
     public static Task Calibrar(IEnumerable<string> ids) =>
-        Fazer("ventoinhas.calibrar", Ligacao.Args(("ids", ids.ToList())), "Calibração começou. As ventoinhas vão subir e descer por alguns minutos.");
+        Fazer("ventoinhas.calibrar", Ligacao.Args(("ids", ids.ToList())), "Calibração iniciada. A rotação das ventoinhas varia por alguns minutos.");
 
     public static async Task Curva(IEnumerable<string> ids, Action<SaidaVentoinha> mudar)
     {

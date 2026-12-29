@@ -65,7 +65,7 @@ public static class JogosNoDriver
         {
             try { File.Delete(arquivo); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new() { $"ajustes por jogo: os valores originais estão ilegíveis ({e.Message}), e nada foi gravado" }; }
             gravados = new();
-            falhas.Add("ajustes por jogo: os valores originais guardados se perderam, e os atuais do driver passam a valer como originais");
+            falhas.Add("ajustes por jogo: valores originais guardados indisponíveis; os valores atuais do driver passam a ser os originais");
         }
         void Guardar()
         {

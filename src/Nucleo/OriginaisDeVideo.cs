@@ -50,7 +50,7 @@ public sealed class OriginaisDeVideo
                 originais = new OriginaisDeVideo { Placa = placa };
                 foreach (var a in ajustes)
                     if (a.Neutro is not null) originais.Guardar(a.Chave, a.Neutro);
-                    else falhas.Add($"{a.Nome}: o valor original guardado se perdeu, e o que está na placa agora passa a valer como original");
+                    else falhas.Add($"{a.Nome}: valor original guardado indisponível; o valor atual da placa passa a ser o original");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

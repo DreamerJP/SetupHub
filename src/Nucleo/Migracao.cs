@@ -71,7 +71,7 @@ public static class Migracao
             else if (r.Tipo == "ocioso") p.MinutosSemUso = r.Minutos;
             else p.Horario = $"{r.Inicio}-{r.Fim}";
             c.Perfis.Add(p);
-            feito.Add($"A troca de energia virou o perfil \"{p.Nome}\".");
+            feito.Add($"Troca de energia convertida no perfil \"{p.Nome}\".");
         }
         c.Energia.Regras = null;
         foreach (var p in c.Perfis) if (p.Energia is { } e) e.Regras = null;

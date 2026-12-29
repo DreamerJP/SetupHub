@@ -128,7 +128,7 @@ public sealed class JogosNoDriverTestes : IDisposable
         try { Assert.NotEmpty(Sincronizar(J("conhecido", (Fila, 1)))); } finally { Directory.Delete(arquivo); }
         Assert.Equal(0, d.Gravacoes);
         File.WriteAllText(arquivo, "[ cortado");
-        Assert.Contains("se perderam", Assert.Single(Sincronizar(J("conhecido", (Fila, 1)))));
+        Assert.Contains("indisponíveis", Assert.Single(Sincronizar(J("conhecido", (Fila, 1)))));
         Assert.Empty(Sincronizar(J("conhecido", (Fila, 1))));
     }
 

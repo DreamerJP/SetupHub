@@ -35,14 +35,14 @@ public static class ListaDeJogos
     {
         static string Simples(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();
         var b = Simples(busca);
-        if (b.Length == 0) throw new ErroSetupHub("Faltou o nome do jogo. Veja: setuphub ajuda");
+        if (b.Length == 0) throw new ErroSetupHub("Nome do jogo ausente. Veja: setuphub ajuda");
         var r = jogos.Where(j => Simples(nome(j)) == b).ToList();
         if (r.Count == 0) r = jogos.Where(j => Simples(nome(j)).Contains(b)).ToList();
         return r.Count switch
         {
             1 => r[0],
             0 => throw new ErroSetupHub($"\"{busca}\" não está {onde}."),
-            _ => throw new ErroSetupHub($"\"{busca}\" serve para mais de um jogo: {string.Join(", ", r.Select(nome))}."),
+            _ => throw new ErroSetupHub($"\"{busca}\" corresponde a mais de um jogo: {string.Join(", ", r.Select(nome))}."),
         };
     }
 }

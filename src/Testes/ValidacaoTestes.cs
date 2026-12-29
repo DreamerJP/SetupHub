@@ -192,9 +192,9 @@ public sealed class ValidacaoTestes
     public void Sincronia_indisponivel_manda_conferir_o_menu_do_monitor()
     {
         var f = ComVideo();
-        f.Campos["telas.1.freesync"] = new Faixa { Disponivel = false, Motivo = "está desligado no monitor: ligue no menu dele" };
+        f.Campos["telas.1.freesync"] = new Faixa { Disponivel = false, Motivo = "desligado no monitor: ativação no menu do monitor" };
         static void Ligar(Config c) => c.Telas.Lista.Add(new AjusteTela { Id = "1", Nome = "Tela", FreeSync = true });
-        Assert.Contains("Tela \"Tela\": FreeSync está desligado no monitor: ligue no menu dele.", Conferir(f, Ligar));
+        Assert.Contains("Tela \"Tela\": FreeSync desligado no monitor: ativação no menu do monitor.", Conferir(f, Ligar));
     }
 
     [Fact]

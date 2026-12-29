@@ -101,7 +101,7 @@ sealed partial class ProcessadorAmd : IProcessador
         || r.Contains("Invalid", StringComparison.OrdinalIgnoreCase) || r.Contains("not implemented", StringComparison.OrdinalIgnoreCase) || r.Contains("Deprecated", StringComparison.OrdinalIgnoreCase)
         || r.Contains("Error", StringComparison.OrdinalIgnoreCase) || r.Contains("not supported", StringComparison.OrdinalIgnoreCase);
 
-    const string Bloqueado = "o kit da AMD não deixa mudar este valor neste PC";
+    const string Bloqueado = "o kit da AMD não permite alterar este valor neste PC";
 
     // Motivo nulo: faixa lida e gravável.
     async Task<(double min, double max, double passo, string? motivo)> MinMax(int parametro, string semFaixa)

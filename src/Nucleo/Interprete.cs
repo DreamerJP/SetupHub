@@ -5,7 +5,7 @@ using SetupHub.Nucleo;
 
 namespace SetupHub.Nucleo;
 
-// Código de saída: 0 certo, 1 recusado ou erro, 2 sem conexão, 3 alguma área não conferiu por leitura.
+// Código de saída: 0 concluído, 1 recusado ou erro, 2 sem conexão, 3 alguma área não conferiu por leitura.
 public sealed class Interprete
 {
     bool json;
@@ -38,7 +38,7 @@ public sealed class Interprete
         if (ProcurarAtualizacoes(args)) return await ProcurarVersaoNova();
         if (canal is null)
         {
-            Erro("O SetupHub não está rodando (o serviço não respondeu). Abra o SetupHub ou reinicie o PC.");
+            Erro("O SetupHub não está em execução (serviço sem resposta). Abra o SetupHub ou reinicie o PC.");
             return 2;
         }
         // Forma curta da barra de comando: "perfil jogo" aplica o perfil.
@@ -65,7 +65,7 @@ public sealed class Interprete
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or ErroSetupHub or JsonException)
         {
-            Erro("Não deu para procurar atualizações: " + e.Message);
+            Erro("Falha ao procurar atualizações: " + e.Message);
             return 1;
         }
     }
@@ -79,7 +79,7 @@ public sealed class Interprete
     async Task<JsonElement?> Pedir(string comando, JsonElement? args = null, int ms = 120000)
     {
         var r = await canal!.PedirAsync(comando, args, ms);
-        if (!r.Ok) throw new ErroSetupHub(r.Erro ?? "O SetupHub recusou sem dizer o motivo.");
+        if (!r.Ok) throw new ErroSetupHub(r.Erro ?? "O SetupHub recusou o pedido sem informar o motivo.");
         return r.Dados;
     }
 
@@ -122,7 +122,7 @@ public sealed class Interprete
         var r = Json.Ler<ResultadoAplicar>(d);
         if (r is null) { o.WriteLine("Feito."); return; }
         foreach (var a in r.Avisos) o.WriteLine(a);
-        if (r.Areas.Count == 0 && r.Falhas.Count == 0) { o.WriteLine(r.ConfiguracaoMudou ? "Configuração salva." : "Nada mudou."); return; }
+        if (r.Areas.Count == 0 && r.Falhas.Count == 0) { o.WriteLine(r.ConfiguracaoMudou ? "Configuração salva." : "Nenhuma alteração."); return; }
         foreach (var (area, sit) in r.Areas) o.WriteLine($"{area}: {sit}");
         foreach (var f in r.Falhas) o.WriteLine("Falhou: " + f);
     }
@@ -130,7 +130,7 @@ public sealed class Interprete
     async Task<int> Executar(List<string> a)
     {
         string v = a[0].ToLowerInvariant();
-        string Arg(int i) => i < a.Count ? a[i] : throw new ErroSetupHub("Faltou um valor. Veja: setuphub ajuda");
+        string Arg(int i) => i < a.Count ? a[i] : throw new ErroSetupHub("Valor ausente. Veja: setuphub ajuda");
         string? Op(string nome)
         {
             int i = a.IndexOf(nome);
@@ -163,7 +163,7 @@ public sealed class Interprete
             case "calibrar":
             {
                 var d = await Pedir("ventoinhas.calibrar", Args(("ids", a.Skip(1).ToList())));
-                return Saida(d, () => o.WriteLine("Calibração começou. Acompanhe com: setuphub ler tarefa"));
+                return Saida(d, () => o.WriteLine("Calibração iniciada. Acompanhamento: setuphub ler tarefa"));
             }
             case "luz": return await Luz(a);
             case "aplicar":
@@ -194,7 +194,7 @@ public sealed class Interprete
                 {
                     var piso = Op("--piso"); var seg = Op("--segundos");
                     var d = await Pedir("processador.assistente", Args(("nucleos", a.Skip(2).ToList()), ("piso", piso is null ? null : int.Parse(piso)), ("segundos", seg is null ? null : int.Parse(seg))));
-                    return Saida(d, () => o.WriteLine("Assistente começou. Acompanhe com: setuphub ler tarefa"));
+                    return Saida(d, () => o.WriteLine("Assistente iniciado. Acompanhamento: setuphub ler tarefa"));
                 }
                 throw new ErroSetupHub("Uso: setuphub processador padrao | assistente [núcleos] [--piso -30] [--segundos 120]");
             }
@@ -202,7 +202,7 @@ public sealed class Interprete
             {
                 var acao = Arg(1).ToLowerInvariant();
                 if (acao is "padrao" or "padrão") { var d = await Pedir("placaDeVideo.padrao"); return Saida(d, () => Resultado(d)); }
-                if (acao == "assistente") { var d = await Pedir("placaDeVideo.assistente"); return Saida(d, () => o.WriteLine("Assistente começou. Acompanhe com: setuphub ler tarefa")); }
+                if (acao == "assistente") { var d = await Pedir("placaDeVideo.assistente"); return Saida(d, () => o.WriteLine("Assistente iniciado. Acompanhamento: setuphub ler tarefa")); }
                 throw new ErroSetupHub("Uso: setuphub placa padrao | assistente");
             }
             case "tela":
@@ -516,9 +516,9 @@ public sealed class Interprete
                 return Saida(t, () =>
                 {
                     var c = Ler<Config>(t);
-                    o.WriteLine($"Plano: {(c.Energia.Plano is string id ? Padroes.NomePlano(id) : "não mexe")}");
+                    o.WriteLine($"Plano: {(c.Energia.Plano is string id ? Padroes.NomePlano(id) : "sem alteração")}");
                     foreach (var p in c.Energia.Planos)
-                        o.WriteLine($"  {p.Id}: processador {p.ProcessadorMinimo} a {p.ProcessadorMaximo}%, núcleos acordados {p.NucleosMinimos}%, preferência de energia {p.PreferenciaEnergia}, turbo {p.Impulso}, suspensão USB {(p.SuspensaoUsb ? "ligada" : "desligada")}, economia PCIe {p.EconomiaPcie}, tela {p.DesligarTela} min, suspender {p.Suspender} min");
+                        o.WriteLine($"  {p.Id}: processador {p.ProcessadorMinimo} a {p.ProcessadorMaximo}%, núcleos ativos {p.NucleosMinimos}%, preferência de energia {p.PreferenciaEnergia}, turbo {p.Impulso}, suspensão USB {(p.SuspensaoUsb ? "ligada" : "desligada")}, economia PCIe {p.EconomiaPcie}, tela {p.DesligarTela} min, suspender {p.Suspender} min");
                 });
             }
             case "alertas":
@@ -537,7 +537,7 @@ public sealed class Interprete
                 return Saida(d, () =>
                 {
                     var t = Ler<Estado>(d).Tarefa;
-                    if (t is null) { o.WriteLine("Nenhuma tarefa rodando."); return; }
+                    if (t is null) { o.WriteLine("Nenhuma tarefa em execução."); return; }
                     o.WriteLine($"{t.Nome}: {(t.Rodando ? $"{t.Progresso * 100:0}%, {t.Etapa}" : t.Resultado)}");
                 });
             }
@@ -613,7 +613,7 @@ public sealed class Interprete
                 return Saida(d, () =>
                 {
                     var l = Ler<List<Atualizacao>>(d);
-                    if (l.Count == 0) { o.WriteLine("Nenhuma busca feita ainda (a janela do SetupHub busca uma vez por dia)."); return; }
+                    if (l.Count == 0) { o.WriteLine("Nenhuma busca realizada. A janela do SetupHub faz uma busca diária."); return; }
                     foreach (var x in l) o.WriteLine($"{(x.Nova ? "NOVA " : "     ")}{x.Tipo}: {x.Nome} {x.Versao} ({x.Data}) {x.Endereco}");
                 });
             }
@@ -722,6 +722,6 @@ public sealed class Interprete
             o.WriteLine(linha);
         }
         o.WriteLine();
-        o.WriteLine("Código de saída: 0 certo, 1 recusado, 2 sem conexão, 3 área não conferida.");
+        o.WriteLine("Código de saída: 0 concluído, 1 recusado, 2 sem conexão, 3 área não conferida.");
     }
 }

@@ -38,7 +38,7 @@ public static class TrocaAutomatica
         null => "fim da troca automática",
         _ when causa.StartsWith(Jogo, StringComparison.Ordinal) => "jogo fechado",
         _ when causa.StartsWith(Programa, StringComparison.Ordinal) => "programa fechado",
-        _ when causa.StartsWith(SemUso, StringComparison.Ordinal) => "PC em uso de novo",
+        _ when causa.StartsWith(SemUso, StringComparison.Ordinal) => "retorno ao uso do PC",
         _ => "fim do horário de " + causa[Hora.Length..],
     };
 

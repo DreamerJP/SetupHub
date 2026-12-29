@@ -179,7 +179,7 @@ sealed class ControladorLuzMsi : IControladorLuz
             if (conf is null || !Iguais(conf, b))
             {
                 falhas.Add("conferência");
-                Falha = "a luz gravada não conferiu na leitura (outro programa pode estar mexendo na luz)";
+                Falha = "a luz gravada não conferiu na leitura (possível alteração por outro programa)";
                 if (conf is not null)
                     Registro.Aviso("Luz: posições diferentes na conferência " + string.Join(" ", Enumerable.Range(1, 288).Where(i => conf[i] != b[i] && Conferido(i)).Take(12).Select(i => $"{i}:{b[i]:X2}>{conf[i]:X2}")));
             }

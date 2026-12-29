@@ -31,7 +31,7 @@ sealed class EditorLuz
             while (ef.Cores.Count < n) ef.Cores.Add(AcoesLuz.CoresIniciais[ef.Cores.Count]);
             if (ef.Cores.Count > n) ef.Cores = ef.Cores.Take(n).ToList();
         }, $"{v} {(v == "1" ? "cor" : "cores")}.");
-        linhaQuantas = K.LinhaAjuste("Quantas cores", quantas, largura, 42);
+        linhaQuantas = K.LinhaAjuste("Número de cores", quantas, largura, 42);
 
         var painelCores = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
         for (int i = 0; i < 4; i++)

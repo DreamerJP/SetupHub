@@ -252,7 +252,7 @@ sealed class AgenteSessao : IDisposable
                     f.Campos[$"telas.{t.Id}.freesync"] = new Faixa
                     {
                         Disponivel = false,
-                        Motivo = t.InformaSincronia ? "está desligado no monitor: ligue no menu dele" : "não foi detectado: confira no menu do monitor",
+                        Motivo = t.InformaSincronia ? "desligado no monitor: ativação no menu do monitor" : "não detectado: verificação no menu do monitor",
                     };
                 }
                 return new Mensagem { Ok = true, Dados = Json.Elemento(f) };

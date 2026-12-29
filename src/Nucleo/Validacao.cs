@@ -144,7 +144,7 @@ public static partial class Validacao
         if (c.Jogos.Global.Rsr != true || anterior.Jogos.Global.Rsr != true) return;
         static IEnumerable<string> SemEscala(Config x) => x.Telas.Lista.Where(t => t.EscalaGpu == false).Select(t => t.Nome.Length > 0 ? t.Nome : t.Id);
         foreach (var tela in SemEscala(c).Except(SemEscala(anterior)))
-            e.Add($"o Radeon Super Resolution precisa da escala pela placa de vídeo na tela \"{tela}\": desligue ele antes.");
+            e.Add($"o Radeon Super Resolution requer a escala pela placa de vídeo na tela \"{tela}\". A escala só pode ser desligada depois dele.");
     }
 
     static void VentoinhaDaPlacaDeVideo(VentoinhaGpu g, VentoinhaGpu antes, Faixas f, List<string> e)
@@ -269,11 +269,11 @@ public static partial class Validacao
             var p = c[i];
             if (p.T < 0 || p.T > 110) e.Add(pre + $"{nome}: ponto em {p.T} °C fora de 0 a 110 °C.");
             if (p.P < minimo || p.P > 100) e.Add(pre + $"{nome}: ponto com {p.P}% fora de {minimo}% a 100%.");
-            if (i > 0 && p.T <= c[i - 1].T) e.Add(pre + $"{nome}: as temperaturas da curva têm que subir de um ponto para o outro.");
-            if (i > 0 && p.P < c[i - 1].P) e.Add(pre + $"{nome}: a porcentagem da curva não pode cair quando a temperatura sobe.");
+            if (i > 0 && p.T <= c[i - 1].T) e.Add(pre + $"{nome}: as temperaturas da curva devem ser crescentes.");
+            if (i > 0 && p.P < c[i - 1].P) e.Add(pre + $"{nome}: a porcentagem da curva não pode diminuir com o aumento da temperatura.");
         }
         if (critica is double t && Curvas.Avaliar(c, t) < 99.5)
-            e.Add(pre + $"{nome}: a curva tem que chegar a 100% em {t:0} °C (temperatura crítica). Hoje fica em {Curvas.Avaliar(c, t):0}%.");
+            e.Add(pre + $"{nome}: a curva deve chegar a 100% em {t:0} °C (temperatura crítica). Valor atual: {Curvas.Avaliar(c, t):0}%.");
     }
 
     static readonly string[] TiposLuz = { "desligado", "fixo", "respiracao", "onda", "chama", "temperatura", "anel", "musica", "meteoro", "carga", "jogo", "horario", "alerta" };
@@ -356,7 +356,7 @@ public static partial class Validacao
             e.Add(pre + $"{nome} {Numero(v)}{Unidade(x.Unidade)}: fora da faixa do hardware, de {Numero(x.Min)} a {Numero(x.Max)}{Unidade(x.Unidade)}.");
         else if (x.Passo > 0 && Math.Abs((v - x.Min) / x.Passo - Math.Round((v - x.Min) / x.Passo)) > 1e-6)
             e.Add(pre + $"{nome} {Numero(v)}: " + ((x.Max - x.Min) / x.Passo is <= 10 and var passos
-                ? $"aceito só {string.Join(", ", Enumerable.Range(0, (int)passos + 1).Select(i => Numero(x.Min + i * x.Passo)))}." : $"tem que andar de {Numero(x.Passo)} em {Numero(x.Passo)}."));
+                ? $"aceito só {string.Join(", ", Enumerable.Range(0, (int)passos + 1).Select(i => Numero(x.Min + i * x.Passo)))}." : $"aceito em passos de {Numero(x.Passo)}."));
     }
 
     public static string SmtGravado(double aoReiniciar) => $"{(aoReiniciar == 1 ? "ativação" : "desativação")} já gravada na BIOS, com efeito no próximo reinício. Nova alteração disponível somente após reiniciar o PC.";
@@ -394,7 +394,7 @@ public static partial class Validacao
         bool PorDesvio(string campo) => f.Campos.GetValueOrDefault(campo) is { Disponivel: true, Min: < 0 };
         bool maximoPorDesvio = PorDesvio("placaDeVideo.clockMax");
         Campo(f, "placaDeVideo.clockMax", g.ClockMax, maximoPorDesvio ? "Desvio do clock máximo" : "Clock máximo", pre, e);
-        if (!maximoPorDesvio && g.ClockMin is int a && g.ClockMax is int b && b - a < 100) e.Add(pre + $"Clock máximo ({b} MHz) tem que ficar ao menos 100 MHz acima do mínimo ({a} MHz).");
+        if (!maximoPorDesvio && g.ClockMin is int a && g.ClockMax is int b && b - a < 100) e.Add(pre + $"Clock máximo ({b} MHz) deve ficar ao menos 100 MHz acima do mínimo ({a} MHz).");
         Campo(f, "placaDeVideo.tensao", g.Tensao, "Tensão", pre, e);
         Campo(f, "placaDeVideo.limiteEnergia", g.LimiteEnergia, "Limite de energia", pre, e);
         Campo(f, "placaDeVideo.clockMemoria", g.ClockMemoria, PorDesvio("placaDeVideo.clockMemoria") ? "Desvio do clock da memória de vídeo" : "Clock da memória de vídeo", pre, e);

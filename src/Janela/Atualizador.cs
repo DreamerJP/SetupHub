@@ -44,7 +44,7 @@ static class Atualizador
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or ErroSetupHub or JsonException)
         {
             var rede = Lancamentos.FalhaDeRede(e);
-            if (pedido) App.Janela?.Aviso("Não deu para procurar atualizações: " + (rede is null ? e.Message : rede + "."), true);
+            if (pedido) App.Janela?.Aviso("Falha ao procurar atualizações: " + (rede is null ? e.Message : rede + "."), true);
             else if (rede is null) RegistroJanela.Erro("Procura diária de versão nova", e);
             Agendar(DateTime.UtcNow + TimeSpan.FromHours(1));
             return;

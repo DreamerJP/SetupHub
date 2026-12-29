@@ -292,7 +292,7 @@ sealed class Jogos : Tela
                 continua = AcoesJogos.Ligado(AjustesGraficos.Efetivos(p, j), "chill", Fx);
             });
         if (!foi) return;
-        App.Janela?.Aviso((l is null ? "Limite igual ao do perfil." : l == 0 ? "Sem limite de quadros." : $"Limite de {l} quadros por segundo.") + (chill && !continua ? " Chill: desligado junto." : ""));
+        App.Janela?.Aviso((l is null ? "Limite igual ao do perfil." : l == 0 ? "Sem limite de quadros." : $"Limite de {l} quadros por segundo.") + (chill && !continua ? " Chill também desligado." : ""));
     }
 
     int? LimiteEmUso(Ajustes3D g)

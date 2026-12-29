@@ -40,7 +40,7 @@ static class AcessoHardware
 
     public static string DescreverCodigo(int codigo) => codigo switch
     {
-        -1 => "o instalador do PawnIO passou do tempo",
+        -1 => "o instalador do PawnIO excedeu o tempo limite",
         -2 => "o instalador do PawnIO não está na pasta do SetupHub",
         -3 => "o serviço está sem privilégio de administrador",
         -4 => "o instalador do PawnIO não abriu",

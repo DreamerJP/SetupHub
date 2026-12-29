@@ -181,7 +181,7 @@ sealed partial class Motor
             config = n;
             GravarConfig(n);
         }
-        foreach (var a in areas) Avisar($"{(a == "processador" ? "Processador" : "Placa de vídeo")}: o arquivo de configuração tinha valores fora do que este hardware aceita; a área voltou ao padrão de fábrica.");
+        foreach (var a in areas) Avisar($"{(a == "processador" ? "Processador" : "Placa de vídeo")}: valores do arquivo de configuração fora da faixa deste hardware; área restaurada ao padrão de fábrica.");
     }
 
     // Config que veio de outro PC (cópia da pasta de dados) não leva a este os ajustes feitos para outro hardware.
@@ -507,7 +507,7 @@ sealed partial class Motor
         catch (Exception e)
         {
             var motivo = e is ErroSetupHub ? e.Message : "JSON inválido: " + e.Message;
-            avisoConfig = "Arquivo de configuração recusado, nada mudou: " + motivo;
+            avisoConfig = "Arquivo de configuração recusado, nenhuma alteração aplicada: " + motivo;
             ultimoTextoConfig = texto;
             Registro.Aviso(avisoConfig);
             await Evento("aviso", Json.Elemento(new EventoTexto { Tipo = "config", Texto = avisoConfig }));
@@ -653,7 +653,7 @@ sealed partial class Motor
 
     public void Voltou()
     {
-        Registro.Info("Voltou da suspensão: reaplicando ventoinhas, luz e processador.");
+        Registro.Info("Retorno da suspensão: reaplicando ventoinhas, luz e processador.");
         maquina.Suspenso = false;
         SalvarMaquina();
         ventoinhas.Retomar();

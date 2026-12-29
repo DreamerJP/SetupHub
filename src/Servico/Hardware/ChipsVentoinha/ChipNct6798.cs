@@ -35,7 +35,7 @@ sealed class ChipNct6798 : IChipVentoinhas
     {
         var chip = sensores.Chip;
         if (chip is null) { Motivo = "o chip de ventoinhas não foi encontrado (o PawnIO está instalado e o serviço roda como sistema?)"; return; }
-        if (!chip.Name.Contains(Nome, StringComparison.Ordinal)) { Motivo = $"o chip {chip.Name} não é o {Nome} que esta placa deveria ter; controle desligado por segurança"; return; }
+        if (!chip.Name.Contains(Nome, StringComparison.Ordinal)) { Motivo = $"o chip {chip.Name} não é o {Nome} previsto para esta placa; controle desligado por segurança"; return; }
         const BindingFlags bf = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public;
         var sio = chip.GetType().GetFields(bf).FirstOrDefault(f => f.FieldType.Name == "ISuperIO")?.GetValue(chip);
         if (sio is null) { Motivo = "acesso ao chip não encontrado na biblioteca de sensores"; return; }

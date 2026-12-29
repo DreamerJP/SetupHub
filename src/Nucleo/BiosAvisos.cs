@@ -13,7 +13,7 @@ public static class BiosAvisos
         Fabricante.Msi => new[]
         {
             new Aviso("MSI Driver Utility Installer", v => v.StartsWith("Enable", Sem), "Instalador automático da MSI ligado: a placa instala pelo Windows o utilitário da MSI, que oferece o MSI Center."),
-            new Aviso("Game Boost", v => !v.Equals("Auto", Sem) && !v.StartsWith("Disable", Sem), "Game Boost ligado: a BIOS faz overclock automático, que vira o padrão do processador no SetupHub."),
+            new Aviso("Game Boost", v => !v.Equals("Auto", Sem) && !v.StartsWith("Disable", Sem), "Game Boost ligado: overclock automático pela BIOS, adotado como padrão do processador no SetupHub."),
         },
         Fabricante.Asus => Array.Empty<Aviso>(),
         Fabricante.Gigabyte => Array.Empty<Aviso>(),
@@ -25,7 +25,7 @@ public static class BiosAvisos
     {
         Fabricante.Amd => new[]
         {
-            new Aviso("Global C-state Control", v => v.StartsWith("Disable", Sem), "Estados de descanso do processador desligados: os planos Economia e Equilibrado economizam bem menos."),
+            new Aviso("Global C-state Control", v => v.StartsWith("Disable", Sem), "Estados de repouso do processador desligados: economia reduzida nos planos Economia e Equilibrado."),
         },
         Fabricante.Intel => Array.Empty<Aviso>(),
         _ => Array.Empty<Aviso>(),

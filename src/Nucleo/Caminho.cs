@@ -32,7 +32,7 @@ public static class Caminho
             try { return Json.DeTexto<Config>(raiz.ToJsonString())!; }
             catch (JsonException) { if (indice >= 0) pai.AsArray()[indice] = JsonValue.Create(valor.Trim()); else pai.AsObject()[chave!] = JsonValue.Create(valor.Trim()); }
         try { return Json.DeTexto<Config>(raiz.ToJsonString()) ?? throw new ErroSetupHub("Configuração vazia."); }
-        catch (JsonException e) { throw new ErroSetupHub($"Valor \"{valor}\" não serve para \"{caminho}\": {Simplificar(e.Message)}"); }
+        catch (JsonException e) { throw new ErroSetupHub($"Valor \"{valor}\" inválido para \"{caminho}\": {Simplificar(e.Message)}"); }
     }
 
     public static string Ler(Config c, string caminho)
@@ -135,7 +135,7 @@ public static class Caminho
             if (i < caminho.Length && caminho[i] == '[')
             {
                 int fim = caminho.IndexOf(']', i);
-                if (fim < 0) throw new ErroSetupHub($"Falta fechar o colchete em \"{caminho}\".");
+                if (fim < 0) throw new ErroSetupHub($"Colchete sem fechamento em \"{caminho}\".");
                 sel = caminho[(i + 1)..fim].Trim('"', '\'');
                 i = fim + 1;
             }

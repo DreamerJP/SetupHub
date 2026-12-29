@@ -264,7 +264,7 @@ sealed partial class Motor
         "programa fechado" => "por fechamento do programa",
         "jogo fechado" => "por fechamento do jogo",
         "PC parado" => "por inatividade do PC",
-        "PC em uso de novo" => "por retomada do uso do PC",
+        "retorno ao uso do PC" => "por retomada do uso do PC",
         _ when o.StartsWith("jogo ") => "por abertura do " + o.Replace(" aberto", ""),
         _ when o.StartsWith("horário") || o.StartsWith("fim do horário") => "pelo " + o,
         _ => o,

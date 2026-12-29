@@ -136,7 +136,7 @@ static class Instalador
                 if (s.Status is not (ServiceControllerStatus.Running or ServiceControllerStatus.StartPending))
                     try { s.Start(); } catch (InvalidOperationException e) when (e.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 1056 }) { }
                 s.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
-                Log($"Serviço do {Produto.Nome} rodando.");
+                Log($"Serviço do {Produto.Nome} em execução.");
             }
             FinalizarTroca(tinhaInstalacao, troca);
             trocada = false;

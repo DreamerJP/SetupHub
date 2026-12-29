@@ -118,13 +118,13 @@ sealed partial class Motor
                 var rd = await Trocar(novo, "comando definir " + caminho);
                 const string graficos = "jogos.global.";
                 if (caminho.StartsWith(graficos, StringComparison.OrdinalIgnoreCase) && AjustesGraficos.ValeQuando(novo.Jogos.Global, caminho[graficos.Length..], faixas) is string quando)
-                    rd.Avisos.Add($"Guardado, mas só passa a valer quando {quando}.");
+                    rd.Avisos.Add($"Configuração salva, com efeito somente quando {quando}.");
                 foreach (var j in novo.Jogos.Lista.Where(_ => caminho.StartsWith("jogos.lista[", StringComparison.OrdinalIgnoreCase)))
                 {
                     var antigo = atual.Jogos.Lista.FirstOrDefault(x => x.Executavel == j.Executavel);
                     var efetivos = AjustesGraficos.ComJogoAberto(novo, j, () => OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, faixas.Pecas.PlacaDeVideo.Modelo ?? ""));
                     foreach (var (campo, _) in AjustesGraficos.Diferencas(antigo?.Graficos ?? new(), j.Graficos ?? new()))
-                        if (AjustesGraficos.ValeQuando(efetivos, campo, faixas) is string depois) rd.Avisos.Add($"Guardado, mas com o jogo aberto só passa a valer quando {depois}.");
+                        if (AjustesGraficos.ValeQuando(efetivos, campo, faixas) is string depois) rd.Avisos.Add($"Configuração salva. Com o jogo aberto, efeito somente quando {depois}.");
                 }
                 return Ok(rd);
             }
@@ -424,7 +424,7 @@ sealed partial class Motor
                 Registro.Info("Sair pedido pela " + (S(a, "origem") ?? "linha de comando") + ".");
                 // Sem avisar a janela, ela religaria o serviço logo depois de "Sair".
                 _ = Task.Run(async () => { await Evento("saindo", null); await Task.Delay(200); Parar(false); AoSair?.Invoke(); SairProcesso?.Invoke(); });
-                return Ok("O SetupHub está saindo: ventoinhas de volta à BIOS e luz no efeito do controlador.");
+                return Ok("Encerramento do SetupHub: ventoinhas de volta à BIOS e luz no efeito do controlador.");
 
             case "agente.registrar":
                 _ = Task.Run(() => AgenteEntrou(c));
@@ -498,7 +498,7 @@ sealed partial class Motor
                 t.Progresso = 1;
                 Registro.Info($"{nome}: {t.Resultado}");
             }
-            catch (OperationCanceledException) { t.Resultado = "Cancelada; tudo voltou ao estado anterior."; t.Erro = true; }
+            catch (OperationCanceledException) { t.Resultado = "Tarefa cancelada. Estado anterior restaurado."; t.Erro = true; }
             catch (Exception e) { t.Resultado = e is ErroSetupHub ? e.Message : "Falhou: " + e.Message; t.Erro = true; Registro.Erro(nome, e); }
             finally { t.Rodando = false; _ = Evento("tarefa", Json.Elemento(t)); }
         });

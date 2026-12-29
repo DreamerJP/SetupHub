@@ -342,10 +342,10 @@ sealed class Perfis : Tela
             linha.Visibility = AreaExiste(id) ? Visibility.Visible : Visibility.Collapsed;
             bool on = p.Areas.Contains(id);
             ch.Ligada = on;
-            v.Text = on ? Descrever(p, id, Fx) : "não mexe";
+            v.Text = on ? Descrever(p, id, Fx) : "sem alteração";
             v.Foreground = on ? P.Texto : P.Tenue;
             bool dif = Fx is { } fx && DiferencaPerfil.Area(p, c, id, fx);
-            cf.Text = ativo && on ? dif ? "mudou depois" : "conferido" : "";
+            cf.Text = ativo && on ? dif ? "alterado depois" : "conferido" : "";
             cf.Foreground = dif ? P.Morno : P.Apagado;
         }
         atalho.Definir(p.Atalho);

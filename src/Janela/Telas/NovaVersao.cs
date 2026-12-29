@@ -114,7 +114,7 @@ sealed class NovaVersao
         catch (Exception e) when (e is HttpRequestException or ErroSetupHub or IOException or UnauthorizedAccessException)
         {
             RegistroJanela.Erro("Baixar a versão nova", e);
-            Voltar("Não deu para baixar: " + e.Message);
+            Voltar("Falha no download: " + e.Message);
         }
     }
 
