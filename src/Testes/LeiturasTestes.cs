@@ -14,9 +14,22 @@ public sealed class LeiturasTestes
     [InlineData("v1.54", "1.55.0", false)]
     [InlineData("v1.10", "1.9.0", true)]
     [InlineData("v2.0", "1.71.0", true)]
+    [InlineData("v2.01", "2.0.0", true)]
+    [InlineData("v2.01", "2.01.0", false)]
     [InlineData("teste", "1.55.0", false)]
     public void Versao_nova_so_quando_maior_que_a_instalada(string tag, string instalada, bool nova) =>
         Assert.Equal(nova, Lancamentos.MaisNova(tag, instalada));
+
+    [Fact]
+    public void Versao_mostrada_e_a_do_projeto() => Assert.Equal(VersaoDoProjeto(), Produto.Versao);
+
+    static string VersaoDoProjeto()
+    {
+        var pasta = new DirectoryInfo(AppContext.BaseDirectory);
+        while (pasta is not null && !File.Exists(Path.Combine(pasta.FullName, "src", "Directory.Build.props"))) pasta = pasta.Parent;
+        var texto = File.ReadAllText(Path.Combine(pasta!.FullName, "src", "Directory.Build.props"));
+        return System.Text.RegularExpressions.Regex.Match(texto, @"<Version>(\d+\.\d+)\.").Groups[1].Value;
+    }
 
     [Theory]
     [InlineData(80.0, 110.0, null, 80.0, 110.0, false)]

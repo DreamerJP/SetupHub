@@ -82,7 +82,12 @@ sealed class Painel : Window
         Restaurar();
         SourceInitialized += (_, _) => { Barra(); SemMaximizar(); };
         // Sem o estilo de maximizar, o Windows ou outro programa ainda podem mandar a janela maximizar.
-        StateChanged += (_, _) => { if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal; };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+            else if (WindowState == WindowState.Minimized) Pausar();
+            else Retomar();
+        };
         Closing += Fechando;
         KeyDown += (_, e) => { if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) { busca.Focar(); e.Handled = true; } };
         SizeChanged += (_, _) => AjustarLargura();
@@ -195,7 +200,7 @@ sealed class Painel : Window
         atual = id;
         if (aba is not null) t.AbrirAba(aba);
         t.Raiz.Visivel(true);
-        if (IsVisible) t.Mostrada();
+        if (AVista) t.Mostrada();
         PintarMenu();
         PintarCabecalho();
     }
@@ -294,7 +299,7 @@ sealed class Painel : Window
     void Estado(Estado e)
     {
         Historico.Receber(e);
-        if (!IsVisible) return;
+        if (!AVista) return;
         if (telas.TryGetValue(atual, out var t)) t.EstadoSeguro(e);
         PintarCabecalho();
         foreach (var (k, x) in telas) if (k != atual) x.EstadoPendente = e;
@@ -428,9 +433,24 @@ sealed class Painel : Window
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-        if (!telas.TryGetValue(atual, out var t)) return;
+        Retomar();
+    }
+
+    bool AVista => IsVisible && WindowState != WindowState.Minimized;
+
+    void Retomar()
+    {
+        telasProntas.Visibility = Visibility.Visible;
+        if (!IsVisible || !telas.TryGetValue(atual, out var t)) return;
         if (App.Lig.Estado is { } e) t.EstadoPendente = e;
         t.Mostrada();
+    }
+
+    // Para o Windows a janela minimizada continua visível: sem ocultar o conteúdo, as animações seguiriam rodando.
+    void Pausar()
+    {
+        telasProntas.Visibility = Visibility.Hidden;
+        if (telas.TryGetValue(atual, out var t)) t.Escondida();
     }
 
     void Fechando(object? s, CancelEventArgs e)

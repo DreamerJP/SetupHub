@@ -11,7 +11,7 @@ public static class Produto
     public const string TarefaRivaTuner = Nome + @"\RivaTuner";
     public const string TarefaTelaRivaTuner = Nome + @"\RivaTunerTela";
     // Vem do Version do Directory.Build.props: o mesmo número no instalador, na janela e em Aplicativos do Windows.
-    public static string Versao => typeof(Produto).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}" : "";
+    public static string Versao => typeof(Produto).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor:00}" : "";
 }
 
 public static class Caminhos

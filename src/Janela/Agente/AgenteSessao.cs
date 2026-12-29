@@ -37,10 +37,12 @@ sealed class AgenteSessao : IDisposable
         relogioDeVideo = new Timer(_ => _ = TrocarVideo(), null, Timeout.Infinite, Timeout.Infinite);
         vigiaDeVideo = AdaptadoresVideo.Vigiar(() => { tentativasDeVideo = 0; try { relogioDeVideo.Change(5000, Timeout.Infinite); } catch (ObjectDisposedException) { } });
         relogio = new Timer(_ => Ciclo(), null, 1000, 1000);
-        relogioSom = new Timer(_ => CicloSom(), null, 1000, 50);
-        lig.AoConfig += c => App.Interface(() => DefinirAtalhos(c));
+        relogioSom = new Timer(_ => CicloSom(), null, Timeout.Infinite, Timeout.Infinite);
+        lig.AoConfig += c => { MedirSom(c); App.Interface(() => DefinirAtalhos(c)); };
         lig.AoAviso += (tipo, texto) => { if (tipo == "jogo" && lig.Config?.Windows.NaoPerturbeEmJogo == true) WindowsUsuario.NaoPerturbe(texto.StartsWith("aberto:")); };
         lig.AoEstado += ConferirNaoPerturbe;
+        lig.AoEstado += MedirSomAoTrocarPlano;
+        if (lig.Config is { } lida) MedirSom(lida);
     }
 
     void ConferirNaoPerturbe(Estado e)
@@ -139,11 +141,26 @@ sealed class AgenteSessao : IDisposable
     }
 
     // O efeito Música precisa do volume 20 vezes por segundo; só mede quando alguma saída usa o efeito.
+    void MedirSom(Config c)
+    {
+        // O jogo aberto pode trocar o plano sem mexer na configuração; o plano em uso vem no estado.
+        var emUso = planoLuzEmUso == c.Luz.Plano ? null : c.Luz.Planos.FirstOrDefault(p => p.Nome == planoLuzEmUso);
+        bool Musica(SaidaLuz s) => (emUso is null ? Telas.AcoesLuz.EfeitoDa(c, s.Id) : emUso.PorSaida.GetValueOrDefault(s.Id) ?? emUso.Efeito).Tipo == "musica";
+        bool musica = c.Luz.Ligada && c.Luz.Saidas.Any(s => s.Ativa && Musica(s));
+        try { relogioSom?.Change(musica ? 0 : Timeout.Infinite, musica ? 50 : Timeout.Infinite); } catch (ObjectDisposedException) { }
+    }
+
+    string? planoLuzEmUso;
+
+    void MedirSomAoTrocarPlano(Estado e)
+    {
+        if (e.Luz.Plano == planoLuzEmUso) return;
+        planoLuzEmUso = e.Luz.Plano;
+        if (lig.Config is { } c) MedirSom(c);
+    }
+
     void CicloSom()
     {
-        var c = lig.Config;
-        if (c is null || !c.Luz.Ligada) return;
-        if (!c.Luz.Saidas.Any(s => Telas.AcoesLuz.EfeitoDa(c, s.Id).Tipo == "musica")) return;
         var n = som.Nivel();
         _ = lig.Pedir("agente.som", Ligacao.Args(("nivel", n.ToString(System.Globalization.CultureInfo.InvariantCulture))), 1000);
     }

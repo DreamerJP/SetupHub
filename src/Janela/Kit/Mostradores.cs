@@ -3,12 +3,14 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Shapes;
 
 namespace SetupHub.Janela.Kit;
 
 static class Desenho
 {
+    // Sem limite, o WPF anima na taxa do monitor, e o gasto cresce junto com ela.
+    public const int Quadros = 30;
+
     // Graus a partir do alto, no sentido do relógio.
     public static void Arco(this DrawingContext dc, Point c, double raio, double de, double ate, Brush cor, double traco, bool redondo = true)
     {
@@ -43,7 +45,9 @@ abstract class Medida : FrameworkElement
         if (Math.Abs(novo - alvo) < 0.002) return;
         alvo = novo;
         if (!IsVisible) { BeginAnimation(FracaoProperty, null); SetValue(FracaoProperty, novo); return; }
-        BeginAnimation(FracaoProperty, new DoubleAnimation(novo, TimeSpan.FromMilliseconds(400)) { EasingFunction = new QuadraticEase() });
+        var a = new DoubleAnimation(novo, TimeSpan.FromMilliseconds(400)) { EasingFunction = new QuadraticEase() };
+        Timeline.SetDesiredFrameRate(a, Desenho.Quadros);
+        BeginAnimation(FracaoProperty, a);
     }
 }
 
@@ -133,9 +137,11 @@ sealed class MostradorVentoinha : Grid
     {
         Width = Height = tamanho; VerticalAlignment = VerticalAlignment.Center;
         double raio = tamanho * (comAro ? 0.37 : 0.48);
-        var pas = new Path { Data = Helice.Pas(raio), Fill = K.P.Secundario, RenderTransform = giro, CacheMode = new BitmapCache(2) };
-        // O canvas sem tamanho no centro da grade põe a origem do desenho no meio.
-        Children.Add(new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { pas } });
+        Children.Add(new Image
+        {
+            Source = Helice.Imagem(raio, K.P.Secundario, VisualTreeHelper.GetDpi(this).PixelsPerDip), Width = 2 * raio, Height = 2 * raio, Stretch = Stretch.Fill,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, RenderTransform = giro, RenderTransformOrigin = new Point(0.5, 0.5),
+        });
         if (comAro) Children.Add(aro);
         IsVisibleChanged += (_, _) => Girar(IsVisible ? volta : 0);
     }
@@ -149,15 +155,21 @@ sealed class MostradorVentoinha : Grid
         if (IsVisible) Girar(volta);
     }
 
+    AnimationClock? relogio;
+
     void Girar(double segundos)
     {
         double angulo = giro.Angle % 360;
-        giro.BeginAnimation(RotateTransform.AngleProperty, null);
+        // Só soltar a animação deixaria o relógio dela pedindo quadros até a próxima coleta de lixo.
+        relogio?.Controller?.Remove();
+        relogio = null;
+        giro.ApplyAnimationClock(RotateTransform.AngleProperty, null);
         giro.Angle = angulo;
         if (segundos <= 0) return;
         var a = new DoubleAnimation(angulo, angulo + 360, TimeSpan.FromSeconds(segundos)) { RepeatBehavior = RepeatBehavior.Forever };
-        Timeline.SetDesiredFrameRate(a, 30);
-        giro.BeginAnimation(RotateTransform.AngleProperty, a);
+        Timeline.SetDesiredFrameRate(a, Desenho.Quadros);
+        relogio = a.CreateClock();
+        giro.ApplyAnimationClock(RotateTransform.AngleProperty, relogio);
     }
 }
 

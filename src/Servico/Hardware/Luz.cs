@@ -9,6 +9,7 @@ sealed class Luz
     readonly object trava = new();
     Thread? laco;
     volatile bool rodando;
+    readonly AutoResetEvent acordar = new(false);
     ConfigLuz cfg = new();
     readonly Dictionary<string, EfeitoLuz> efeitoAtual = new();
     Func<Dictionary<string, double>> leituras = () => new();
@@ -61,6 +62,7 @@ sealed class Luz
             cfg = c;
             efeitoAtual.Clear();
             foreach (var (k, v) in Resolver(c)) efeitoAtual[k] = v;
+            acordar.Set();
             return Gravar(false, forcar: true);
         }
     }
@@ -135,7 +137,7 @@ sealed class Luz
                 {
                     musica = efeitoAtual.Values.Any(f => f.Tipo == "musica") && !(TelaApagada && cfg.ApagarComTela);
                     volta = ++ciclo;
-                    if (volta % 10 == 0) Gravar(false);
+                    if (!musica || volta % 10 == 0) Gravar(false);
                 }
                 if (musica && volta % 2 == 0)
                 {
@@ -144,7 +146,7 @@ sealed class Luz
                 }
             }
             catch (Exception e) { Registro.Erro("Efeito de luz", e); Thread.Sleep(1000); }
-            Thread.Sleep(100);
+            acordar.WaitOne(musica ? 100 : 1000);
         }
     }
 
@@ -153,6 +155,7 @@ sealed class Luz
     {
         if (ctl is null) return true;
         rodando = false;
+        acordar.Set();
         laco?.Join(1500);
         lock (trava)
         {

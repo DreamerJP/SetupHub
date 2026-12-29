@@ -1,4 +1,5 @@
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace SetupHub.Janela.Kit;
 
@@ -14,4 +15,21 @@ static class Helice
 
     public static Geometry Pas(double raio) =>
         Congelar(new GeometryGroup { FillRule = FillRule.EvenOdd, Children = { Desenho }, Transform = new ScaleTransform(raio / 100, raio / 100) });
+
+    // Bitmap comum e não BitmapCache: com ele, depois de perder o dispositivo Direct3D, a janela já ficou com a imagem parada.
+    public static BitmapSource Imagem(double raio, Brush cor, double pontosPorUnidade)
+    {
+        double escala = 2 * pontosPorUnidade;
+        int lado = (int)Math.Ceiling(2 * raio * escala);
+        var v = new DrawingVisual();
+        using (var dc = v.RenderOpen())
+        {
+            dc.PushTransform(new TranslateTransform(raio, raio));
+            dc.DrawGeometry(cor, null, Pas(raio));
+        }
+        var imagem = new RenderTargetBitmap(lado, lado, 96 * escala, 96 * escala, PixelFormats.Pbgra32);
+        imagem.Render(v);
+        imagem.Freeze();
+        return imagem;
+    }
 }
