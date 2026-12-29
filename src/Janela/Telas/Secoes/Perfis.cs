@@ -152,8 +152,8 @@ sealed class Perfis : Tela
         "processador" when p.Processador is { } c => (c.Eco == true ? "Eco" : c.CoTodos is int co0 && co0 != 0 ? "Manual"
             : Padroes.ModoPpt(c.Ppt, f) switch { "eco" => "Eco", "maximo" => "Máximo", "padrao" => "Padrão", _ => "Manual" })
             + (c.Ppt is int w && w > 0 ? $", {w} W" : "") + (c.CoTodos is int co && co != 0 ? $", curva {co:+0;-0}" : ""),
-        "placaDeVideo" when p.PlacaDeVideo is { } g => Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo()) ? "Automático"
-            : "Manual" + (g.LimiteEnergia is int le && le != 0 ? $", energia {le:+0;-0}%" : "") + (g.Tensao is int t && t != 0 ? $", tensão {t:+0;-0} mV" : ""),
+        "placaDeVideo" when p.PlacaDeVideo is { } g => g.Modo == "eficiencia" ? "Eficiência" : Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo()) ? "Automático"
+            : Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo { LimiteEnergia = 0 }) ? "Energia de fábrica" : "Manual" + (g.LimiteEnergia is int le && le != 0 ? $", energia {le:+0;-0}%" : "") + (g.Tensao is int t && t != 0 ? $", tensão {t:+0;-0} mV" : ""),
         "luz" when p.Luz is { } l => l.Ligada ? l.Plano : "Apagada",
         "energia" when p.Energia is { } e => e.Plano is string id ? "Plano " + Padroes.NomePlano(id) : "Não muda o plano",
         "graficos" when p.Graficos is { } a => Ligados(a),
@@ -164,6 +164,7 @@ sealed class Perfis : Tela
     static string Ligados(Ajustes3D a)
     {
         var l = AcoesJogos.Chaves.Where(x => AcoesJogos.Chave(a, x.Chave) == true).Select(x => x.Nome).ToList();
+        if (a.AmpliacaoVideo == true) l.Add("Ampliação de vídeos");
         return l.Count == 0 ? "Nada ligado" : string.Join(", ", l) + (l.Count == 1 ? " ligado" : " ligados");
     }
 
@@ -312,7 +313,7 @@ sealed class Perfis : Tela
             ch.Ligada = on;
             v.Text = on ? Descrever(p, id, Fx) : "não mexe";
             v.Foreground = on ? P.Texto : P.Tenue;
-            bool dif = DiferencaPerfil.Area(p, c, id);
+            bool dif = Fx is { } fx && DiferencaPerfil.Area(p, c, id, fx);
             cf.Text = ativo && on ? dif ? "mudou depois" : "conferido" : "";
             cf.Foreground = dif ? P.Morno : P.Apagado;
         }
@@ -321,9 +322,7 @@ sealed class Perfis : Tela
         programa.Opcoes(new[] { ("", "Nenhum") }.Concat(progs).Append(("+", "Escolher programa…")), p.Programas.FirstOrDefault() ?? "");
         var h = (p.Horario ?? "").Split('-', StringSplitOptions.TrimEntries);
         inicio.Definir(h.Length == 2 ? h[0] : ""); fim.Definir(h.Length == 2 ? h[1] : "");
-        aplicar.TextoBotao = ativo ? "Este é o perfil ativo" : "Aplicar " + p.Nome;
-        aplicar.IsEnabled = !ativo || Est?.PerfilAlterado == true;
-        if (ativo && Est?.PerfilAlterado == true) aplicar.TextoBotao = "Reaplicar " + p.Nome;
+        aplicar.TextoBotao = (ativo ? "Reaplicar " : "Aplicar ") + p.Nome;
         excluir.IsEnabled = !ativo;
         excluir.ToolTip = ativo ? "O perfil ativo não pode ser excluído. Aplique outro perfil antes." : null;
         restaurarPedido = default;

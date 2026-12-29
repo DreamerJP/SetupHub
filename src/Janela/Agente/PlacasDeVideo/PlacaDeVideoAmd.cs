@@ -14,7 +14,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
 
     IntPtr dll, sys, gpu, tuning, s3d, dsrv, dsrv3, perf, multimidia;
     int s3dVersao;
-    IntPtr gfx, vram, fan, power;
+    IntPtr gfx, vram, fan, power, pronto;
     int gfxVersao, vramVersao, fanVersao, powerVersao;
     readonly object trava = new();
     public bool Aberto { get; private set; }
@@ -26,6 +26,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
     OriginaisDeVideo originais = new();
     Ajustes3D? pedido3D;
     ConfigTelas? pedidoTelas;
+    VentoinhaGpu? pedidoVentoinha;
 
     static IntPtr Slot(IntPtr o, int i) => Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), i * IntPtr.Size);
     static int Rel(IntPtr o) => o == IntPtr.Zero ? 0 : ((delegate* unmanaged[Stdcall]<IntPtr, int>)Slot(o, 1))(o);
@@ -80,7 +81,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
                 Ptr(sys, 9, out perf);
                 AbrirAjustes();
                 Driver = LerDriver();
-                originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, NomeGpu);
+                if (originais.Placa != NomeGpu) originais = OriginaisDeVideo.Ler(Caminhos.OriginaisDeVideo, NomeGpu);
                 Aberto = true;
                 Motivo = null;
                 return true;
@@ -113,6 +114,11 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
     void AbrirAjustes()
     {
         if (tuning == IntPtr.Zero) return;
+        if (BoolDe(tuning, 7, gpu) && PtrDe(tuning, 13, gpu, out var pr) == 0)
+        {
+            Qi(pr, "IADLXGPUPresetTuning", out pronto);
+            Rel(pr);
+        }
         if (BoolDe(tuning, 8, gpu) && PtrDe(tuning, 14, gpu, out var g) == 0)
         {
             if (Qi(g, "IADLXManualGraphicsTuning2_1", out gfx) == 0) gfxVersao = 21;
@@ -225,6 +231,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             f.Campos["placaDeVideo.consumoMaximo"] = ConsumoMaximo() is int w
                 ? new Nucleo.Faixa { Min = 0, Max = w, Padrao = Math.Round(w / (1 + Math.Max(0, acrescimo?.Max ?? 0) / 100.0)), Unidade = "W" }
                 : new Nucleo.Faixa { Disponivel = false, Motivo = semGpu, Unidade = "W" };
+            Opcao(f, "placaDeVideo.modo", ModoEficiencia is not null, LerModo() == "eficiencia" ? 1 : 0, "esta placa não tem modo de eficiência no driver");
             if (gfx != IntPtr.Zero) info.Suporta.Add("clock");
             if (power != IntPtr.Zero) info.Suporta.Add("energia");
             if (vram != IntPtr.Zero) info.Suporta.Add("memoria");
@@ -415,7 +422,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
                 return sup;
             }
             Simples(9, "freesync");
-            Simples(10, "vsr");
+            info.VsrLigada = Simples(10, "vsr") && LigadoNaTela(10, d) == "true";
             bool comEscala = Simples(11, "escalaGpu");
             // O driver só diz se aceita a escala inteira com a escala pela placa ligada.
             if (!Simples(13, "escalaInteira") && comEscala && LigadoNaTela(11, d) == "false")
@@ -499,6 +506,28 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
     static string? Txt(int? v) => v is int x ? Num(x) : null;
     static string? Txt(bool? v) => v is bool x ? (x ? "true" : "false") : null;
 
+    // IADLXGPUPresetTuning: cinco modos na ordem PowerSaver, Quiet, Balanced, Turbo e Rage; suporte a partir da posição 3, consulta da 8 e gravação da 13.
+    const int ModosProntos = 5;
+    int? ModoEficiencia => Bool(pronto, 3) ? 0 : Bool(pronto, 4) ? 1 : null;
+
+    string? LerModo()
+    {
+        if (pronto == IntPtr.Zero) return null;
+        for (int i = 0; i < ModosProntos; i++) if (Bool(pronto, 8 + i)) return i == ModoEficiencia ? "eficiencia" : "outro";
+        return "nenhum";
+    }
+
+    int GravarModo(string modo) => modo == "eficiencia" ? ModoEficiencia is int i ? Acao(pronto, 13 + i) : 12 : VoltarAjustesDoDriver();
+
+    int VoltarAjustesDoDriver() => ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Slot(tuning, 5))(tuning, gpu);
+
+    void SairDoModoPronto(List<string> falhas)
+    {
+        if (LerModo() is null or "nenhum") return;
+        int r = VoltarAjustesDoDriver();
+        if (LerModo() != "nenhum") falhas.Add($"modo pronto da placa de vídeo ({OriginaisDeVideo.MotivoDoDriver(r)})");
+    }
+
     public List<string> AplicarGpu(ConfigPlacaDeVideo alvo)
     {
         var falhas = new List<string>();
@@ -507,6 +536,14 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             if (!Aberto) { falhas.Add("placa de vídeo: " + Motivo); return falhas; }
             void Campo(string campo, string nome, IntPtr o, int? desejado, int? fabrica, int set, int get) =>
                 originais.Aplicar(falhas, "placaDeVideo." + campo, nome, Txt(desejado), () => Txt(Int(o, get)), v => SetInt(o, set, int.Parse(v, CultureInfo.InvariantCulture)), Txt(fabrica));
+            var modoAntes = LerModo();
+            bool eficiencia = alvo.Modo == "eficiencia";
+            void Modo() => originais.Aplicar(falhas, "placaDeVideo.modo", "modo de eficiência", alvo.Modo, () => ModoEficiencia is null ? null : LerModo(), GravarModo, "nenhum");
+            if (!eficiencia)
+            {
+                Modo();
+                if (Json.Texto(alvo) != Json.Texto(new ConfigPlacaDeVideo())) SairDoModoPronto(falhas);
+            }
             // Ordem do Adrenalin: energia, clock máximo antes do mínimo, tensão, memória.
             Campo("limiteEnergia", "limite de energia", power, alvo.LimiteEnergia, power == IntPtr.Zero ? null : Fabrica(power, powerVersao == 1, 10) ?? 0, 5, 4);
             Campo("clockMax", "clock máximo", gfx, alvo.ClockMax, Fabrica(gfx, gfxVersao == 21, 13), 8, 7);
@@ -515,7 +552,10 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             Campo("clockMemoria", "clock da memória", vram, alvo.ClockMemoria, Fabrica(vram, vramVersao == 21, 10), 9, 8);
             bool tempos = vram != IntPtr.Zero && Bool(vram, 3);
             originais.Aplicar(falhas, "placaDeVideo.memoriaRapida", "tempos da memória", Txt(alvo.MemoriaRapida), () => tempos ? Txt(TempoMemoria()) : null, v => SetInt(vram, 6, v == "true" ? 1 : 0), "false");
+            if (eficiencia) Modo();
             GravarOriginais();
+            // Entrar num modo pronto ou sair dele apaga a curva das ventoinhas.
+            if (LerModo() != modoAntes && pedidoVentoinha is not null) falhas.AddRange(AplicarVentoinha(pedidoVentoinha));
         }
         return falhas;
     }
@@ -526,10 +566,14 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
         lock (trava)
         {
             if (!Aberto || fan == IntPtr.Zero) { if (v.Modo == "curva") falhas.Add("ventoinha da placa de vídeo (não disponível)"); return falhas; }
+            pedidoVentoinha = v;
             var pedida = v.Modo == "curva" && v.Curva.Count == 5 ? TextoCurva(v.Curva) : null;
+            // Com um modo pronto ativo o driver responde que aceitou a curva e não a aplica.
+            bool curvaDoModo = originais.Tem("placaDeVideo.modo") && LerModo() == "eficiencia";
+            if (pedida is not null && !curvaDoModo) SairDoModoPronto(falhas);
             var alvo = pedida ?? originais.Valores.GetValueOrDefault("ventoinhas.gpu.curva");
             int ponto = -1, antes = falhas.Count;
-            originais.Aplicar(falhas, "ventoinhas.gpu.curva", "curva da placa de vídeo", pedida,
+            if (!curvaDoModo) originais.Aplicar(falhas, "ventoinhas.gpu.curva", "curva da placa de vídeo", pedida,
                 () => { var lida = LerCurva(4); return lida is null ? null : alvo is not null && Perto(lida, PontosDe(alvo)) ? alvo : TextoCurva(lida); },
                 x => GravarCurva(PontosDe(x), out ponto), fanVersao == 1 && LerCurva(23) is { Count: > 0 } deFabrica ? TextoCurva(deFabrica) : null);
             if (falhas.Count > antes && ponto >= 0) falhas[^1] += $", no ponto {ponto + 1}";
@@ -590,7 +634,7 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
         lock (trava)
         {
             if (!Aberto || tuning == IntPtr.Zero) return false;
-            ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)Slot(tuning, 5))(tuning, gpu);
+            VoltarAjustesDoDriver();
             originais.TirarGrupo("placaDeVideo.");
             originais.TirarGrupo("ventoinhas.gpu.");
             GravarOriginais();
@@ -606,7 +650,9 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             pedido3D = alvo;
             bool rsr = Ler("rsr") == "true";
             var inteiras = rsr ? new() : TelasComEscalaInteira();
-            var falhas = AjustesGraficos.Aplicar(this, alvo, originais);
+            var falhas = new List<string>();
+            if (alvo.Rsr == true && pedidoTelas is not null) GravarTelas(pedidoTelas, falhas);
+            falhas.AddRange(AjustesGraficos.Aplicar(this, alvo, originais));
             // O RSR derruba a escala inteira das telas, e o driver não a devolve quando ele é desligado.
             if (!rsr && Ler("rsr") == "true")
                 foreach (var id in inteiras.Except(TelasComEscalaInteira()).Where(id => AjusteDa(id)?.EscalaInteira is null)) originais.Guardar($"telas.{id}.escalaInteira", "true");
@@ -694,8 +740,10 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
             }
             Liga("freesync", "FreeSync", 9, alvo.FreeSync);
             Liga("vsr", "resolução virtual", 10, alvo.Vsr);
-            void Escala() => Liga("escalaGpu", "escala pela placa de vídeo", 11, alvo.EscalaGpu);
-            bool desligar = (Txt(alvo.EscalaGpu) ?? originais.Valores.GetValueOrDefault($"telas.{id}.escalaGpu")) == "false";
+            // O driver liga o RSR com a escala desligada, mas ele fica sem efeito.
+            bool? escalaGpu = pedido3D?.Rsr == true && LigadoNaTela(11, d) is not null ? true : alvo.EscalaGpu;
+            void Escala() => Liga("escalaGpu", "escala pela placa de vídeo", 11, escalaGpu);
+            bool desligar = (Txt(escalaGpu) ?? originais.Valores.GetValueOrDefault($"telas.{id}.escalaGpu")) == "false";
             if (!desligar) Escala();
             Lista("modoEscala", "modo de escala", 12, ModosEscala, alvo.ModoEscala);
             if (alvo.EscalaInteira == true && LigadoNaTela(13, d) is null) falhas.Add($"{nome}: escala inteira (requer a escala pela placa de vídeo ligada)");
@@ -889,8 +937,8 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
     {
         lock (trava)
         {
-            foreach (var p in new[] { gfx, vram, fan, power, perf, multimidia, dsrv3, dsrv, s3d, tuning, gpu }) Rel(p);
-            gfx = vram = fan = power = perf = multimidia = dsrv3 = dsrv = s3d = tuning = gpu = IntPtr.Zero;
+            foreach (var p in new[] { gfx, vram, fan, power, pronto, perf, multimidia, dsrv3, dsrv, s3d, tuning, gpu }) Rel(p);
+            gfx = vram = fan = power = pronto = perf = multimidia = dsrv3 = dsrv = s3d = tuning = gpu = IntPtr.Zero;
             s3dVersao = 0;
             if (dll != IntPtr.Zero)
             {

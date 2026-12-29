@@ -24,7 +24,7 @@ interface IPlacaDeVideo : IDisposable
 
     static readonly string[] Campos =
     {
-        "placaDeVideo.clockMin", "placaDeVideo.clockMax", "placaDeVideo.tensao", "placaDeVideo.limiteEnergia", "placaDeVideo.clockMemoria", "placaDeVideo.memoriaRapida",
+        "placaDeVideo.modo", "placaDeVideo.clockMin", "placaDeVideo.clockMax", "placaDeVideo.tensao", "placaDeVideo.limiteEnergia", "placaDeVideo.clockMemoria", "placaDeVideo.memoriaRapida",
         "ventoinhas.gpu.velocidade", "ventoinhas.gpu.temperatura", "ventoinhas.gpu.paradaEmRepouso", "ventoinhas.gpu.ruidoMinimo",
     };
 

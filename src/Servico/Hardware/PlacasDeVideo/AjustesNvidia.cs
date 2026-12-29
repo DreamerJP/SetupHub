@@ -95,7 +95,7 @@ sealed unsafe class AjustesNvidia : IAjustesPlacaDeVideo
     public void Faixas(Faixas f)
     {
         const string semCaminho = "o driver NVIDIA não aceita este ajuste por este caminho";
-        foreach (var k in new[] { "placaDeVideo.clockMin", "placaDeVideo.clockMax", "placaDeVideo.tensao", "placaDeVideo.clockMemoria", "placaDeVideo.memoriaRapida", "ventoinhas.gpu.paradaEmRepouso", "ventoinhas.gpu.ruidoMinimo" })
+        foreach (var k in new[] { "placaDeVideo.modo", "placaDeVideo.clockMin", "placaDeVideo.clockMax", "placaDeVideo.tensao", "placaDeVideo.clockMemoria", "placaDeVideo.memoriaRapida", "ventoinhas.gpu.paradaEmRepouso", "ventoinhas.gpu.ruidoMinimo" })
             f.Campos[k] = new Faixa { Disponivel = false, Motivo = semCaminho };
         if (!Pronto)
         {

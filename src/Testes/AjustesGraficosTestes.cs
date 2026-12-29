@@ -39,6 +39,23 @@ public sealed class AjustesGraficosTestes
 
     static Dictionary<string, string> Foto(DriverFalso d) => new(d.V);
 
+    [Fact]
+    public void Trocar_entre_os_perfis_prontos_aplica_cada_um_por_inteiro_e_volta()
+    {
+        var d = new DriverFalso();
+        foreach (var (k, v) in new[] { ("afmfBusca", "automatica"), ("afmfDesempenho", "automatico"), ("afmfResposta", "repetir") }) d.V[k] = v;
+        var antes = Foto(d);
+        var o = new OriginaisDeVideo();
+        var perfis = Padroes.PerfisProntos(new Config());
+        foreach (var i in new[] { 0, 1, 2, 0, 2, 1, 0 })
+        {
+            Assert.Empty(AjustesGraficos.Aplicar(d, perfis[i].Graficos!, o));
+            foreach (var (k, v) in AjustesGraficos.Valores(perfis[i].Graficos!)) Assert.Equal(v, d.V[k]);
+        }
+        Assert.Empty(AjustesGraficos.Aplicar(d, new Ajustes3D(), o));
+        Assert.Equal(antes.OrderBy(x => x.Key), Foto(d).OrderBy(x => x.Key));
+    }
+
     // O nível gravado com o recurso ligado volta antes de ele ser desligado, então a volta inteira tem de bater.
     static void IdaEVolta(Ajustes3D pedido, Action<DriverFalso>? conferir = null, Action<DriverFalso>? preparar = null)
     {

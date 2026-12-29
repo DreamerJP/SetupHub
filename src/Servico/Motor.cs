@@ -331,7 +331,7 @@ sealed partial class Motor
         if (e.Gpu.FanPorcentagem is double gp) l["pct.gpu"] = gp;
         e.NoiteAtiva = noite;
         e.Perfil = c.PerfilAtivo;
-        e.PerfilAlterado = DiferencaPerfil.Alterado(c);
+        e.PerfilAlterado = DiferencaPerfil.Alterado(c, faixas);
         e.UltimaTroca = ultimaTroca.Length > 0 ? ultimaTroca : null;
         e.Luz = new LeituraLuz { Ligada = c.Luz.Ligada, Plano = JogoNaConfig(c)?.Luz ?? c.Luz.Plano, Disponivel = luz.Disponivel, Erro = luz.Falha };
         e.AgenteConectado = agente is not null;
@@ -486,7 +486,7 @@ sealed partial class Motor
     }
 
     // Aplicar um perfil não grava de volta nele: com campo travado, a cópia aplicada vem sem o valor que o perfil guarda.
-    async Task<ResultadoAplicar> Trocar(Config novo, string origem, bool gravar = true, bool guardarNoPerfil = true)
+    async Task<ResultadoAplicar> Trocar(Config novo, string origem, bool gravar = true, bool guardarNoPerfil = true, bool regravarPlacaDeVideo = false)
     {
         Config anterior;
         lock (trava) anterior = config;
@@ -506,7 +506,7 @@ sealed partial class Motor
         }
         lock (trava) config = novo;
         if (gravar) GravarConfig(novo);
-        var r = await AplicarAreas(novo, anterior, inicioServico: false);
+        var r = await AplicarAreas(novo, anterior, inicioServico: false, regravarPlacaDeVideo);
         _ = Evento("config", null);
         return r;
     }

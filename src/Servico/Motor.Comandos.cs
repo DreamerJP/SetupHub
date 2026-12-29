@@ -336,7 +336,7 @@ sealed partial class Motor
                     ct.ThrowIfCancellationRequested();
                     if (!resp.Ok) throw new ErroSetupHub(resp.Erro ?? "falhou");
                     var tensao = Json.Ler<int>(resp.Dados);
-                    var n = Copia(); n.PlacaDeVideo.Tensao = tensao;
+                    var n = Copia(); n.PlacaDeVideo.Tensao = tensao; n.PlacaDeVideo.Modo = null;
                     lock (trava) { GuardaPerfil.NoAtivo(n, config); config = n; }
                     GravarConfig(n);
                     maquina.GpuConfirmada = Json.Copia(n.PlacaDeVideo); maquina.GpuPendente = null; SalvarMaquina();
@@ -353,7 +353,12 @@ sealed partial class Motor
                     ?? throw new ErroSetupHub($"A tela \"{pedida}\" não existe. Telas: {string.Join(", ", faixas.Telas.Select(t => t.Nome))}.");
                 int l = I(a, "largura") ?? 0, h = I(a, "altura") ?? 0, hz = I(a, "hz") ?? 0;
                 bool criar = S(a, "acao") == "criar";
-                if (criar && Temporizacao.Recusa(l, h, hz) is string recusa) throw new ErroSetupHub($"Resolução recusada: {recusa}.");
+                if (criar)
+                {
+                    await RelerFaixas();
+                    tela = faixas.Telas.FirstOrDefault(t => t.Id == tela.Id) ?? throw new ErroSetupHub($"A tela \"{tela.Nome}\" não está mais ligada.");
+                    if (tela.Limites.Recusa(l, h, hz) is string recusa) throw new ErroSetupHub($"Resolução recusada: {recusa}.");
+                }
                 var r = await ag.PedirAsync("agente.resolucao", Json.Elemento(new PedidoResolucao { Tela = tela.Id, Criar = criar, Largura = l, Altura = h, Hz = hz }), 30000);
                 if (!r.Ok) throw new ErroSetupHub($"{l} × {h} a {hz} Hz: {r.Erro ?? "o driver não respondeu"}.");
                 Registro.Info($"Resolução {l} × {h} a {hz} Hz {(criar ? "criada" : "excluída")} na tela {tela.Nome}.");

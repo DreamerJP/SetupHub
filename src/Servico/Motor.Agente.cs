@@ -46,7 +46,18 @@ sealed partial class Motor
         await RelerFaixas();
         // Logo depois do login o driver ainda responde que não aceita recursos que aceita.
         await Task.Delay(30000);
-        if (agente == c) await RelerFaixas();
+        if (agente != c) return;
+        await RelerFaixas();
+        await AtualizarPerfisProntos();
+    }
+
+    async Task AtualizarPerfisProntos()
+    {
+        Config n;
+        lock (trava) n = Json.Copia(config);
+        if (!Padroes.AtualizarPerfisProntos(n, faixas)) return;
+        try { await Trocar(n, "perfis prontos atualizados", guardarNoPerfil: false); }
+        catch (ErroSetupHub e) { Registro.Aviso("Perfis prontos não atualizados: " + e.Message); }
     }
 
     // Faixas em disco podem ser de outra versão; a limpeza é por grupo, não por área, porque o serviço grava na mesma área ("ventoinhas.placa").

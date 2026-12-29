@@ -343,7 +343,7 @@ sealed class Processador : Tela
     {
         var lim = LimiteTemperaturaCpu;
         var cor = CorCpu(e.Cpu.TempMaisQuente);
-        temp.Text = e.Cpu.TempMaisQuente is double t ? $"{t:0}°" : "–"; temp.Foreground = cor;
+        temp.Text = K.N(e.Cpu.TempMaisQuente); temp.Foreground = cor;
         medidor.Valor(Proporcao(e.Cpu.TempMaisQuente, lim), cor);
         limite.Text = lim is double limiteCpu ? $"limite {limiteCpu:0} °C" : "limite não lido";
         consumo.Text = K.N(e.Cpu.Consumo);

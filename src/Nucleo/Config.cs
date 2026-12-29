@@ -17,6 +17,7 @@ public sealed class Config
     public ConfigEnergia Energia { get; set; } = new();
     public ConfigWindows Windows { get; set; } = new();
     public List<Perfil> Perfis { get; set; } = new();
+    public int VersaoPerfis { get; set; }
     public List<Alerta> Alertas { get; set; } = new();
     public ConfigAparencia Aparencia { get; set; } = new();
     // Gravado pelo serviço: ajuste de processador ou de placa de vídeo levado para outro hardware não é aplicado lá.
@@ -159,6 +160,7 @@ public sealed class ConfigProcessador
 
 public sealed class ConfigPlacaDeVideo
 {
+    public string? Modo { get; set; }
     public int? ClockMin { get; set; }
     public int? ClockMax { get; set; }
     public int? Tensao { get; set; }

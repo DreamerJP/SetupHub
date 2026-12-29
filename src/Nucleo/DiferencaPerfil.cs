@@ -3,16 +3,30 @@ namespace SetupHub.Nucleo;
 // Critério único do serviço (perfil alterado) e da janela (o que ainda vale do perfil).
 public static class DiferencaPerfil
 {
-    static readonly Dictionary<string, Func<Perfil, Config, bool>> Diferente = new()
+    static readonly Dictionary<string, Func<Perfil, Config, Faixas, bool>> Diferente = new()
     {
-        ["ventoinhas"] = (p, c) => p.Ventoinhas is not null && CurvasVentoinhas(VentoinhasDoPerfil(p, c)) != CurvasVentoinhas(c.Ventoinhas),
-        ["luz"] = (p, c) => p.Luz is not null && (p.Luz.Plano != c.Luz.Plano || p.Luz.Ligada != c.Luz.Ligada),
-        ["processador"] = (p, c) => p.Processador is not null && Json.Texto(p.Processador) != Json.Texto(c.Processador),
-        ["placaDeVideo"] = (p, c) => p.PlacaDeVideo is not null && Json.Texto(p.PlacaDeVideo) != Json.Texto(c.PlacaDeVideo),
-        ["graficos"] = (p, c) => p.Graficos is not null && Json.Texto(p.Graficos) != Json.Texto(c.Jogos.Global),
-        ["sobreposicao"] = (p, c) => p.Sobreposicao is not null && Json.Texto(p.Sobreposicao) != Json.Texto(c.Jogos.Sobreposicao),
-        ["energia"] = (p, c) => p.Energia is not null && p.Energia.Plano != c.Energia.Plano,
+        ["ventoinhas"] = (p, c, _) => p.Ventoinhas is not null && CurvasVentoinhas(VentoinhasDoPerfil(p, c)) != CurvasVentoinhas(c.Ventoinhas),
+        ["luz"] = (p, c, _) => p.Luz is not null && (p.Luz.Plano != c.Luz.Plano || p.Luz.Ligada != c.Luz.Ligada),
+        ["processador"] = (p, c, f) => Mudou(p.Processador, c.Processador, f, "processador"),
+        ["placaDeVideo"] = (p, c, f) => DaPlaca(f, "placaDeVideo") && Mudou(ComLimite(p.PlacaDeVideo), ComLimite(c.PlacaDeVideo)!, f, "placaDeVideo"),
+        ["graficos"] = (p, c, f) => DaPlaca(f, "graficos") && Mudou(p.Graficos, c.Jogos.Global, f, "graficos"),
+        ["sobreposicao"] = (p, c, _) => p.Sobreposicao is not null && Json.Texto(p.Sobreposicao) != Json.Texto(c.Jogos.Sobreposicao),
+        ["energia"] = (p, c, _) => p.Energia is not null && p.Energia.Plano != c.Energia.Plano,
     };
+
+    static bool Mudou<T>(T? doPerfil, T atual, Faixas f, string area) where T : class =>
+        doPerfil is not null && Json.Texto(doPerfil) != Json.Texto(atual)
+        && Json.Texto(Validacao.SemTravados(doPerfil, f, area)) != Json.Texto(Validacao.SemTravados(atual, f, area));
+
+    static ConfigPlacaDeVideo? ComLimite(ConfigPlacaDeVideo? g)
+    {
+        if (g is null || g.LimiteEnergia is not null) return g;
+        var r = Json.Copia(g);
+        r.LimiteEnergia = 0;
+        return r;
+    }
+
+    static bool DaPlaca(Faixas f, string area) => f.AreasLidas.Contains(area) && Validacao.PlacaDeVideoSemAjustes(f) is null;
 
     // Nomes, grupos e modo noite são da máquina e ficam fora da comparação.
     public static string CurvasVentoinhas(ConfigVentoinhas v) =>
@@ -29,12 +43,12 @@ public static class DiferencaPerfil
         return v;
     }
 
-    public static bool Area(Perfil p, Config c, string area) => Diferente.TryGetValue(area, out var f) && f(p, c);
+    public static bool Area(Perfil p, Config c, string area, Faixas f) => Diferente.TryGetValue(area, out var d) && d(p, c, f);
 
-    public static bool Alterado(Config c)
+    public static bool Alterado(Config c, Faixas f)
     {
         var p = c.Perfis.FirstOrDefault(x => x.Nome == c.PerfilAtivo);
         if (p is null) return false;
-        return p.Areas.Any(a => Area(p, c, a));
+        return p.Areas.Any(a => Area(p, c, a, f));
     }
 }

@@ -28,6 +28,7 @@ sealed class PlacaDeVideo : Tela
     Chave zero = null!;
     GraficoCurva curva = null!;
     Segmentado curvaModo = null!;
+    TextBlock notaCurva = null!;
     readonly List<(CampoNum t, CampoNum p)> pontos = new();
     Grid gradePontos = null!;
     TextBlock assistTxt = null!;
@@ -91,8 +92,8 @@ sealed class PlacaDeVideo : Tela
 
     Border MontarDesempenho()
     {
-        modo = new Segmentado(new[] { ("auto", "Automático"), ("manual", "Manual") }, 32, 104);
-        modo.Escolheu += v => _ = Modo(v == "manual");
+        modo = new Segmentado(new[] { ("auto", "Automático"), ("eficiencia", "Eficiência"), ("manual", "Manual") }, 32, 100);
+        modo.Escolheu += v => _ = Modo(v);
         camposPainel = new StackPanel();
         foreach (var (campo, nome, un) in Campos)
         {
@@ -143,10 +144,15 @@ sealed class PlacaDeVideo : Tela
         "limiteEnergia" => g.LimiteEnergia, "tensao" => g.Tensao, "clockMax" => g.ClockMax, "clockMin" => g.ClockMin, _ => g.ClockMemoria,
     };
 
-    async Task Modo(bool m)
+    async Task Modo(string v)
     {
-        manual = m;
-        if (!m)
+        manual = v == "manual";
+        if (manual && Cfg?.PlacaDeVideo.Modo is not null) rascunho = new ConfigPlacaDeVideo { LimiteEnergia = 0 };
+        else if (v == "eficiencia")
+        {
+            if (Cfg?.PlacaDeVideo.Modo is null) await Gravar(c => c.PlacaDeVideo = new ConfigPlacaDeVideo { Modo = v }, "Placa de vídeo no modo de eficiência do fabricante.");
+        }
+        else if (!manual)
         {
             if (Cfg?.PlacaDeVideo is { } g && Json.Texto(g) != Json.Texto(new ConfigPlacaDeVideo()))
                 await Fazer("placaDeVideo.padrao", null, "Placa de vídeo em modo automático, padrão de fábrica.");
@@ -180,7 +186,10 @@ sealed class PlacaDeVideo : Tela
         linhaRapida.Visibility = fr is { Disponivel: true } ? Visibility.Visible : Visibility.Collapsed;
         rapidaMem.Ligada = rascunho.MemoriaRapida ?? fr?.Atual == 1;
         rapidaMem.IsEnabled = manual;
-        modo.Selecionar(manual ? "manual" : "auto");
+        modo.Selecionar(manual ? "manual" : c?.PlacaDeVideo.Modo ?? "auto");
+        modo.Habilitar("eficiencia", Fx?.Campos.GetValueOrDefault("placaDeVideo.modo") is { Disponivel: true });
+        curvaModo.IsEnabled = c?.PlacaDeVideo.Modo is null;
+        notaCurva.Visibility = c?.PlacaDeVideo.Modo is null ? Visibility.Collapsed : Visibility.Visible;
         aplicar.IsEnabled = manual && c is not null && Json.Texto(rascunho) != Json.Texto(c.PlacaDeVideo);
         bool Vale(string k) => Fx?.Campos.GetValueOrDefault(k) is { Disponivel: true };
         linhaZero.Visibility = Vale("ventoinhas.gpu.paradaEmRepouso") ? Visibility.Visible : Visibility.Collapsed;
@@ -213,7 +222,7 @@ sealed class PlacaDeVideo : Tela
         return cartaoVentoinhas = K.Cartao(K.Col(10, K.Titulo("Ventoinhas da placa"),
             linhaZero,
             K.LinhaAjuste("Curva", curvaModo, 196, 40),
-            fundo, gradePontos));
+            fundo, gradePontos, notaCurva = K.Nota("No modo de eficiência, a curva é a do fabricante.")));
     }
 
     async Task ModoCurva(string v)
@@ -255,11 +264,12 @@ sealed class PlacaDeVideo : Tela
     protected override void Config(Config c)
     {
         rascunho = Json.Copia(c.PlacaDeVideo);
-        manual = manual || Json.Texto(c.PlacaDeVideo) != Json.Texto(new ConfigPlacaDeVideo());
+        manual = c.PlacaDeVideo.Modo is null && (manual || Json.Texto(c.PlacaDeVideo) != Json.Texto(new ConfigPlacaDeVideo()));
         Atualizar();
         zero.Ligada = c.Ventoinhas.Gpu.ParadaEmRepouso ?? Fx?.Campos.GetValueOrDefault("ventoinhas.gpu.paradaEmRepouso")?.Atual == 1;
-        curvaModo.Selecionar(c.Ventoinhas.Gpu.Modo);
-        var pts = c.Ventoinhas.Gpu.Modo == "curva" && c.Ventoinhas.Gpu.Curva.Count == 5 ? c.Ventoinhas.Gpu.Curva : null;
+        bool propria = c.PlacaDeVideo.Modo is null && c.Ventoinhas.Gpu.Modo == "curva";
+        curvaModo.Selecionar(propria ? "curva" : "auto");
+        var pts = propria && c.Ventoinhas.Gpu.Curva.Count == 5 ? c.Ventoinhas.Gpu.Curva : null;
         for (int i = 0; i < 5; i++)
         {
             pontos[i].t.Definir(pts?[i].T); pontos[i].p.Definir(pts?[i].P);
@@ -275,7 +285,7 @@ sealed class PlacaDeVideo : Tela
     {
         var g = e.Gpu;
         var cor = CorGpu(g.TempMaisQuente);
-        quente.Text = g.TempMaisQuente is double q ? $"{q:0}°" : "–"; quente.Foreground = cor;
+        quente.Text = K.N(g.TempMaisQuente); quente.Foreground = cor;
         notaQuente.Text = NotaGpu(g);
         medidor.Valor(null, cor);
         var lim = ConsumoMaximoGpu;

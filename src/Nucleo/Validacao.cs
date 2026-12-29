@@ -120,9 +120,10 @@ public static partial class Validacao
             var velho = anterior.Jogos.Lista.FirstOrDefault(x => x.Executavel == j.Executavel)?.Graficos;
             e.AddRange(AjustesGraficos.Conflitos(j.Graficos!).Except(velho is null ? new() : AjustesGraficos.Conflitos(velho)).Select(x => $"jogo {j.Nome}: {x}"));
         }
-        static IEnumerable<string> SemEscala(Config x) => x.Jogos.Global.Rsr == true ? x.Telas.Lista.Where(t => t.EscalaGpu == false).Select(t => t.Nome.Length > 0 ? t.Nome : t.Id) : Enumerable.Empty<string>();
+        if (c.Jogos.Global.Rsr != true || anterior.Jogos.Global.Rsr != true) return;
+        static IEnumerable<string> SemEscala(Config x) => x.Telas.Lista.Where(t => t.EscalaGpu == false).Select(t => t.Nome.Length > 0 ? t.Nome : t.Id);
         foreach (var tela in SemEscala(c).Except(SemEscala(anterior)))
-            e.Add($"o Radeon Super Resolution precisa da escala pela placa de vídeo, desligada na tela \"{tela}\": ligue a escala ou desligue o Radeon Super Resolution.");
+            e.Add($"o Radeon Super Resolution precisa da escala pela placa de vídeo na tela \"{tela}\": desligue ele antes.");
     }
 
     static void VentoinhaDaPlacaDeVideo(VentoinhaGpu g, VentoinhaGpu antes, Faixas f, List<string> e)
@@ -372,6 +373,10 @@ public static partial class Validacao
         Campo(f, "placaDeVideo.limiteEnergia", g.LimiteEnergia, "Limite de energia", pre, e);
         Campo(f, "placaDeVideo.clockMemoria", g.ClockMemoria, "Clock da memória de vídeo", pre, e);
         Opcao(f, "placaDeVideo.memoriaRapida", g.MemoriaRapida, "Tempos rápidos da memória", pre, e);
+        if (g.Modo is null) return;
+        if (g.Modo != "eficiencia") e.Add(pre + $"Modo da placa de vídeo \"{g.Modo}\" não existe (eficiencia, ou vazio para nenhum).");
+        else Opcao(f, "placaDeVideo.modo", g.Modo, "Modo de eficiência", pre, e);
+        if (Json.Texto(g) != Json.Texto(new ConfigPlacaDeVideo { Modo = g.Modo })) e.Add(pre + "O modo de eficiência define sozinho os limites da placa de vídeo: deixe os outros ajustes dela vazios ou desligue o modo.");
     }
 
     static void Graficos(Ajustes3D a, Faixas f, List<string> e, string onde)

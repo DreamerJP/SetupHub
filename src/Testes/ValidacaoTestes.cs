@@ -181,6 +181,7 @@ public sealed class ValidacaoTestes
         f.AreasLidas.Add("graficos"); f.AreasLidas.Add("telas");
         foreach (var r in AjustesGraficos.Recursos) f.Campos["graficos." + r.Campo] = new Faixa { Max = 1 };
         foreach (var n in AjustesGraficos.Recursos.SelectMany(r => r.Niveis)) f.Campos["graficos." + n.Campo] = new Faixa { Max = 140 };
+        f.Campos["graficos.chillFps"] = new Faixa { Min = 30, Max = 300, Passo = 1 };
         f.Campos["ventoinhas.gpu.ruidoMinimo"] = new Faixa { Disponivel = false, Motivo = "o driver não oferece" };
         f.Telas.Add(new InfoTela { Id = "1", Nome = "Tela", Suporta = { "escalaGpu", "modoEscala" } });
         f.Campos["telas.1.escalaInteira"] = new Faixa { Disponivel = false, Motivo = "requer a escala pela placa de vídeo ligada" };
@@ -206,7 +207,94 @@ public sealed class ValidacaoTestes
         var novo = Json.Copia(anterior); novo.Jogos.Global.Fsr = true;
         Assert.Empty(Validacao.Conferir(novo, f, Maquina, anterior));
         Assert.Single(Conferir(f, c => c.Jogos.Global.TesselacaoNivel = 5, comAnterior: true));
-        Assert.Single(Conferir(f, c => { c.Jogos.Global.Rsr = true; c.Telas.Lista.Add(new AjusteTela { Id = "1", EscalaGpu = false }); }, comAnterior: true));
+        static void SemEscala(Config c) => c.Telas.Lista.Add(new AjusteTela { Id = "1", EscalaGpu = false });
+        Assert.Empty(Conferir(f, c => { c.Jogos.Global.Rsr = true; SemEscala(c); }, comAnterior: true));
+        var comRsr = Padrao(f); comRsr.Jogos.Global.Rsr = true;
+        var desligada = Json.Copia(comRsr); SemEscala(desligada);
+        Assert.Single(Validacao.Conferir(desligada, f, Maquina, comRsr));
+    }
+
+    static Faixas ComPlaca()
+    {
+        var f = ComVideo();
+        f.AreasLidas.Add("placaDeVideo");
+        f.Campos["placaDeVideo.modo"] = new Faixa { Max = 1 };
+        f.Campos["placaDeVideo.limiteEnergia"] = new Faixa { Min = -30, Max = 10, Passo = 1, Unidade = "%" };
+        return f;
+    }
+
+    [Fact]
+    public void Modo_de_eficiencia_nao_convive_com_outros_ajustes_da_placa()
+    {
+        Assert.Empty(Conferir(ComPlaca(), c => c.PlacaDeVideo.Modo = "eficiencia", comAnterior: true));
+        Assert.Single(Conferir(ComPlaca(), c => { c.PlacaDeVideo.Modo = "eficiencia"; c.PlacaDeVideo.LimiteEnergia = 10; }, comAnterior: true));
+        Assert.Single(Conferir(ComPlaca(), c => c.PlacaDeVideo.Modo = "outro", comAnterior: true));
+        var sem = ComPlaca(); sem.Campos["placaDeVideo.modo"] = new Faixa { Disponivel = false, Motivo = "sem modo no teste" };
+        Assert.Contains("sem modo no teste", Assert.Single(Conferir(sem, c => c.PlacaDeVideo.Modo = "eficiencia", comAnterior: true)));
+    }
+
+    // Os valores de fábrica dos perfis até a versão 1.64.
+    static Config Antiga(Faixas f)
+    {
+        var c = Padrao(f);
+        foreach (var p in c.Perfis)
+        {
+            bool forte = p.Nome == "Desempenho";
+            p.PlacaDeVideo = new ConfigPlacaDeVideo { LimiteEnergia = forte ? 10 : null };
+            p.Graficos = forte ? new Ajustes3D { AntiLag = true } : null;
+            if (!forte) p.Areas.Remove("graficos");
+        }
+        return c;
+    }
+
+    [Fact]
+    public void Perfis_prontos_antigos_recebem_os_valores_novos_uma_vez()
+    {
+        var f = ComPlaca();
+        var c = Antiga(f); c.Jogos.Global.AntiLag = true;
+        Assert.True(Padroes.AtualizarPerfisProntos(c, f));
+        foreach (var novo in Padroes.PerfisProntos(c))
+        {
+            var p = c.Perfis.First(x => x.Nome == novo.Nome);
+            Assert.Equal(Json.Texto(novo.Graficos), Json.Texto(p.Graficos));
+            Assert.Equal(Json.Texto(novo.PlacaDeVideo), Json.Texto(p.PlacaDeVideo));
+            Assert.Contains("graficos", p.Areas);
+        }
+        Assert.False(DiferencaPerfil.Area(c.Perfis.First(p => p.Nome == c.PerfilAtivo), c, "graficos", f));
+        Assert.Empty(Validacao.Conferir(c, f, Maquina, Antiga(f)));
+        Assert.False(Padroes.AtualizarPerfisProntos(c, f));
+    }
+
+    [Fact]
+    public void Perfil_pronto_mudado_a_mao_fica_como_esta()
+    {
+        var f = ComPlaca();
+        var c = Antiga(f);
+        c.Perfis[0].PlacaDeVideo!.LimiteEnergia = -20;
+        c.Perfis[2].Graficos!.Nitidez = true;
+        var antes = Json.Copia(c);
+        Assert.True(Padroes.AtualizarPerfisProntos(c, f));
+        Assert.Equal(Json.Texto(antes.Perfis[0]), Json.Texto(c.Perfis[0]));
+        Assert.Equal(Json.Texto(antes.Perfis[2]), Json.Texto(c.Perfis[2]));
+        var global = Antiga(f); global.Jogos.Global.Nitidez = true;
+        antes = Json.Copia(global);
+        Padroes.AtualizarPerfisProntos(global, f);
+        Assert.Equal(Json.Texto(antes.Perfis), Json.Texto(global.Perfis));
+        Assert.Equal(Json.Texto(antes.Jogos), Json.Texto(global.Jogos));
+    }
+
+    [Fact]
+    public void Ajuste_que_a_placa_nao_aceita_nao_conta_como_perfil_alterado()
+    {
+        var f = ComPlaca();
+        var c = Padrao(f);
+        var p = c.Perfis.First(x => x.Nome == c.PerfilAtivo);
+        c.Jogos.Global = Json.Copia(p.Graficos!); c.Jogos.Global.Fsr = null;
+        Assert.True(DiferencaPerfil.Area(p, c, "graficos", f));
+        f.Campos["graficos.fsr"] = new Faixa { Disponivel = false, Motivo = "sem suporte" };
+        Assert.False(DiferencaPerfil.Area(p, c, "graficos", f));
+        f.AreasLidas.Remove("graficos"); c.Jogos.Global = new Ajustes3D();
+        Assert.False(DiferencaPerfil.Area(p, c, "graficos", f));
     }
 
     [Fact]

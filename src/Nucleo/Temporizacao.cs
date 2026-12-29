@@ -21,10 +21,4 @@ public static class Temporizacao
     // Na norma, a duração do pulso vertical identifica a proporção da tela.
     static int Pulso(int l, int a) =>
         l * 3 == a * 4 ? 4 : l * 9 == a * 16 ? 5 : l * 10 == a * 16 ? 6 : l * 4 == a * 5 || l * 9 == a * 15 ? 7 : 10;
-
-    public static string? Recusa(int largura, int altura, int hz) =>
-        largura is < 320 or > 15360 ? $"largura de {largura} pixels: aceito de 320 a 15360"
-        : altura is < 200 or > 8640 ? $"altura de {altura} pixels: aceito de 200 a 8640"
-        : hz is < 24 or > 500 ? $"{hz} Hz: aceito de 24 a 500 Hz"
-        : null;
 }

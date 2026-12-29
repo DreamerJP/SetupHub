@@ -54,11 +54,23 @@ static class TelasWindows
         return EnumDisplayDevicesW(dispositivo, 0, ref d, 1) && d.DeviceID.Split('#') is { Length: >= 3 } p ? $@"DISPLAY\{p[1]}\{p[2]}" : null;
     }
 
-    public static bool InformaSincroniaVariavel(string dispositivo)
+    public static byte[]? Ficha(string dispositivo)
     {
-        if (Aparelho(dispositivo) is not { } id) return false;
+        if (Aparelho(dispositivo) is not { } id) return null;
         using var k = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{id}\Device Parameters");
-        return k?.GetValue("EDID") is byte[] ficha && Edid.InformaSincroniaVariavel(ficha);
+        return k?.GetValue("EDID") is byte[] { Length: >= 128 } ficha ? ficha : null;
+    }
+
+    // Com a tela girada, o Windows lista largura e altura trocadas.
+    public static List<ResolucaoPropria> Modos(string dispositivo)
+    {
+        var r = new HashSet<(int, int, int)>();
+        var m = new DevMode { dmSize = (short)Marshal.SizeOf<DevMode>() };
+        if (!EnumDisplaySettingsW(dispositivo, -1, ref m)) return new();
+        bool girada = m.dmDisplayOrientation % 2 == 1;
+        for (int k = 0; EnumDisplaySettingsW(dispositivo, k, ref m); k++)
+            r.Add(girada ? (m.dmPelsHeight, m.dmPelsWidth, m.dmDisplayFrequency) : (m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency));
+        return r.Where(x => x.Item3 > 1).Select(x => new ResolucaoPropria { Largura = x.Item1, Altura = x.Item2, Hz = x.Item3 }).ToList();
     }
 
     // A chave é DEVPKEY_Device_LastArrivalDate.
@@ -78,7 +90,7 @@ static class TelasWindows
         }
     }
 
-    public static List<(string dispositivo,string monitor, int w, int h, int hz, List<double> taxas)> Listar()
+    public static List<(string dispositivo, string monitor, int w, int h, int hz, List<double> taxas)> Listar()
     {
         var r = new List<(string, string, int, int, int, List<double>)>();
         for (uint i = 0; ; i++)

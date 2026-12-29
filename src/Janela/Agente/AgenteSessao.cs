@@ -90,6 +90,15 @@ sealed class AgenteSessao : IDisposable
         _ = Task.Run(ReabrirVideo);
     }
 
+    long driverLidoEm;
+
+    // Sem reabrir, o kit da AMD continua respondendo os valores de antes de uma mudança feita no Adrenalin.
+    void AtualizarLeituraDoDriver()
+    {
+        driverLidoEm = Environment.TickCount64;
+        if (videoPronto && !video.Reabrir()) RegistroJanela.Erro("Reabrir a placa de vídeo para ler os ajustes atuais", new InvalidOperationException(video.Motivo));
+    }
+
     async Task ReabrirVideo()
     {
         await travaVideo.WaitAsync();
@@ -174,7 +183,7 @@ sealed class AgenteSessao : IDisposable
                 await EsperarVideo();
                 var f = new Faixas();
                 await travaVideo.WaitAsync();
-                try { video.Faixas(f); } finally { travaVideo.Release(); }
+                try { if (Environment.TickCount64 - driverLidoEm > 5000) AtualizarLeituraDoDriver(); video.Faixas(f); } finally { travaVideo.Release(); }
                 f.RivaTuner = Rtss.Instalado;
                 var telas = TelasWindows.Listar();
                 // Sem driver que liste as telas, elas vêm do Windows, só com a taxa de atualização. Essa já é a leitura
@@ -199,9 +208,17 @@ sealed class AgenteSessao : IDisposable
                     t.Taxas = w.taxas;
                     t.Hz = w.hz;
                     t.Suporta.Add("hz");
+                    var ficha = TelasWindows.Ficha(w.dispositivo);
+                    if (t.Suporta.Contains("resolucoes"))
+                    {
+                        // Com a resolução virtual ligada, o Windows lista modos maiores que o monitor.
+                        var preferida = ficha is null ? null : Edid.Preferida(ficha);
+                        t.Limites = LimitesTela.De(TelasWindows.Modos(w.dispositivo), t.Resolucoes, ficha is null ? null : Edid.Faixa(ficha),
+                            t.VsrLigada ? (Math.Max(t.Largura, preferida?.Largura ?? 0), Math.Max(t.Altura, preferida?.Altura ?? 0)) : null);
+                    }
                     // O driver também responde que a tela não aceita quando o recurso está só desligado no menu do monitor.
                     if (!peloDriver || t.Suporta.Contains("freesync")) continue;
-                    t.InformaSincronia = TelasWindows.InformaSincroniaVariavel(w.dispositivo);
+                    t.InformaSincronia = ficha is not null && Edid.InformaSincroniaVariavel(ficha);
                     f.Campos[$"telas.{t.Id}.freesync"] = new Faixa
                     {
                         Disponivel = false,
@@ -260,6 +277,7 @@ sealed class AgenteSessao : IDisposable
         await travaVideo.WaitAsync();
         try
         {
+            AtualizarLeituraDoDriver();
             if (p.PlacaDeVideo is not null) f.AddRange(video.AplicarGpu(p.PlacaDeVideo));
             if (p.Ventoinha is not null) f.AddRange(video.AplicarVentoinha(p.Ventoinha));
             var graficos = p.Graficos is null ? null : Json.Copia(p.Graficos);
@@ -322,6 +340,7 @@ sealed class AgenteSessao : IDisposable
     {
         var p = Json.Copia(lig.Config?.PlacaDeVideo ?? new ConfigPlacaDeVideo());
         p.Tensao = tensao;
+        p.Modo = null;
         return p;
     }
 

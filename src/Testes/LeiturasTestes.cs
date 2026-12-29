@@ -55,6 +55,15 @@ public sealed class LeiturasTestes
     }
 
     [Fact]
+    public void Limites_vem_da_ficha_do_monitor()
+    {
+        var ficha = Convert.FromHexString(MonitorDisplayPort);
+        Assert.Equal(new FaixaDoMonitor(62, 144, 186, 186, 400), Edid.Faixa(ficha));
+        Assert.Equal((1920, 1080), Edid.Preferida(ficha));
+        Assert.Equal((1920, 1080), Edid.Preferida(Convert.FromHexString(MonitorHdmi)));
+    }
+
+    [Fact]
     public void Sincronia_variavel_vem_da_ficha_do_monitor()
     {
         var ficha = Convert.FromHexString(MonitorDisplayPort);

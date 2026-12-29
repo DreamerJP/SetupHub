@@ -13,23 +13,35 @@ public static class Edid
         w.WriteString("produto", $"{e[11]:X2}{e[10]:X2}");
         w.WriteNumber("ano", 1990 + e[17]);
         w.WriteString("versaoEdid", $"{e[18]}.{e[19]}");
-        for (int d = 54; d <= 108; d += 18)
+        if (Descritor(e, 0xFC) is int modelo) w.WriteString("modelo", Ascii(e, modelo + 5));
+        if (Faixa(e) is { } faixa)
         {
-            if (e[d] != 0 || e[d + 1] != 0) continue;
-            switch (e[d + 3])
-            {
-                case 0xFC: w.WriteString("modelo", Ascii(e, d + 5)); break;
-                case 0xFD:
-                    w.WriteString("faixaVerticalHz", $"{e[d + 5] + ((e[d + 4] & 1) != 0 ? 255 : 0)} a {e[d + 6] + ((e[d + 4] & 2) != 0 ? 255 : 0)}");
-                    w.WriteString("faixaHorizontalKhz", $"{e[d + 7]} a {e[d + 8]}");
-                    break;
-            }
+            w.WriteString("faixaVerticalHz", $"{faixa.HzMinimo} a {faixa.HzMaximo}");
+            w.WriteString("faixaHorizontalKhz", $"{faixa.LinhaMinimaKhz} a {faixa.LinhaMaximaKhz}");
         }
         if (FreeSync(e) is { } amd) w.WriteString("freeSync", amd);
         if (HdmiVrr(e) is { } vrr) w.WriteString("hdmiVrr", vrr.Length > 0 ? vrr : "não informado pelo monitor");
         if (Blocos(e).Any(b => b.Tag == 7 && b.Tamanho >= 1 && e[b.Inicio + 1] == 6)) w.WriteBoolean("hdr", true);
         w.WriteString("edidSemSerie", Convert.ToHexString(SemSerie(e)));
     }
+
+    static int? Descritor(byte[] e, byte tipo)
+    {
+        for (int d = 54; d <= 108; d += 18)
+            if (e[d] == 0 && e[d + 1] == 0 && e[d + 3] == tipo) return d;
+        return null;
+    }
+
+    // Os quatro bits baixos do byte 4 somam 255 a cada limite que não cabe em um byte.
+    public static FaixaDoMonitor? Faixa(byte[] e)
+    {
+        if (e.Length < 128 || Descritor(e, 0xFD) is not int d) return null;
+        int Limite(int posicao, int bit) => e[d + posicao] + ((e[d + 4] & bit) != 0 ? 255 : 0);
+        return new FaixaDoMonitor(Limite(5, 1), Limite(6, 2), Limite(7, 4), Limite(8, 8), e[d + 9] == 0xFF ? 0 : e[d + 9] * 10);
+    }
+
+    public static (int Largura, int Altura)? Preferida(byte[] e) =>
+        e.Length < 128 || e[54] == 0 && e[55] == 0 ? null : (e[56] | (e[58] & 0xF0) << 4, e[59] | (e[61] & 0xF0) << 4);
 
     public static bool InformaSincroniaVariavel(byte[] e) => e.Length >= 128 && (FreeSync(e) is not null || HdmiVrr(e) is { Length: > 0 });
 

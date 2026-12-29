@@ -7,10 +7,11 @@ namespace SetupHub.Servico;
 sealed partial class Motor
 {
     // Áreas em paralelo: cada gravação no processador espera a resposta do kit dele, e a falha de uma área não segura as outras.
-    async Task<ResultadoAplicar> AplicarAreas(Config novo, Config? anterior, bool inicioServico)
+    async Task<ResultadoAplicar> AplicarAreas(Config novo, Config? anterior, bool inicioServico, bool regravarPlacaDeVideo = false)
     {
         var r = new ResultadoAplicar();
         bool Mudou<T>(Func<Config, T> secao) => anterior is null || Json.Texto(secao(novo)) != Json.Texto(secao(anterior));
+        bool MudouPlaca<T>(Func<Config, T> secao) => regravarPlacaDeVideo || Mudou(secao);
         var tarefas = new List<Task>();
         void Area(string nome, Func<Task<List<string>>> f)
         {
@@ -44,7 +45,7 @@ sealed partial class Motor
         if (Mudou(c => c.Energia)) Area("energia", () => Task.FromResult(Energia.Aplicar(novo.Energia)));
         if (Mudou(c => c.Windows)) Area("windows", () => Task.FromResult(WindowsSistema(novo.Windows)));
         bool videoNoServico = ajustesVideo is { Pronto: true };
-        if (videoNoServico && Mudou(c => c.PlacaDeVideo))
+        if (videoNoServico && MudouPlaca(c => c.PlacaDeVideo))
         {
             MarcarPendenteGpu(novo.PlacaDeVideo);
             Area("placa de vídeo", () => Task.FromResult(ajustesVideo!.AplicarGpu(novo.PlacaDeVideo)));
@@ -53,9 +54,9 @@ sealed partial class Motor
         {
             var p = new PedidoAgente();
             bool algo = false;
-            if (!videoNoServico && Mudou(c => c.PlacaDeVideo)) { p.PlacaDeVideo = novo.PlacaDeVideo; algo = true; MarcarPendenteGpu(novo.PlacaDeVideo); }
-            if (Mudou(c => c.Ventoinhas.Gpu) || jogo) { p.Ventoinha = VentoinhasEfetivas(novo).Gpu; algo = true; }
-            if (Mudou(c => c.Jogos.Global) || Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.Graficos = GraficosEfetivos(novo); algo = true; }
+            if (!videoNoServico && MudouPlaca(c => c.PlacaDeVideo)) { p.PlacaDeVideo = novo.PlacaDeVideo; algo = true; MarcarPendenteGpu(novo.PlacaDeVideo); }
+            if (MudouPlaca(c => c.Ventoinhas.Gpu) || jogo) { p.Ventoinha = VentoinhasEfetivas(novo).Gpu; algo = true; }
+            if (MudouPlaca(c => c.Jogos.Global) || Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.Graficos = GraficosEfetivos(novo); algo = true; }
             if (Mudou(c => c.Telas)) { p.Telas = novo.Telas; algo = true; }
             if (Mudou(c => c.Jogos.Sobreposicao)) { p.Sobreposicao = novo.Jogos.Sobreposicao; algo = true; }
             if (Mudou(c => c.Jogos.LimiteQuadros) || jogo) { p.LimiteQuadros = LimiteEfetivo(novo); algo = true; }
@@ -234,7 +235,7 @@ sealed partial class Motor
         lock (trava) atual = config;
         var p = atual.Perfis.FirstOrDefault(x => string.Equals(x.Nome, nome, StringComparison.OrdinalIgnoreCase))
             ?? throw new ErroSetupHub($"O perfil \"{nome}\" não existe. Perfis: {string.Join(", ", atual.Perfis.Select(x => x.Nome))}.");
-        var r = await Trocar(ComPerfil(atual, p), origem, guardarNoPerfil: false);
+        var r = await Trocar(ComPerfil(atual, p), origem, guardarNoPerfil: false, regravarPlacaDeVideo: p.Nome == atual.PerfilAtivo);
         int ok = r.Areas.Count(kv => !kv.Value.StartsWith("falhou"));
         ultimaTroca = $"{p.Nome} às {DateTime.Now:HH:mm}, {Origem(origem)}. {ok} de {r.Areas.Count} áreas aplicadas e conferidas" + (r.Falhas.Count > 0 ? $"; falhou: {string.Join(", ", r.Falhas)}" : ".");
         Registro.Info("Perfil " + ultimaTroca);

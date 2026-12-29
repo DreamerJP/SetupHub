@@ -31,6 +31,7 @@ sealed class Telas : Tela
     CampoNum largura = null!, altura = null!, taxa = null!;
     Botao criar = null!;
     StackPanel listaResolucoes = null!;
+    TextBlock limitesResolucoes = null!;
     readonly Dictionary<string, TextBlock> descricoes = new();
     Grid gradeAjustes = null!;
     bool ComDriver => Fx?.AjustesDeVideo == true;
@@ -172,7 +173,8 @@ sealed class Telas : Tela
         TextBlock Entre(string s) { var t = K.T(s, 14, P.Apagado); t.Margin = new Thickness(7, 0, 7, 0); t.VerticalAlignment = VerticalAlignment.Center; return t; }
         var pedido = new WrapPanel { Children = { criar, Entre(""), largura, Entre("×"), altura, Entre("a"), taxa, Entre("Hz") } };
         listaResolucoes = new StackPanel();
-        return K.Cartao(K.Col(10, K.Titulo("Resoluções criadas"), pedido, listaResolucoes, K.Nota("A resolução criada aparece nos jogos e nas configurações de vídeo do Windows.")), new Thickness(16, 12, 16, 14));
+        limitesResolucoes = K.Nota("");
+        return K.Cartao(K.Col(10, K.Titulo("Resoluções criadas"), pedido, listaResolucoes, limitesResolucoes), new Thickness(16, 12, 16, 14));
     }
 
     ResolucaoPropria? Pedida() => largura?.Escrito is double l && altura?.Escrito is double a && taxa?.Escrito is double t && l > 0 && a > 0 && t > 0
@@ -362,12 +364,13 @@ sealed class Telas : Tela
             var (c, linha) = chaves[chave];
             var falta = Fx?.Campos.GetValueOrDefault($"telas.{telaId}.{chave}")?.Motivo;
             linha.Visibility = V(S(chave) || falta is not null);
-            descricoes[chave].Text = falta ?? desc;
-            var v = Valor(a, chave) ?? Valor(lida, chave);
+            bool peloRsr = chave == "escalaGpu" && S(chave) && Cfg?.Jogos.Global.Rsr == true;
+            descricoes[chave].Text = peloRsr ? "ligada enquanto o Radeon Super Resolution estiver ligado" : falta ?? desc;
+            var v = peloRsr ? true : Valor(a, chave) ?? Valor(lida, chave);
             c.Ligada = v == true;
-            c.IsEnabled = S(chave) && (v is not null || a is not null);
+            c.IsEnabled = !peloRsr && S(chave) && (v is not null || a is not null);
         }
-        bool escalaGpu = (a?.EscalaGpu ?? lida?.EscalaGpu) == true;
+        bool escalaGpu = Cfg?.Jogos.Global.Rsr == true || (a?.EscalaGpu ?? lida?.EscalaGpu) == true;
         linhaEscala.Visibility = V(S("modoEscala"));
         escala.Selecionar(a?.ModoEscala ?? lida?.ModoEscala ?? "preservar");
         escala.IsEnabled = escalaGpu;
@@ -379,6 +382,8 @@ sealed class Telas : Tela
         formato.Opcoes(Aceitas(Formatos, info?.Formatos), a?.FormatoPixel ?? lida?.FormatoPixel);
 
         cartaoResolucoes.Visibility = V(S("resolucoes"));
+        limitesResolucoes.Text = (info?.Limites is { Maior: { } maior } limites ? $"Este monitor aceita até {maior.Largura} × {maior.Altura} a {limites.TaxaMaxima(maior.Largura, maior.Altura)} Hz. " : "")
+            + "A resolução criada aparece nos jogos e nas configurações de vídeo do Windows.";
         listaResolucoes.Children.Clear();
         foreach (var r in info?.Resolucoes ?? new())
         {

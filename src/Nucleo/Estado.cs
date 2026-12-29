@@ -177,6 +177,8 @@ public sealed class InfoTela
     public List<int> Profundidades { get; set; } = new();
     public List<string> Formatos { get; set; } = new();
     public List<ResolucaoPropria> Resolucoes { get; set; } = new();
+    public bool VsrLigada { get; set; }
+    public LimitesTela Limites { get; set; } = new();
 }
 
 public sealed class ResolucaoPropria

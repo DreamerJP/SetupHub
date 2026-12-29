@@ -182,7 +182,7 @@ public static class Padroes
     {
         var lista = new List<Perfil>();
         // ppt: nulo deixa o padrão de fábrica; PptMaximo e PptEco viram watts quando a faixa do processador é lida (AjustarAoHardware).
-        Perfil Montar(string nome, string nivel, string luz, string? energia, int? gpuEnergia, int? ppt, bool antiLag, string atalho)
+        Perfil Montar(string nome, string nivel, string luz, string? energia, ConfigPlacaDeVideo placa, int? ppt, Ajustes3D graficos, string atalho)
         {
             var v = Json.Copia(baseConfig.Ventoinhas);
             AplicarNivel(v, nivel, SaidasDoNivel(v));
@@ -190,26 +190,56 @@ public static class Padroes
             v.Grupos = new();
             // O perfil guarda só o plano de luz; saídas e biblioteca de planos são da máquina.
             var l = new ConfigLuz { Plano = luz, Saidas = new(), Planos = new() };
-            var p = new Perfil
+            return new Perfil
             {
                 Nome = nome, Pronto = true, Atalho = atalho,
-                Areas = new() { "ventoinhas", "processador", "placaDeVideo", "luz", "energia" },
+                Areas = new() { "ventoinhas", "processador", "placaDeVideo", "luz", "energia", "graficos" },
                 Ventoinhas = v, Luz = l,
                 Processador = new ConfigProcessador { Ppt = ppt },
-                PlacaDeVideo = new ConfigPlacaDeVideo { LimiteEnergia = gpuEnergia },
+                PlacaDeVideo = placa, Graficos = graficos,
                 Energia = new ConfigEnergia { Plano = energia },
             };
-            if (antiLag)
-            {
-                p.Areas.Add("graficos");
-                p.Graficos = new Ajustes3D { AntiLag = true };
-            }
-            return p;
         }
-        lista.Add(Montar(NomesProntos[0], "silencioso", "Respiração", "economia", null, PptEco, false, "Ctrl+Alt+1"));
-        lista.Add(Montar(NomesProntos[1], "equilibrado", "Temperatura", "equilibrado", null, null, false, "Ctrl+Alt+2"));
-        lista.Add(Montar(NomesProntos[2], "forte", "Foco", "desempenho", 10, PptMaximo, true, "Ctrl+Alt+3"));
+        lista.Add(Montar(NomesProntos[0], "silencioso", "Respiração", "economia", new() { Modo = "eficiencia" }, PptEco, GraficosProntos(NomesProntos[0]), "Ctrl+Alt+1"));
+        lista.Add(Montar(NomesProntos[1], "equilibrado", "Temperatura", "equilibrado", new() { LimiteEnergia = 0 }, null, GraficosProntos(NomesProntos[1]), "Ctrl+Alt+2"));
+        lista.Add(Montar(NomesProntos[2], "forte", "Foco", "desempenho", new() { LimiteEnergia = 10 }, PptMaximo, GraficosProntos(NomesProntos[2]), "Ctrl+Alt+3"));
         return lista;
+    }
+
+    // Valores que o Adrenalin 26.12.1 grava nos modos HYPR-RX Eco, HYPR-RX e Qualidade.
+    static Ajustes3D GraficosProntos(string nome) => nome switch
+    {
+        "Econômico" => new() { AntiLag = false, Boost = false, Chill = true, ChillMin = 60, ChillMax = 60, Rsr = false, Fsr = true, FsrQuadros = false, Afmf = true, AfmfDesempenho = "desempenho", AmpliacaoVideo = false },
+        "Desempenho" => new() { AntiLag = true, Boost = true, Chill = false, Rsr = true, Fsr = true, FsrQuadros = true, Afmf = true, AfmfDesempenho = "automatico", AmpliacaoVideo = false },
+        _ => new() { AntiLag = true, Boost = false, Chill = false, Rsr = false, Fsr = true, FsrQuadros = false, Afmf = false, AmpliacaoVideo = true },
+    };
+
+    const int VersaoPerfisProntos = 1;
+
+    public static bool AtualizarPerfisProntos(Config c, Faixas f)
+    {
+        if (c.VersaoPerfis >= VersaoPerfisProntos || !f.AreasLidas.Contains("placaDeVideo") || !f.AreasLidas.Contains("graficos")) return false;
+        c.VersaoPerfis = VersaoPerfisProntos;
+        static bool SoAntiLag(Ajustes3D? a) => a is null || AjustesGraficos.Valores(a).Keys.All(k => k == "antiLag");
+        static bool SoEnergia(ConfigPlacaDeVideo? g, bool comEnergia) =>
+            g is not null && Json.Texto(g) == Json.Texto(new ConfigPlacaDeVideo { LimiteEnergia = g.LimiteEnergia }) && (comEnergia ? g.LimiteEnergia > 0 : g.LimiteEnergia is null or 0);
+        if (!SoAntiLag(c.Jogos.Global)) return true;
+        foreach (var novo in PerfisProntos(new Config()))
+        {
+            bool desempenho = novo.Nome == NomesProntos[2];
+            if (c.Perfis.FirstOrDefault(x => x.Pronto && x.Nome == novo.Nome) is not { } p) continue;
+            if (p.Areas.Contains("placaDeVideo") && SoEnergia(p.PlacaDeVideo, desempenho) && (!p.Areas.Contains("graficos") || SoAntiLag(p.Graficos)))
+            {
+                p.PlacaDeVideo = desempenho ? p.PlacaDeVideo : novo.PlacaDeVideo;
+                p.Graficos = novo.Graficos;
+                if (!p.Areas.Contains("graficos")) p.Areas.Add("graficos");
+            }
+            bool deFabrica = p.Areas.Contains("graficos") && Json.Texto(p.Graficos) == Json.Texto(novo.Graficos);
+            if (p.Nome != c.PerfilAtivo || !deFabrica || !SoEnergia(c.PlacaDeVideo, desempenho)) continue;
+            c.PlacaDeVideo = Validacao.SemTravados(p.PlacaDeVideo!, f, "placaDeVideo");
+            c.Jogos.Global = Validacao.SemTravados(p.Graficos!, f, "graficos");
+        }
+        return true;
     }
 
     static readonly string[] NomesProntos = { "Econômico", "Equilibrado", "Desempenho" };
