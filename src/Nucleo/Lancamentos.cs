@@ -32,10 +32,14 @@ public static class Lancamentos
         return h;
     }
 
-    // Nula quando a versão instalada já é a mais nova.
-    public static bool SemConexao(Exception e) => e is TaskCanceledException
-        or HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.ProxyTunnelError };
+    public static string? FalhaDeRede(Exception e) => e switch
+    {
+        TaskCanceledException => "o site não respondeu a tempo",
+        HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.ProxyTunnelError } => "sem conexão com a internet",
+        _ => null,
+    };
 
+    // Nula quando a versão instalada já é a mais nova.
     public static async Task<VersaoNova?> Procurar(CancellationToken ct = default)
     {
         using var tempo = CancellationTokenSource.CreateLinkedTokenSource(ct);

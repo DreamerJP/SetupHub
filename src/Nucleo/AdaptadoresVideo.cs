@@ -24,7 +24,6 @@ public static unsafe class AdaptadoresVideo
 
     const uint SoPresentes = 0x2, ChaveDoDriver = 0x9;
 
-    // Nulo quando o Windows não listou.
     public static HashSet<string>? Presentes()
     {
         var classe = ClasseVideo;

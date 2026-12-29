@@ -22,6 +22,7 @@ sealed class AgenteSessao : IDisposable
     CancellationTokenSource? assistenteGpu;
     IDisposable? vigiaDeVideo;
     Timer? relogioDeVideo;
+    int tentativasDeVideo;
 
     public AgenteSessao(Ligacao lig, IntPtr janela)
     {
@@ -34,7 +35,7 @@ sealed class AgenteSessao : IDisposable
         lig.Agente = Tratar;
         _ = Task.Run(() => { monitoresAbertos = TelasWindows.Ligacoes(); videoPronto = video.Abrir(); });
         relogioDeVideo = new Timer(_ => _ = TrocarVideo(), null, Timeout.Infinite, Timeout.Infinite);
-        vigiaDeVideo = AdaptadoresVideo.Vigiar(() => { try { relogioDeVideo.Change(5000, Timeout.Infinite); } catch (ObjectDisposedException) { } });
+        vigiaDeVideo = AdaptadoresVideo.Vigiar(() => { tentativasDeVideo = 0; try { relogioDeVideo.Change(5000, Timeout.Infinite); } catch (ObjectDisposedException) { } });
         relogio = new Timer(_ => Ciclo(), null, 1000, 1000);
         relogioSom = new Timer(_ => CicloSom(), null, 1000, 50);
         lig.AoConfig += c => App.Interface(() => DefinirAtalhos(c));
@@ -100,7 +101,9 @@ sealed class AgenteSessao : IDisposable
     void AtualizarLeituraDoDriver()
     {
         driverLidoEm = Environment.TickCount64;
-        if (videoPronto && !video.Reabrir()) RegistroJanela.Erro("Reabrir a placa de vídeo para ler os ajustes atuais", new InvalidOperationException(video.Motivo));
+        if (!videoPronto || video.Reabrir()) return;
+        monitoresAbertos = "";
+        RegistroJanela.Erro("Reabrir a placa de vídeo para ler os ajustes atuais", new InvalidOperationException(video.Motivo));
     }
 
     async Task ReabrirVideo()
@@ -127,6 +130,7 @@ sealed class AgenteSessao : IDisposable
                 videoPronto = await Task.Run(video.Abrir);
             }
             finally { travaVideo.Release(); }
+            if (!videoPronto && tentativasDeVideo++ < 3) relogioDeVideo?.Change(30000, Timeout.Infinite);
             await lig.Pedir("agente.registrar");
         }
         catch (Exception e) { RegistroJanela.Erro("Reabrir a placa de vídeo depois de troca de placa ou de driver", e); }
@@ -441,7 +445,7 @@ sealed class AgenteSessao : IDisposable
         }
         catch (Exception e)
         {
-            if (Lancamentos.SemConexao(e)) return (null, "sem conexão com a internet");
+            if (Lancamentos.FalhaDeRede(e) is { } rede) return (null, rede);
             RegistroJanela.Erro("Busca de BIOS nova", e);
             return (null, e.Message);
         }

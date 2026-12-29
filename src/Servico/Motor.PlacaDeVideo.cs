@@ -6,8 +6,10 @@ namespace SetupHub.Servico;
 sealed partial class Motor
 {
     // Uma instalação de driver tira e devolve o adaptador mais de uma vez.
-    const int EsperaDriverAssentar = 5000;
+    const int EsperaDriverAssentar = 5000, EsperaOutraPlacaFirmar = 120000;
     static readonly int[] NovasTentativas = { 30000, 120000 };
+    string? outraPlaca;
+    long outraPlacaDesde;
 
     IDisposable? vigiaDeVideo;
     Timer? relogioDeVideo;
@@ -36,6 +38,7 @@ sealed partial class Motor
             var agora = PecasPc.Identificar();
             // Sem driver de fabricante conhecido a troca ainda está no meio: o adaptador volta a avisar quando terminar.
             if (agora.PlacaDeVideo.Modelo.Length == 0) return;
+            if (EsperarOutraPlaca(agora.PlacaDeVideo.Modelo) is > 0 and int falta) { relogioDeVideo?.Change(falta, Timeout.Infinite); return; }
             string? motivo = !agora.MesmaPlacaDeVideo(faixas.Pecas) ? $"placa de vídeo ou driver mudou para \"{agora.PlacaDeVideo.Modelo}\", driver {agora.DriverDeVideo}"
                 : LigacaoComDriverMudou(agora.PlacaDeVideo) ? "o driver de vídeo foi recarregado" : null;
             if (motivo is null) { TentarPlacaDeVideoDeNovo(); return; }
@@ -45,6 +48,15 @@ sealed partial class Motor
             ReiniciarProcesso?.Invoke();
         }
         catch (Exception e) { Registro.Erro("Conferir a placa de vídeo", e); }
+    }
+
+    // Com duas placas, a do processador pode aparecer sozinha enquanto o driver da dedicada é instalado: adotá-la apagaria os ajustes da dedicada.
+    int EsperarOutraPlaca(string modelo)
+    {
+        var conhecida = faixas.Pecas.PlacaDeVideo.Modelo;
+        if (conhecida.Length == 0 || modelo == conhecida) { outraPlaca = null; return 0; }
+        if (outraPlaca != modelo) { outraPlaca = modelo; outraPlacaDesde = Environment.TickCount64; }
+        return (int)Math.Max(0, EsperaOutraPlacaFirmar - (Environment.TickCount64 - outraPlacaDesde));
     }
 
     bool LigacaoComDriverMudou(Peca placa)

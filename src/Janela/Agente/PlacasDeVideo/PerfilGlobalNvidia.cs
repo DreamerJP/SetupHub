@@ -36,7 +36,6 @@ sealed unsafe class PerfilGlobalNvidia
     public bool Disponivel => criar != null && destruir != null && carregar != null && salvar != null && perfilGlobal != null
         && lerAjuste != null && gravarAjuste != null && tirarAjuste != null && valoresAceitos != null;
 
-    // Nulo quando este driver não tem o ajuste.
     public (uint Padrao, uint[] Valores)? Aceitos(uint id)
     {
         if (!Disponivel) return null;
