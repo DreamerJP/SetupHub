@@ -43,8 +43,8 @@ static class Atualizador
         try { v = await Lancamentos.Procurar(); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or ErroSetupHub or JsonException)
         {
-            if (pedido) App.Janela?.Aviso("Não deu para procurar atualizações: " + e.Message, true);
-            else RegistroJanela.Erro("Procura diária de versão nova", e);
+            if (pedido) App.Janela?.Aviso("Não deu para procurar atualizações: " + (Lancamentos.SemConexao(e) ? "sem conexão com a internet." : e.Message), true);
+            else if (!Lancamentos.SemConexao(e)) RegistroJanela.Erro("Procura diária de versão nova", e);
             Agendar(DateTime.UtcNow + TimeSpan.FromHours(1));
             return;
         }

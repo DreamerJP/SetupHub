@@ -436,6 +436,7 @@ sealed class AgenteSessao : IDisposable
         }
         catch (Exception e)
         {
+            if (Lancamentos.SemConexao(e)) return (null, "sem conexão com a internet");
             RegistroJanela.Erro("Busca de BIOS nova", e);
             return (null, e.Message);
         }

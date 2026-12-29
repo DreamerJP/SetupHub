@@ -79,6 +79,7 @@ sealed partial class Motor
         faixas.ProgramaDeLuz = luz.ProgramaDoFabricante;
         CarregarConfig();
         ConferirPendentes(queda);
+        maquina.Suspenso = false;
         SalvarMaquina();
 
         servidor = new Servidor(Tratar, () => usuario);
@@ -618,6 +619,7 @@ sealed partial class Motor
         try { servidor?.Parar(); } catch { }
         try { sensores?.Dispose(); } catch { }
         maquina.DesligouLimpo = true;
+        maquina.Suspenso = false;
         SalvarMaquina();
         Registro.Info($"{Produto.Nome} parado.");
         Registro.Descarregar();
@@ -627,12 +629,15 @@ sealed partial class Motor
     {
         Registro.Info("Suspensão: luz guardada no controlador.");
         historico?.Descarregar();
+        maquina.Suspenso = true;
         SalvarMaquina();
     }
 
     public void Voltou()
     {
         Registro.Info("Voltou da suspensão: reaplicando ventoinhas, luz e processador.");
+        maquina.Suspenso = false;
+        SalvarMaquina();
         ventoinhas.Retomar();
         _ = Task.Run(async () =>
         {

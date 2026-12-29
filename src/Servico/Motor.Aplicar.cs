@@ -134,7 +134,9 @@ sealed partial class Motor
             else maquina.GpuConfirmada = maquina.GpuPendente;
             maquina.GpuPendente = null;
         }
-        if (queda) Registro.Aviso("A sessão anterior terminou sem desligamento normal do SetupHub.");
+        // Com a inicialização rápida do Windows, "Desligar" também só suspende os serviços: sem energia nesse meio, o PC liga do zero.
+        if (queda && maquina.Suspenso) Registro.Info("O PC ligou do zero depois de ficar suspenso ou desligado com a inicialização rápida do Windows.");
+        else if (queda) Registro.Aviso("A sessão anterior terminou sem desligamento normal do SetupHub.");
         if (mudou) { GravarConfig(config); foreach (var a in avisos) Registro.Aviso(a); }
     }
 

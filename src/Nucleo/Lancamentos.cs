@@ -33,6 +33,9 @@ public static class Lancamentos
     }
 
     // Nula quando a versão instalada já é a mais nova.
+    public static bool SemConexao(Exception e) => e is TaskCanceledException
+        or HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.ProxyTunnelError };
+
     public static async Task<VersaoNova?> Procurar(CancellationToken ct = default)
     {
         using var tempo = CancellationTokenSource.CreateLinkedTokenSource(ct);
