@@ -244,6 +244,8 @@ sealed unsafe class PlacaDeVideoAmd : IPlacaDeVideo, IDriverGrafico
                 if (Bool(fan, 11)) Por(f, "ventoinhas.gpu.ruidoMinimo", Rng(fan, 12), Int(fan, 13), fanVersao == 1 ? Int(fan, 24) : null, "MHz", semGpu);
                 else f.Campos["ventoinhas.gpu.ruidoMinimo"] = new Nucleo.Faixa { Disponivel = false, Motivo = "o driver não aceita o limite mínimo de ruído" };
                 info.Suporta.Add("ventoinha");
+                var doDriver = originais.Valores.TryGetValue("ventoinhas.gpu.curva", out var original) ? PontosDe(original) : LerCurva(4);
+                if (doDriver is { Count: > 1 } && doDriver.Any(p => p.P > 0)) info.CurvaVentoinha = doDriver;
             }
             // O fim da faixa já inclui o acréscimo máximo do limite de energia.
             var acrescimo = power != IntPtr.Zero ? Rng(power, 3) : null;

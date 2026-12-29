@@ -205,6 +205,8 @@ public sealed class InfoGpu
     public int VramMb { get; set; }
     public List<string> Suporta { get; set; } = new();
     public bool DeFabrica { get; set; }
+    // A do driver, mesmo com a própria em uso; nula quando ele não a informa.
+    public List<Ponto>? CurvaVentoinha { get; set; }
 }
 
 // Fica fora do config.json: é da máquina, não preferência.
