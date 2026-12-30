@@ -37,7 +37,7 @@ static class AcoesJogos
     {
         ("hora", "Hora"), ("fps", "Quadros por segundo"), ("frametime", "Tempo de quadro"),
         ("cpu.temp", "Temperatura do processador"), ("cpu.clock", "Clock do processador"), ("cpu.uso", "Uso do processador"), ("cpu.ventoinha", "Fan do processador"),
-        ("gpu.temp", "Temperatura da placa"), ("gpu.clock", "Clock da placa"), ("gpu.uso", "Uso da placa"), ("gpu.consumo", "Consumo da placa"), ("gpu.ventoinha", "Fan da placa"),
+        ("gpu.temp", "Temperatura da placa de vídeo"), ("gpu.clock", "Clock da placa de vídeo"), ("gpu.uso", "Uso da placa de vídeo"), ("gpu.consumo", "Consumo da placa de vídeo"), ("gpu.ventoinha", "Fan da placa de vídeo"),
         ("memoria.uso", "Memória RAM"),
     };
 

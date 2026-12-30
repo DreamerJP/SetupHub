@@ -16,10 +16,11 @@ sealed class CorEscolha : Botao
     TextBox codigo = null!;
     Canvas roda = null!;
     Grid marcador = null!;
+    UniformGrid grade = null!;
     public event Action<string>? Escolheu;
     public string Valor { get; private set; } = "#FFFFFF";
 
-    const int Lado = 168;
+    const int Lado = 168, LarguraDeOitoCores = 436;
     static readonly Lazy<BitmapSource> Imagem = new(DesenharRoda);
 
     static readonly string[] Cores =
@@ -35,11 +36,21 @@ sealed class CorEscolha : Botao
         HorizontalAlignment = HorizontalAlignment.Right; VerticalAlignment = VerticalAlignment.Center;
         amostra = new Border { CornerRadius = new CornerRadius(4) };
         Child = amostra;
-        Clique += () => { paleta ??= Montar(); codigo.Text = Valor; Marcar(Valor); paleta.IsOpen = true; };
+        Clique += Abrir;
         Definir(Valor);
     }
 
-    Popup Montar()
+    void Abrir()
+    {
+        var linha = K.Acima<Linha>(this);
+        paleta ??= Montar(linha);
+        grade.Columns = linha.ActualWidth >= LarguraDeOitoCores ? 8 : 4;
+        codigo.Text = Valor;
+        Marcar(Valor);
+        paleta.IsOpen = true;
+    }
+
+    Popup Montar(Linha linha)
     {
         roda = new Canvas { Width = Lado, Height = Lado, Background = Brushes.Transparent, Cursor = Cursors.Cross };
         roda.Children.Add(new Image { Source = Imagem.Value, Width = Lado, Height = Lado, IsHitTestVisible = false });
@@ -51,28 +62,18 @@ sealed class CorEscolha : Botao
         roda.MouseMove += (_, e) => { if (roda.IsMouseCaptured) Mover(e.GetPosition(roda)); };
         roda.MouseLeftButtonUp += (_, e) => { if (!roda.IsMouseCaptured) return; roda.ReleaseMouseCapture(); Mover(e.GetPosition(roda)); Gravar(codigo.Text, false); };
 
-        var grade = new UniformGrid { Columns = 8, VerticalAlignment = VerticalAlignment.Top };
+        grade = new UniformGrid { VerticalAlignment = VerticalAlignment.Top };
         foreach (var c in Cores)
         {
-            var b = new Botao { Width = 24, Height = 24, Margin = new Thickness(2), CornerRadius = new CornerRadius(4), Fundo = Paleta.Cor(c), Sobre = Paleta.Cor(c), BorderBrush = K.P.Borda, BorderThickness = new Thickness(1) };
+            var b = new Botao { Height = 22, Margin = new Thickness(2), CornerRadius = new CornerRadius(4), Fundo = Paleta.Cor(c), Sobre = Paleta.Cor(c), BorderBrush = K.P.Borda, BorderThickness = new Thickness(1) };
             b.Clique += () => Gravar(c, true);
             grade.Children.Add(b);
         }
-        codigo = new TextBox { Width = K.P.L(90), Background = K.P.Poco, Foreground = K.P.Texto, CaretBrush = K.P.Texto, BorderBrush = K.P.Borda, FontFamily = new FontFamily("Consolas"), Padding = new Thickness(4, 3, 4, 3) };
+        codigo = new TextBox { Background = K.P.Poco, Foreground = K.P.Texto, CaretBrush = K.P.Texto, BorderBrush = K.P.Borda, FontFamily = new FontFamily("Consolas"), Padding = new Thickness(4, 3, 4, 3) };
         codigo.KeyDown += (_, e) => { if (e.Key == Key.Enter && Validacao.CorValida(codigo.Text.Trim().ToUpperInvariant())) Gravar(codigo.Text.Trim().ToUpperInvariant(), true); };
-        var lado = K.Col(12, grade, K.Lin(8, K.T("Código", 14, K.P.Secundario), codigo));
+        var lado = K.Col(12, grade, K.Grade("auto *", 8, K.T("Código", 14, K.P.Secundario), codigo));
 
-        var p = K.Suspenso(this, K.Lin(14, roda, lado), new Thickness(12));
-        p.Placement = PlacementMode.Custom;
-        // Os tamanhos chegam em pixels da tela e o ponto devolvido é lido em unidades da janela.
-        p.CustomPopupPlacementCallback = (caixa, alvo, _) =>
-        {
-            var e = VisualTreeHelper.GetDpi(this);
-            double x = (alvo.Width - caixa.Width) / e.DpiScaleX + 12, abaixo = alvo.Height / e.DpiScaleY, acima = -caixa.Height / e.DpiScaleY + 12;
-            return new[] { new CustomPopupPlacement(new Point(x, abaixo), PopupPrimaryAxis.Horizontal), new CustomPopupPlacement(new Point(x, acima), PopupPrimaryAxis.Horizontal) };
-        };
-        p.HorizontalOffset = 0;
-        return p;
+        return K.SuspensoNaLinha(linha, K.Grade("auto *", 14, roda, lado), new Thickness(14, 8, 14, 8));
     }
 
     void Mover(Point p)

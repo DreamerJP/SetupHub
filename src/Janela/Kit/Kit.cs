@@ -104,20 +104,48 @@ static class K
         return new Viewbox { Width = tamanho, Height = tamanho, VerticalAlignment = VerticalAlignment.Center, Child = new Canvas { Width = 24, Height = 24, Children = { path } } };
     }
 
+    const double Sombra = 12, Folga = 4;
+
     // O texto do elemento suspenso não herda a fonte da janela.
     public static Popup Suspenso(UIElement alvo, UIElement conteudo, Thickness? recuo = null)
     {
-        const double Sombra = 12;
         var caixa = new Border
         {
             Background = P.Sup2, BorderBrush = P.Borda, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = recuo ?? new Thickness(6),
-            Margin = new Thickness(Sombra, 4, Sombra, Sombra + 4), Child = conteudo,
+            Margin = new Thickness(Sombra, Folga, Sombra, Sombra + Folga), Child = conteudo,
             Effect = new DropShadowEffect { BlurRadius = Sombra, ShadowDepth = 3, Direction = 270, Opacity = P.Claro ? 0.2 : 0.45, Color = Colors.Black },
         };
         TextElement.SetFontFamily(caixa, P.Corpo);
         TextElement.SetFontSize(caixa, P.F(15));
         TextElement.SetForeground(caixa, P.Texto);
         return new Popup { PlacementTarget = alvo, Placement = PlacementMode.Bottom, HorizontalOffset = -Sombra, StaysOpen = false, AllowsTransparency = true, Child = caixa };
+    }
+
+    public static T Acima<T>(DependencyObject e) where T : DependencyObject
+    {
+        while (e is not T) e = VisualTreeHelper.GetParent(e);
+        return (T)e;
+    }
+
+    public static Popup SuspensoNaLinha(FrameworkElement linha, UIElement conteudo, Thickness recuo)
+    {
+        var p = Suspenso(linha, conteudo, recuo);
+        p.HorizontalOffset = 0;
+        var caixa = (FrameworkElement)p.Child;
+        if (linha.ActualWidth > 0) caixa.Width = linha.ActualWidth;
+        linha.SizeChanged += (_, e) => caixa.Width = e.NewSize.Width;
+        p.Placement = PlacementMode.Custom;
+        // Os tamanhos chegam em pixels da tela e o ponto devolvido é lido em unidades da janela.
+        p.CustomPopupPlacementCallback = (tamanho, alvo, _) =>
+        {
+            double escala = VisualTreeHelper.GetDpi(linha).DpiScaleY, altura = tamanho.Height / escala, fim = alvo.Height / escala;
+            var abaixo = new CustomPopupPlacement(new Point(-Sombra, fim - Folga), PopupPrimaryAxis.Horizontal);
+            var acima = new CustomPopupPlacement(new Point(-Sombra, -altura - Folga), PopupPrimaryAxis.Horizontal);
+            var cartao = Acima<Cartao>(linha);
+            double topo = linha.TranslatePoint(default, cartao).Y;
+            return topo + fim + altura > cartao.ActualHeight && topo >= altura ? new[] { acima, abaixo } : new[] { abaixo, acima };
+        };
+        return p;
     }
 
     public static void Visivel(this UIElement e, bool sim) => e.Visibility = sim ? Visibility.Visible : Visibility.Collapsed;

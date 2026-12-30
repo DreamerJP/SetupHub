@@ -79,11 +79,14 @@ abstract class TelaComGraficos : Tela
         if (sub.Length > 0)
         {
             abrir = new Botao { Width = 30, Height = 30, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Ajustes de " + nome, Child = K.Icone("M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4", 16, P.Secundario) };
-            var painel = K.Suspenso(abrir, new Pilha(0, sub) { Width = P.L(340) }, new Thickness(14, 4, 14, 4));
-            abrir.Clique += () => painel.IsOpen = true;
             detalhes[chave] = (abrir, detalhes.GetValueOrDefault(chave).pintar ?? new());
         }
         var linha = new Linha(nome, desc, ComMarca(chave, nome, abrir, c));
+        if (abrir is not null)
+        {
+            var painel = K.SuspensoNaLinha(linha, new Pilha(0, sub), new Thickness(14, 0, 14, 0));
+            abrir.Clique += () => painel.IsOpen = true;
+        }
         chaves[chave] = (c, linha);
         return linha;
     }
